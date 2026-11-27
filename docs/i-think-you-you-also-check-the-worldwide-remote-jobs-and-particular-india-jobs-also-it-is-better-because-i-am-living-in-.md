@@ -1,0 +1,1 @@
+Perfect. We'll set AutoJobs to focus on India plus worldwide remote roles. Quick check: for the first version, do you want notifications only for software and backend related roles, or do you want everything that looks new, even outside your skill set?

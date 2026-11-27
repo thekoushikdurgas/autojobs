@@ -1,0 +1,165 @@
+"""Tests for idempotent notification outbox, Telegram delivery, and failure retries."""
+
+import httpx
+import pytest
+import respx
+from sqlalchemy import select
+
+from app.adapters.base import NormalizedJob
+from app.config import settings
+from app.models.job import JobEvent, JobPosting
+from app.models.notification import NotificationLog, NotificationOutbox
+from app.services.company_service import create_company
+from app.services.job_ingestion_service import ingest_discovered_jobs
+from app.services.matching_service import score_and_persist_job
+from app.services.notification_service import (
+    deliver_outbox_item,
+    enqueue_job_notification_if_eligible,
+)
+from app.services.resume_service import get_active_resume
+
+
+@pytest.mark.asyncio
+async def test_notification_idempotency_and_telegram_retry(db_session, monkeypatch):
+    monkeypatch.setattr(settings, "TELEGRAM_BOT_TOKEN", "123456:TEST_BOT_TOKEN_SECRET")
+    monkeypatch.setattr(settings, "TELEGRAM_CHAT_ID", "999999")
+
+    company = await create_company(
+        db_session,
+        name="Google",
+        careers_url="https://www.google.com/about/careers/applications/jobs/results/",
+        source_type="google",
+    )
+    job_norm = NormalizedJob(
+        source_job_id="G-9001",
+        title="Backend Software Engineer",
+        description=(
+            "2+ years experience in Python, FastAPI, Go, REST APIs, GraphQL, PostgreSQL, "
+            "Docker, Kubernetes, AWS, Microservices, LLM Integration."
+        ),
+        locations=["Bengaluru, India"],
+        work_mode="onsite",
+        apply_url="https://careers.google.com/jobs/results/9001",
+    ).finalize(company.slug)
+
+    summary = await ingest_discovered_jobs(db_session, source=company.sources[0], jobs=[job_norm])
+    event = await db_session.get(JobEvent, summary.created_event_ids[0])
+    job = await db_session.get(JobPosting, event.job_posting_id)
+    job.company = company
+    job.location_eligibility = "eligible"
+    resume = await get_active_resume(db_session)
+    match = await score_and_persist_job(db_session, job=job, resume=resume, threshold=65.0)
+    assert match.total_score >= 65.0
+
+    # First enqueue succeeds; duplicate enqueue for same event returns None (idempotent)
+    outbox1 = await enqueue_job_notification_if_eligible(
+        db_session, job=job, event=event, match=match, threshold=65.0
+    )
+    outbox2 = await enqueue_job_notification_if_eligible(
+        db_session, job=job, event=event, match=match, threshold=65.0
+    )
+    assert outbox1 is not None
+    assert outbox2 is None
+
+    tg_url = "https://api.telegram.org/bot123456:TEST_BOT_TOKEN_SECRET/sendMessage"
+
+    # Attempt 1: simulated Telegram 500 -> marked failed with retry timestamp & logged
+    with respx.mock:
+        respx.post(tg_url).mock(return_value=httpx.Response(500, json={"ok": False}))
+        res_fail = await deliver_outbox_item(db_session, outbox1.id)
+        assert res_fail["status"] == "failed"
+
+    outbox_row = await db_session.get(NotificationOutbox, outbox1.id)
+    assert outbox_row.attempt_count == 1
+    assert outbox_row.next_retry_at is not None
+
+    # Attempt 2: Telegram 200 -> marked sent
+    with respx.mock:
+        respx.post(tg_url).mock(
+            return_value=httpx.Response(200, json={"ok": True, "result": {"message_id": 4242}})
+        )
+        res_ok = await deliver_outbox_item(db_session, outbox1.id)
+        assert res_ok["status"] == "sent"
+        assert res_ok["message_id"] == "4242"
+
+    # Attempt 3: already sent -> never sends a duplicate
+    res_dup = await deliver_outbox_item(db_session, outbox1.id)
+    assert res_dup["status"] == "already_sent"
+
+    logs = (await db_session.execute(select(NotificationLog))).scalars().all()
+    assert len(logs) == 2
+    assert logs[0].status == "failed"
+    assert logs[1].status == "sent"
+
+
+@pytest.mark.asyncio
+async def test_telegram_settings_encryption_precedence_and_redaction(db_session, monkeypatch):
+    from app.models.monitoring import AppSetting
+    from app.services.notification_service import send_telegram_message
+    from app.services.settings_service import (
+        TELEGRAM_BOT_TOKEN_KEY,
+        get_all_settings,
+        get_telegram_config_status,
+        get_telegram_credentials,
+        update_settings,
+    )
+
+    monkeypatch.setattr(settings, "TELEGRAM_BOT_TOKEN", "111111:ENV_TOKEN_SECRET_VALUE")
+    monkeypatch.setattr(settings, "TELEGRAM_CHAT_ID", "10001")
+
+    # Env fallback when no DB overrides exist
+    tok, cid = await get_telegram_credentials(db_session)
+    assert tok == "111111:ENV_TOKEN_SECRET_VALUE"
+    assert cid == "10001"
+    status_env = await get_telegram_config_status(db_session)
+    assert status_env["telegram_token_source"] == "env"
+    assert status_env["telegram_chat_id_source"] == "env"
+    assert status_env["telegram_chat_id"] == "10001"
+
+    # Save UI overrides
+    ui_token = "987654:UI_OVERRIDE_SECRET_TOKEN_XYZ"
+    updated = await update_settings(
+        db_session,
+        {"telegram_bot_token": ui_token, "telegram_chat_id": "20002"},
+    )
+    assert ui_token not in str(updated)
+    assert updated["telegram"]["telegram_token_configured"] is True
+    assert updated["telegram"]["telegram_token_source"] == "ui"
+    assert updated["telegram"]["telegram_chat_id_source"] == "ui"
+    assert updated["telegram"]["telegram_chat_id"] == "20002"
+
+    # Verify encrypted at rest in app_settings
+    row = await db_session.get(AppSetting, TELEGRAM_BOT_TOKEN_KEY)
+    assert row is not None
+    stored_val = row.value_json["value"]
+    assert stored_val != ui_token
+    assert ui_token not in stored_val
+
+    # Verify DB override precedence
+    tok2, cid2 = await get_telegram_credentials(db_session)
+    assert tok2 == ui_token
+    assert cid2 == "20002"
+
+    # Verify token redaction when send_telegram_message fails with DB token
+    with respx.mock:
+        respx.post(f"https://api.telegram.org/bot{ui_token}/sendMessage").mock(
+            side_effect=httpx.ConnectError(f"failed calling bot{ui_token}")
+        )
+        ok, _, _, err = await send_telegram_message("hello", token=tok2, chat_id=cid2)
+        assert ok is False
+        assert err is not None
+        assert ui_token not in err
+
+    # Clear overrides -> reverts to env fallback
+    cleared = await update_settings(
+        db_session,
+        {"clear_telegram_bot_token": True, "clear_telegram_chat_id": True},
+    )
+    assert cleared["telegram"]["telegram_token_source"] == "env"
+    assert cleared["telegram"]["telegram_chat_id_source"] == "env"
+    assert cleared["telegram"]["telegram_chat_id"] == "10001"
+
+    # Never returns raw token in get_all_settings
+    all_cfg = await get_all_settings(db_session)
+    assert "ENV_TOKEN_SECRET_VALUE" not in str(all_cfg)
+

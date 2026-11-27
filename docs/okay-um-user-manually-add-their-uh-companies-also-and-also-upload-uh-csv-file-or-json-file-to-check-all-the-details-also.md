@@ -1,0 +1,1 @@
+Great. We'll support CSV or JSON uploads to seed companies into PostgreSQL, plus a simple manual entry option. Later, we can add an admin page for managing companies. Next question: do you want monitoring intervals the same for all companies, say 15 minutes, or different intervals per company?

@@ -1,0 +1,58 @@
+"""Shared pytest fixtures using an isolated async in-memory SQLite database."""
+
+from __future__ import annotations
+
+import os
+from collections.abc import AsyncGenerator
+
+import pytest_asyncio
+from httpx import ASGITransport, AsyncClient
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+
+os.environ.setdefault("DATABASE_URL", "sqlite+aiosqlite:///:memory:")
+os.environ.setdefault("APP_ENV", "test")
+os.environ.setdefault("DEBUG", "true")
+
+from app.database import get_db
+from app.main import app
+from app.models import Base
+from app.services.auth_service import ensure_admin_user, reset_memory_rate_limiter
+from app.services.resume_service import ensure_default_resume
+from app.services.settings_service import ensure_default_settings
+
+
+@pytest_asyncio.fixture
+async def db_session() -> AsyncGenerator[AsyncSession, None]:
+    engine = create_async_engine("sqlite+aiosqlite:///:memory:", echo=False)
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+
+    session_factory = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
+    async with session_factory() as session:
+        await ensure_default_settings(session)
+        await ensure_default_resume(session)
+        await session.commit()
+        yield session
+
+    await engine.dispose()
+
+
+@pytest_asyncio.fixture
+async def api_client(db_session: AsyncSession) -> AsyncGenerator[AsyncClient, None]:
+    reset_memory_rate_limiter()
+    await ensure_admin_user(db_session, "admin", "SuperSecret123!")
+    await db_session.commit()
+
+    async def _override_get_db():
+        try:
+            yield db_session
+            await db_session.commit()
+        except Exception:
+            await db_session.rollback()
+            raise
+
+    app.dependency_overrides[get_db] = _override_get_db
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://testserver") as client:
+        yield client
+    app.dependency_overrides.clear()

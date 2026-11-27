@@ -1,0 +1,255 @@
+"""Generic JSON and HTML career-page adapters for scaling to 200+ companies."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+from typing import Any
+from urllib.parse import urljoin, urlparse
+
+from bs4 import BeautifulSoup
+
+from app.adapters.base import BaseCareerAdapter, FetchResult, NormalizedJob
+from app.services.http_client import safe_request
+
+
+def _dig(obj: Any, dotted_path: str | None) -> Any:
+    if not dotted_path:
+        return obj
+    cur = obj
+    for part in dotted_path.split("."):
+        if isinstance(cur, dict):
+            cur = cur.get(part)
+        else:
+            return None
+    return cur
+
+
+class GenericJsonAdapter(BaseCareerAdapter):
+    """Config-driven JSON feed adapter (works with Greenhouse, Lever, Ashby, custom JSON)."""
+
+    source_type = "generic_json"
+
+    async def fetch_jobs(self) -> FetchResult:
+        resp = await safe_request("GET", self.source_url)
+        raw_hash = hashlib.sha256(resp.content).hexdigest()
+        return FetchResult(raw_content=resp.json(), raw_html_hash=raw_hash)
+
+    def extract_jobs(self, raw_content: Any) -> list[dict[str, Any]]:
+        items_path = self.config.get("items_path")
+        data = _dig(raw_content, items_path) if items_path else raw_content
+        if isinstance(data, dict):
+            for fallback_key in ("jobs", "postings", "results", "data", "items"):
+                if isinstance(data.get(fallback_key), list):
+                    return list(data[fallback_key])
+            return []
+        return list(data) if isinstance(data, list) else []
+
+    def normalize_job(self, raw_job: dict[str, Any], company_slug: str) -> NormalizedJob:
+        fields = self.config.get("fields") or {}
+        title = str(_dig(raw_job, fields.get("title", "title")) or "Untitled Role").strip()
+        job_id = _dig(raw_job, fields.get("id", "id"))
+        desc = _dig(raw_job, fields.get("description", "description")) or _dig(raw_job, "content")
+        if isinstance(desc, str) and "<" in desc and ">" in desc:
+            desc = BeautifulSoup(desc, "lxml").get_text(" ", strip=True)
+
+        raw_loc = _dig(raw_job, fields.get("location", "location"))
+        locations: list[str] = []
+        if isinstance(raw_loc, str) and raw_loc.strip():
+            locations = [raw_loc.strip()]
+        elif isinstance(raw_loc, dict) and raw_loc.get("name"):
+            locations = [str(raw_loc["name"]).strip()]
+        elif isinstance(raw_loc, list):
+            for entry in raw_loc:
+                if isinstance(entry, str) and entry.strip():
+                    locations.append(entry.strip())
+                elif isinstance(entry, dict) and entry.get("name"):
+                    locations.append(str(entry["name"]).strip())
+
+        job_url = _dig(raw_job, fields.get("url", "absolute_url")) or raw_job.get("hostedUrl") or raw_job.get("url")
+        if isinstance(job_url, str) and job_url.startswith("/"):
+            job_url = urljoin(self.source_url, job_url)
+
+        return NormalizedJob(
+            source_job_id=str(job_id).strip() if job_id is not None else None,
+            title=title,
+            description=str(desc) if desc else None,
+            locations=locations,
+            job_url=str(job_url) if job_url else self.source_url,
+            apply_url=str(job_url) if job_url else self.source_url,
+            raw_metadata={"adapter": "generic_json"},
+        )
+
+
+_JUNK_TITLES = {
+    "view details", "learn more", "read more", "apply", "apply now", "careers",
+    "jobs", "search jobs", "view all", "see all", "explore", "join us",
+    "sign in", "log in", "login", "home", "about", "about us", "contact",
+    "contact us", "privacy", "privacy policy", "terms", "cookie policy",
+    "marketing", "sales", "finance", "administration", "human resources",
+    "services", "facilities", "information technology", "engineering", "legal",
+    "operations", "customer support", "all jobs", "open positions", "job search",
+    "career opportunities", "working here", "life at", "benefits", "culture",
+    "students", "internships", "early careers", "experienced hires", "faq",
+}
+
+_URL_LOC_RE = re.compile(r"/job/([a-z][a-z0-9-]{1,40})/[^/]+", re.IGNORECASE)
+
+
+def _extract_location_from_url(url: str) -> list[str]:
+    parsed = urlparse(url)
+    m = _URL_LOC_RE.search(parsed.path)
+    if not m:
+        return []
+    slug = m.group(1).strip("-")
+    if not slug or slug.isdigit() or slug.lower() in {"detail", "details", "apply", "view", "search", "en", "us"}:
+        return []
+    return [" ".join(part.capitalize() for part in slug.split("-"))]
+
+
+def _extract_jsonld_jobs(soup: BeautifulSoup, source_url: str) -> list[dict[str, Any]]:
+    jobs: list[dict[str, Any]] = []
+    for script in soup.find_all("script", attrs={"type": "application/ld+json"}):
+        raw = (script.string or script.get_text() or "").strip()
+        if not raw:
+            continue
+        try:
+            data = json.loads(raw)
+        except Exception:
+            continue
+        candidates: list[dict[str, Any]] = []
+        if isinstance(data, dict):
+            if isinstance(data.get("@graph"), list):
+                candidates.extend(x for x in data["@graph"] if isinstance(x, dict))
+            else:
+                candidates.append(data)
+        elif isinstance(data, list):
+            candidates.extend(x for x in data if isinstance(x, dict))
+        for item in candidates:
+            t = item.get("@type")
+            types = [t] if isinstance(t, str) else (t if isinstance(t, list) else [])
+            if "JobPosting" not in types:
+                continue
+            title = str(item.get("title") or "").strip()
+            if not title:
+                continue
+            desc = item.get("description")
+            if isinstance(desc, str) and "<" in desc and ">" in desc:
+                desc = BeautifulSoup(desc, "lxml").get_text(" ", strip=True)
+            locs: list[str] = []
+            raw_jl = item.get("jobLocation")
+            jl_list = raw_jl if isinstance(raw_jl, list) else ([raw_jl] if isinstance(raw_jl, dict) else [])
+            for jl in jl_list:
+                if not isinstance(jl, dict):
+                    continue
+                addr = jl.get("address")
+                if isinstance(addr, dict):
+                    parts = [str(addr.get(k)).strip() for k in ("addressLocality", "addressRegion", "addressCountry") if addr.get(k)]
+                    if parts:
+                        locs.append(", ".join(parts))
+                elif isinstance(addr, str) and addr.strip():
+                    locs.append(addr.strip())
+            if str(item.get("jobLocationType") or "").upper() == "TELECOMMUTE" and "Remote" not in locs:
+                locs.append("Remote")
+            ident = item.get("identifier")
+            job_id = ident.get("value") if isinstance(ident, dict) else ident
+            job_url = str(item.get("url") or source_url).strip()
+            jobs.append(
+                {
+                    "id": str(job_id) if job_id else None,
+                    "title": title,
+                    "locations": locs,
+                    "job_url": urljoin(source_url, job_url) if job_url else source_url,
+                    "description": str(desc).strip() if desc else None,
+                }
+            )
+    return jobs
+
+
+class GenericHtmlAdapter(BaseCareerAdapter):
+    """Config-driven CSS-selector HTML career page adapter."""
+
+    source_type = "generic_html"
+
+    async def fetch_jobs(self) -> FetchResult:
+        resp = await safe_request("GET", self.source_url)
+        raw_hash = hashlib.sha256(resp.content).hexdigest()
+        return FetchResult(raw_content=resp.text, raw_html_hash=raw_hash)
+
+    def extract_jobs(self, raw_content: Any) -> list[dict[str, Any]]:
+        if not isinstance(raw_content, str):
+            return []
+        soup = BeautifulSoup(raw_content, "lxml")
+
+        # 1. Prefer structured JSON-LD JobPosting schema if present on the page
+        if not self.config.get("item_selector"):
+            jsonld_jobs = _extract_jsonld_jobs(soup, self.source_url)
+            if jsonld_jobs:
+                return jsonld_jobs
+
+        item_selector = self.config.get("item_selector") or "a[href*='job'], a[href*='career'], .job-listing, .opening"
+        title_selector = self.config.get("title_selector")
+        location_selector = self.config.get("location_selector")
+        link_selector = self.config.get("link_selector")
+        using_default_selector = not bool(self.config.get("item_selector"))
+
+        results: list[dict[str, Any]] = []
+        seen_urls: set[str] = set()
+        for el in soup.select(item_selector)[:200]:
+            link_el = el.select_one(link_selector) if link_selector else (el if el.name == "a" else el.find("a"))
+            href = str(link_el.get("href") or "").strip() if link_el else ""
+            if href.startswith(("#", "javascript:", "mailto:", "tel:")):
+                continue
+            full_url = urljoin(self.source_url, href) if href else self.source_url
+            if href and full_url in seen_urls:
+                continue
+            if href:
+                seen_urls.add(full_url)
+
+            title_el = el.select_one(title_selector) if title_selector else el
+            title = title_el.get_text(" ", strip=True) if title_el else ""
+            if not title or len(title) < 3:
+                continue
+            if using_default_selector:
+                low_title = title.lower().strip(" .:-–—•|")
+                if low_title in _JUNK_TITLES or len(title) < 5 or len(title) > 140:
+                    continue
+                if "jobfamilygroup=" in full_url.lower() or full_url.rstrip("/") == self.source_url.rstrip("/"):
+                    continue
+
+            locations: list[str] = []
+            if location_selector:
+                loc_el = el.select_one(location_selector)
+                if loc_el and loc_el.get_text(strip=True):
+                    locations.append(loc_el.get_text(" ", strip=True))
+            if not locations and full_url:
+                locations = _extract_location_from_url(full_url)
+
+            desc_text = el.get_text(" ", strip=True)
+            if el.name == "a" and el.parent is not None and len(desc_text) < 60:
+                parent_text = el.parent.get_text(" ", strip=True)
+                if len(desc_text) < len(parent_text) <= 1000:
+                    desc_text = parent_text
+
+            results.append(
+                {
+                    "id": el.get("data-job-id") or el.get("id"),
+                    "title": title,
+                    "locations": locations,
+                    "job_url": full_url,
+                    "description": desc_text,
+                }
+            )
+        return results
+
+    def normalize_job(self, raw_job: dict[str, Any], company_slug: str) -> NormalizedJob:
+        return NormalizedJob(
+            source_job_id=self.get_source_job_id(raw_job),
+            title=str(raw_job.get("title") or "Untitled Role").strip(),
+            description=raw_job.get("description"),
+            locations=list(raw_job.get("locations") or []),
+            job_url=raw_job.get("job_url") or self.source_url,
+            apply_url=raw_job.get("job_url") or self.source_url,
+            raw_metadata={"adapter": "generic_html"},
+        )

@@ -1,0 +1,216 @@
+"""Company and career-source management API endpoints."""
+
+from __future__ import annotations
+
+from typing import Any, Literal
+
+from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, UploadFile, status
+from sqlalchemy import asc, desc, func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.api.deps import get_current_admin
+from app.config import settings
+from app.database import get_db
+from app.models.auth import AdminUser
+from app.models.monitoring import MonitoringRun
+from app.schemas import (
+    CompanyCreateRequest,
+    CompanyResponse,
+    CompanyUpdateRequest,
+    MonitoringRunResponse,
+)
+from app.services.company_service import (
+    create_company,
+    get_company,
+    import_companies_payload,
+    list_companies,
+    update_company,
+)
+from app.services.url_safety import UnsafeURLError
+
+router = APIRouter(prefix="/api/v1/companies", tags=["companies"])
+
+
+@router.get("", response_model=list[CompanyResponse])
+async def api_list_companies(
+    _admin: AdminUser = Depends(get_current_admin),
+    db: AsyncSession = Depends(get_db),
+) -> list[CompanyResponse]:
+    companies = await list_companies(db)
+    return [CompanyResponse.model_validate(c) for c in companies]
+
+
+@router.post("", response_model=CompanyResponse, status_code=status.HTTP_201_CREATED)
+async def api_create_company(
+    body: CompanyCreateRequest,
+    admin: AdminUser = Depends(get_current_admin),
+    db: AsyncSession = Depends(get_db),
+) -> CompanyResponse:
+    try:
+        company = await create_company(
+            db,
+            name=body.name,
+            careers_url=body.careers_url,
+            source_type=body.source_type,
+            config_json=body.config_json,
+            is_enabled=body.is_enabled,
+            notes=body.notes,
+            owner_id=admin.id,
+        )
+    except (ValueError, UnsafeURLError) as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+    return CompanyResponse.model_validate(company)
+
+
+@router.post("/import")
+async def api_import_companies(
+    file: UploadFile = File(...),
+    admin: AdminUser = Depends(get_current_admin),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    raw = await file.read()
+    if len(raw) > settings.MAX_IMPORT_BYTES:
+        raise HTTPException(
+            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            detail="Import file exceeds 10 MB limit",
+        )
+    try:
+        return await import_companies_payload(
+            db,
+            filename=file.filename or "companies.csv",
+            raw_bytes=raw,
+            owner_id=admin.id,
+        )
+    except (ValueError, UnsafeURLError) as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+
+
+@router.get("/{company_id}", response_model=CompanyResponse)
+async def api_get_company(
+    company_id: int,
+    _admin: AdminUser = Depends(get_current_admin),
+    db: AsyncSession = Depends(get_db),
+) -> CompanyResponse:
+    company = await get_company(db, company_id)
+    if company is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Company not found")
+    return CompanyResponse.model_validate(company)
+
+
+@router.patch("/{company_id}", response_model=CompanyResponse)
+async def api_update_company(
+    company_id: int,
+    body: CompanyUpdateRequest,
+    _admin: AdminUser = Depends(get_current_admin),
+    db: AsyncSession = Depends(get_db),
+) -> CompanyResponse:
+    company = await get_company(db, company_id)
+    if company is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Company not found")
+    try:
+        updated = await update_company(
+            db,
+            company,
+            name=body.name,
+            careers_url=body.careers_url,
+            is_enabled=body.is_enabled,
+            notes=body.notes,
+            source_type=body.source_type,
+            config_json=body.config_json,
+        )
+    except (ValueError, UnsafeURLError) as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+    return CompanyResponse.model_validate(updated)
+
+
+@router.delete(
+    "/{company_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    response_class=Response,
+)
+async def api_delete_company(
+    company_id: int,
+    _admin: AdminUser = Depends(get_current_admin),
+    db: AsyncSession = Depends(get_db),
+) -> Response:
+    company = await get_company(db, company_id)
+    if company is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Company not found")
+    await db.delete(company)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.get("/{company_id}/runs", response_model=list[MonitoringRunResponse])
+async def api_company_runs(
+    company_id: int,
+    limit: int = 30,
+    sort_by: str = Query(default="started_at"),
+    sort_dir: Literal["asc", "desc"] = Query(default="desc"),
+    _admin: AdminUser = Depends(get_current_admin),
+    db: AsyncSession = Depends(get_db),
+) -> list[MonitoringRunResponse]:
+    company = await get_company(db, company_id)
+    if company is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Company not found")
+    source_ids = [s.id for s in company.sources]
+    if not source_ids:
+        return []
+    order_fn = asc if sort_dir == "asc" else desc
+    sort_map = {
+        "started_at": MonitoringRun.started_at,
+        "status": func.lower(MonitoringRun.status),
+        "duration_ms": MonitoringRun.duration_ms,
+        "jobs_discovered": MonitoringRun.jobs_discovered,
+        "jobs_inserted": MonitoringRun.jobs_inserted,
+        "error_message": func.lower(MonitoringRun.error_message),
+    }
+    sort_col = sort_map.get((sort_by or "started_at").strip().lower(), MonitoringRun.started_at)
+    result = await db.execute(
+        select(MonitoringRun)
+        .where(MonitoringRun.company_source_id.in_(source_ids))
+        .order_by(order_fn(sort_col).nullslast(), desc(MonitoringRun.id))
+        .limit(min(max(limit, 1), 100))
+    )
+    runs = result.scalars().all()
+    src_map = {s.id: s.source_type for s in company.sources}
+    return [
+        MonitoringRunResponse(
+            id=r.id,
+            company_source_id=r.company_source_id,
+            company_name=company.name,
+            source_type=src_map.get(r.company_source_id),
+            status=r.status,
+            started_at=r.started_at,
+            finished_at=r.finished_at,
+            duration_ms=r.duration_ms,
+            jobs_discovered=r.jobs_discovered,
+            jobs_inserted=r.jobs_inserted,
+            jobs_updated=r.jobs_updated,
+            jobs_closed=r.jobs_closed,
+            jobs_reposted=r.jobs_reposted,
+            error_message=r.error_message,
+        )
+        for r in runs
+    ]
+
+
+@router.post("/{company_id}/check-now")
+async def api_trigger_company_check(
+    company_id: int,
+    _admin: AdminUser = Depends(get_current_admin),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    company = await get_company(db, company_id)
+    if company is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Company not found")
+    if not company.sources:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Company has no sources")
+
+    from app.workers.monitor_tasks import monitor_company_source
+
+    await db.commit()
+    enqueued: list[int] = []
+    for source in company.sources:
+        monitor_company_source.delay(source.id)
+        enqueued.append(source.id)
+    return {"queued_source_ids": enqueued}

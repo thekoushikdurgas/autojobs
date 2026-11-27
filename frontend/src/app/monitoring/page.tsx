@@ -1,0 +1,341 @@
+"use client";
+
+import { useEffect, useMemo, useState } from "react";
+import { Download, RefreshCw } from "lucide-react";
+import { AppShell } from "@/components/shell/AppShell";
+import {
+  IndeterminateCheckbox,
+  SelectionActionBar,
+  SortableTh,
+} from "@/components/ui/DataTable";
+import {
+  Button,
+  Card,
+  EmptyState,
+  Select,
+  Skeleton,
+  StatusPill,
+  TableSkeleton,
+} from "@/components/ui/primitives";
+import { apiFetch } from "@/lib/api";
+import { formatIST } from "@/lib/format";
+import {
+  computeSelectionState,
+  downloadCsv,
+  toggleAllVisibleSelection,
+  toggleRowSelection,
+  toggleSort,
+  type SortState,
+} from "@/lib/table";
+import type { MonitoringOverview, MonitoringRun } from "@/lib/types";
+
+type MonitoringSortKey =
+  | "company"
+  | "adapter"
+  | "started_at"
+  | "duration_ms"
+  | "jobs_discovered"
+  | "status"
+  | "error_message";
+
+export default function MonitoringPage() {
+  const [overview, setOverview] = useState<MonitoringOverview | null>(null);
+  const [runs, setRuns] = useState<MonitoringRun[]>([]);
+  const [statusFilter, setStatusFilter] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [sort, setSort] = useState<SortState<MonitoringSortKey> | null>({
+    key: "started_at",
+    direction: "desc",
+  });
+  const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
+
+  async function load() {
+    setLoading(true);
+    try {
+      const sp = new URLSearchParams();
+      sp.set("limit", "100");
+      if (statusFilter) sp.set("status", statusFilter);
+      sp.set("sort_by", sort?.key ?? "started_at");
+      sp.set("sort_dir", sort?.direction ?? "desc");
+      const [ov, r] = await Promise.all([
+        apiFetch<MonitoringOverview>("/api/v1/monitoring/overview"),
+        apiFetch<MonitoringRun[]>(`/api/v1/monitoring/runs?${sp.toString()}`),
+      ]);
+      setOverview(ov);
+      setRuns(r);
+      setSelectedIds(new Set());
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    load();
+  }, [statusFilter, sort]);
+
+  const sortedRuns = runs;
+
+  const runIds = useMemo(() => sortedRuns.map((r) => r.id), [sortedRuns]);
+  const selectionState = useMemo(
+    () => computeSelectionState(runIds, selectedIds),
+    [runIds, selectedIds]
+  );
+  const selectedRuns = useMemo(
+    () => sortedRuns.filter((r) => selectedIds.has(r.id)),
+    [sortedRuns, selectedIds]
+  );
+
+  function handleExportSelected() {
+    downloadCsv(
+      "autojobs-monitoring-runs.csv",
+      [
+        "Run ID",
+        "Company",
+        "Adapter",
+        "Started (IST)",
+        "Duration (ms)",
+        "Discovered",
+        "Inserted",
+        "Updated",
+        "Closed",
+        "Reposted",
+        "Status",
+        "Error",
+      ],
+      selectedRuns.map((r) => [
+        r.id,
+        r.company_name || `Source #${r.company_source_id}`,
+        r.source_type || "",
+        formatIST(r.started_at),
+        r.duration_ms ?? "",
+        r.jobs_discovered,
+        r.jobs_inserted,
+        r.jobs_updated,
+        r.jobs_closed,
+        r.jobs_reposted,
+        r.status,
+        r.error_message || "",
+      ])
+    );
+  }
+
+  return (
+    <AppShell
+      title="Monitoring & worker health"
+      subtitle="Live Celery worker heartbeats, monitoring runs, and source errors"
+      actions={
+        <div className="flex items-center gap-2">
+          <div className="w-36">
+            <Select
+              aria-label="Filter runs by status"
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value)}
+              className="py-1.5 text-xs"
+            >
+              <option value="">All runs</option>
+              <option value="success">Success</option>
+              <option value="failed">Failed</option>
+              <option value="running">Running</option>
+            </Select>
+          </div>
+          <Button variant="secondary" size="sm" onClick={load} disabled={loading}>
+            <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
+            Refresh
+          </Button>
+        </div>
+      }
+    >
+      {loading && !overview ? (
+        <div className="mb-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          {Array.from({ length: 4 }).map((_, i) => (
+            <Card key={i} className="p-5">
+              <Skeleton className="h-3.5 w-24 mb-2" />
+              <Skeleton className="h-6 w-32" />
+            </Card>
+          ))}
+        </div>
+      ) : (
+        overview && (
+          <div className="mb-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <Card className="p-5">
+              <div className="text-xs text-[var(--ink-muted)]">Monitor worker</div>
+              <div className="mt-2">
+                <StatusPill
+                  status={overview.worker_heartbeat.alive ? "online" : "offline"}
+                  label={overview.worker_heartbeat.alive ? "Online (24/7)" : "No heartbeat"}
+                />
+              </div>
+              <div className="text-[11px] font-mono text-[var(--ink-muted)] mt-2 tabular-nums">
+                {formatIST(overview.worker_heartbeat.last_heartbeat)}
+              </div>
+            </Card>
+
+            <Card className="p-5">
+              <div className="text-xs text-[var(--ink-muted)]">Process & notify worker</div>
+              <div className="mt-2">
+                <StatusPill
+                  status={overview.worker_heartbeat.workers?.process.alive ? "online" : "offline"}
+                  label={
+                    overview.worker_heartbeat.workers?.process.alive
+                      ? "Online (24/7)"
+                      : "No heartbeat"
+                  }
+                />
+              </div>
+              <div className="text-[11px] font-mono text-[var(--ink-muted)] mt-2 tabular-nums">
+                {formatIST(overview.worker_heartbeat.workers?.process.last_heartbeat)}
+              </div>
+            </Card>
+
+            <Card className="p-5">
+              <div className="text-xs text-[var(--ink-muted)]">Active companies</div>
+              <div className="text-2xl font-semibold text-[var(--ink)] tabular-nums mt-1.5">
+                {overview.active_companies} / {overview.total_companies}
+              </div>
+            </Card>
+
+            <Card className="p-5">
+              <div className="text-xs text-[var(--ink-muted)]">Failing sources</div>
+              <div
+                className={`text-2xl font-semibold tabular-nums mt-1.5 ${
+                  overview.failing_sources > 0
+                    ? "text-[var(--status-danger)]"
+                    : "text-[var(--ink)]"
+                }`}
+              >
+                {overview.failing_sources}
+              </div>
+            </Card>
+          </div>
+        )
+      )}
+
+      <Card className="overflow-hidden">
+        <SelectionActionBar
+          selectedCount={selectedRuns.length}
+          onClear={() => setSelectedIds(new Set())}
+        >
+          <Button variant="secondary" size="sm" onClick={handleExportSelected}>
+            <Download className="w-3.5 h-3.5" />
+            Export CSV
+          </Button>
+        </SelectionActionBar>
+
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm text-left">
+            <thead className="bg-[var(--surface-subtle)] border-b border-[var(--border)] text-xs font-medium text-[var(--ink-secondary)]">
+              <tr>
+                <th scope="col" className="px-4 py-3 w-10">
+                  <IndeterminateCheckbox
+                    checked={selectionState.allSelected}
+                    indeterminate={selectionState.someSelected}
+                    onChange={() =>
+                      setSelectedIds((prev) => toggleAllVisibleSelection(prev, runIds))
+                    }
+                    ariaLabel="Select all monitoring runs"
+                    disabled={sortedRuns.length === 0}
+                  />
+                </th>
+                <SortableTh
+                  label="Company"
+                  direction={sort?.key === "company" ? sort.direction : null}
+                  onSort={() => setSort((s) => toggleSort(s, "company"))}
+                />
+                <SortableTh
+                  label="Adapter"
+                  direction={sort?.key === "adapter" ? sort.direction : null}
+                  onSort={() => setSort((s) => toggleSort(s, "adapter"))}
+                />
+                <SortableTh
+                  label="Started (IST)"
+                  direction={sort?.key === "started_at" ? sort.direction : null}
+                  onSort={() => setSort((s) => toggleSort(s, "started_at"))}
+                />
+                <SortableTh
+                  label="Duration"
+                  direction={sort?.key === "duration_ms" ? sort.direction : null}
+                  onSort={() => setSort((s) => toggleSort(s, "duration_ms"))}
+                />
+                <SortableTh
+                  label="Counts"
+                  direction={sort?.key === "jobs_discovered" ? sort.direction : null}
+                  onSort={() => setSort((s) => toggleSort(s, "jobs_discovered"))}
+                />
+                <SortableTh
+                  label="Status"
+                  direction={sort?.key === "status" ? sort.direction : null}
+                  onSort={() => setSort((s) => toggleSort(s, "status"))}
+                />
+                <SortableTh
+                  label="Error"
+                  direction={sort?.key === "error_message" ? sort.direction : null}
+                  onSort={() => setSort((s) => toggleSort(s, "error_message"))}
+                />
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[var(--border)]">
+              {loading && sortedRuns.length === 0 ? (
+                <TableSkeleton rows={6} cols={8} />
+              ) : sortedRuns.length === 0 ? (
+                <tr>
+                  <td colSpan={8}>
+                    <EmptyState
+                      title="No monitoring runs recorded yet"
+                      description="Runs appear here once Celery beat schedules source checks."
+                    />
+                  </td>
+                </tr>
+              ) : (
+                sortedRuns.map((r) => {
+                  const isSelected = selectedIds.has(r.id);
+                  return (
+                    <tr
+                      key={r.id}
+                      className={`transition-colors duration-100 ${
+                        isSelected
+                          ? "bg-[var(--signal-soft)]/55 hover:bg-[var(--signal-soft)]/75"
+                          : "hover:bg-[var(--surface-subtle)]/60"
+                      }`}
+                    >
+                      <td className="px-4 py-3">
+                        <IndeterminateCheckbox
+                          checked={isSelected}
+                          onChange={() =>
+                            setSelectedIds((prev) => toggleRowSelection(prev, r.id))
+                          }
+                          ariaLabel={`Select run #${r.id}`}
+                        />
+                      </td>
+                      <td className="px-4 py-3 font-medium text-[var(--ink)]">
+                        {r.company_name || `Source #${r.company_source_id}`}
+                      </td>
+                      <td className="px-4 py-3 font-mono text-xs text-[var(--ink-secondary)]">
+                        {r.source_type || "—"}
+                      </td>
+                      <td className="px-4 py-3 font-mono text-xs text-[var(--ink-muted)] tabular-nums whitespace-nowrap">
+                        {formatIST(r.started_at)}
+                      </td>
+                      <td className="px-4 py-3 font-mono text-xs text-[var(--ink-secondary)] tabular-nums whitespace-nowrap">
+                        {r.duration_ms != null ? `${r.duration_ms} ms` : "—"}
+                      </td>
+                      <td className="px-4 py-3 font-mono text-xs text-[var(--ink-secondary)] tabular-nums whitespace-nowrap">
+                        {r.jobs_discovered} (+{r.jobs_inserted} / ~{r.jobs_updated} / -
+                        {r.jobs_closed} / ↻{r.jobs_reposted})
+                      </td>
+                      <td className="px-4 py-3">
+                        <StatusPill status={r.status} />
+                      </td>
+                      <td className="px-4 py-3 text-xs text-[var(--status-danger)] max-w-xs truncate">
+                        {r.error_message || "—"}
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
+      </Card>
+    </AppShell>
+  );
+}

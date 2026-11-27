@@ -1,0 +1,1 @@
+Awesome, that's exactly what we need. Here's the next step. Save that token in a simple config file first, like a .env file. For example, TELEGRAM_BOT_TOKEN= your token. Tell me when it's saved and we'll connect a test message.

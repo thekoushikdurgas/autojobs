@@ -1,0 +1,1 @@
+Perfect. We'll include company, title, location, match percent, missing skills, experience requirements, apply link, and repost date, so you can decide quickly without opening the posting. Next question: do you want to add companies by uploading a simple JSON file now and later add them through an admin page?

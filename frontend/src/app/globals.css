@@ -1,0 +1,122 @@
+@import "tailwindcss";
+
+:root {
+  /* Core paper-and-ink palette */
+  --canvas: #f7f6f3;
+  --surface: #ffffff;
+  --surface-subtle: #f2f0eb;
+  --surface-hover: #eae7e0;
+  --surface-sidebar: #16181a;
+  --surface-sidebar-hover: #22252a;
+  --surface-sidebar-border: #272b30;
+
+  /* Ink hierarchy */
+  --ink: #141619;
+  --ink-secondary: #4a5058;
+  --ink-muted: #666e78;
+  --ink-on-dark: #f4f5f6;
+  --ink-on-dark-muted: #9aa2ac;
+
+  /* Borders */
+  --border: #e5e2dc;
+  --border-strong: #cfc9be;
+
+  /* Signal accent (deep forest teal) */
+  --signal: #0f766e;
+  --signal-hover: #115e59;
+  --signal-soft: #ecfdf8;
+  --signal-border: #99e2d8;
+
+  /* Semantic statuses */
+  --status-ok: #047857;
+  --status-ok-bg: #ecfdf5;
+  --status-ok-border: #a7f3d0;
+
+  --status-warn: #b45309;
+  --status-warn-bg: #fffbeb;
+  --status-warn-border: #fde68a;
+
+  --status-danger: #b91c1c;
+  --status-danger-bg: #fef2f2;
+  --status-danger-border: #fecaca;
+
+  --status-info: #1d4ed8;
+  --status-info-bg: #eff6ff;
+  --status-info-border: #bfdbfe;
+
+  /* Custom motion curves (Emil Kowalski principles) */
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+
+  /* Radii & elevation */
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --shadow-card: 0 1px 2px rgba(20, 22, 25, 0.04), 0 0 0 1px var(--border);
+  --shadow-elevated: 0 10px 30px -10px rgba(20, 22, 25, 0.12), 0 0 0 1px var(--border);
+}
+
+@theme inline {
+  --font-sans: var(--font-sans), ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-mono: var(--font-mono), ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+html,
+body {
+  overflow-x: clip;
+  background-color: var(--canvas);
+  color: var(--ink);
+}
+
+h1,
+h2,
+h3,
+h4 {
+  text-wrap: balance;
+  letter-spacing: -0.02em;
+}
+
+p {
+  text-wrap: pretty;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Instant, accessible keyboard focus indicator */
+:where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+  outline: 2px solid var(--signal);
+  outline-offset: 2px;
+}
+
+/* Subtle scrollbar polish */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--ink-muted);
+}
+
+/* Respect user motion preferences strictly */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

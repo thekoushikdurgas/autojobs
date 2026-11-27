@@ -1,0 +1,185 @@
+x-logging: &default-logging
+  logging:
+    driver: "json-file"
+    options:
+      max-size: "20m"
+      max-file: "3"
+
+services:
+  db:
+    <<: *default-logging
+    image: postgres:16-alpine
+    container_name: autojobs_db
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-autojobs}
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-autojobs_dev_pass}
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - autojobs_pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", 'pg_isready -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"']
+      interval: 5s
+      timeout: 5s
+      retries: 15
+    restart: unless-stopped
+
+  redis:
+    <<: *default-logging
+    image: redis:7-alpine
+    container_name: autojobs_redis
+    ports:
+      - "127.0.0.1:${REDIS_HOST_PORT:-16379}:6379"
+    command: >
+      redis-server
+      --save 300 1
+      --stop-writes-on-bgsave-error no
+      --loglevel warning
+    volumes:
+      - autojobs_redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+    restart: unless-stopped
+
+  api:
+    <<: *default-logging
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: autojobs_api
+    env_file:
+      - ./backend/.env
+    environment:
+      RUNNING_IN_DOCKER: "true"
+      RUN_DB_MIGRATIONS: "1"
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-autojobs_dev_pass}@db:5432/${POSTGRES_DB:-autojobs}
+      SYNC_DATABASE_URL: postgresql+psycopg2://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-autojobs_dev_pass}@db:5432/${POSTGRES_DB:-autojobs}
+      REDIS_URL: redis://redis:6379/0
+      CELERY_BROKER_URL: redis://redis:6379/1
+      CELERY_RESULT_BACKEND: redis://redis:6379/2
+    ports:
+      - "127.0.0.1:${API_PORT:-8000}:8000"
+    volumes:
+      - autojobs_forge_data:/srv/autojobs/data/forge
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          'python -c "import urllib.request; urllib.request.urlopen(''http://127.0.0.1:8000/api/v1/health'', timeout=5)"',
+        ]
+      interval: 15s
+      timeout: 10s
+      retries: 6
+      start_period: 30s
+    restart: unless-stopped
+
+  worker-monitor:
+    <<: *default-logging
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: autojobs_worker_monitor
+    env_file:
+      - ./backend/.env
+    environment:
+      RUNNING_IN_DOCKER: "true"
+      RUN_DB_MIGRATIONS: "0"
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-autojobs_dev_pass}@db:5432/${POSTGRES_DB:-autojobs}
+      SYNC_DATABASE_URL: postgresql+psycopg2://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-autojobs_dev_pass}@db:5432/${POSTGRES_DB:-autojobs}
+      REDIS_URL: redis://redis:6379/0
+      CELERY_BROKER_URL: redis://redis:6379/1
+      CELERY_RESULT_BACKEND: redis://redis:6379/2
+    depends_on:
+      api:
+        condition: service_healthy
+    command: celery -A app.workers.celery_app worker -Q monitor --loglevel=info --concurrency=4
+    restart: unless-stopped
+
+  worker-process:
+    <<: *default-logging
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: autojobs_worker_process
+    env_file:
+      - ./backend/.env
+    environment:
+      RUNNING_IN_DOCKER: "true"
+      RUN_DB_MIGRATIONS: "0"
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-autojobs_dev_pass}@db:5432/${POSTGRES_DB:-autojobs}
+      SYNC_DATABASE_URL: postgresql+psycopg2://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-autojobs_dev_pass}@db:5432/${POSTGRES_DB:-autojobs}
+      REDIS_URL: redis://redis:6379/0
+      CELERY_BROKER_URL: redis://redis:6379/1
+      CELERY_RESULT_BACKEND: redis://redis:6379/2
+    depends_on:
+      api:
+        condition: service_healthy
+    command: celery -A app.workers.celery_app worker -Q process,notify --loglevel=info --concurrency=4
+    restart: unless-stopped
+
+  beat:
+    <<: *default-logging
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: autojobs_beat
+    env_file:
+      - ./backend/.env
+    environment:
+      RUNNING_IN_DOCKER: "true"
+      RUN_DB_MIGRATIONS: "0"
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-autojobs_dev_pass}@db:5432/${POSTGRES_DB:-autojobs}
+      SYNC_DATABASE_URL: postgresql+psycopg2://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-autojobs_dev_pass}@db:5432/${POSTGRES_DB:-autojobs}
+      REDIS_URL: redis://redis:6379/0
+      CELERY_BROKER_URL: redis://redis:6379/1
+      CELERY_RESULT_BACKEND: redis://redis:6379/2
+    depends_on:
+      api:
+        condition: service_healthy
+    command: celery -A app.workers.celery_app beat --loglevel=info
+    restart: unless-stopped
+
+  frontend:
+    <<: *default-logging
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: autojobs_frontend
+    environment:
+      BACKEND_URL: http://api:8000
+    ports:
+      - "127.0.0.1:${FRONTEND_PORT:-3000}:3000"
+    depends_on:
+      api:
+        condition: service_healthy
+    restart: unless-stopped
+
+  nginx:
+    <<: *default-logging
+    image: nginx:1.27-alpine
+    container_name: autojobs_nginx
+    profiles: ["proxy"]
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
+      - /etc/letsencrypt:/etc/letsencrypt:ro
+    depends_on:
+      - frontend
+      - api
+    restart: unless-stopped
+
+volumes:
+  autojobs_pg_data:
+  autojobs_redis_data:
+  autojobs_forge_data:

@@ -1,0 +1,498 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { Eye, EyeOff, RefreshCw, Save, Send, Trash2 } from "lucide-react";
+import { AppShell } from "@/components/shell/AppShell";
+import {
+  Button,
+  Card,
+  CardHeader,
+  FieldLabel,
+  Input,
+  Select,
+  Skeleton,
+  StatusBanner,
+  StatusPill,
+} from "@/components/ui/primitives";
+import { ApiError, apiFetch } from "@/lib/api";
+import { ForgeLLMSettingsCard } from "@/components/forge/ForgeLLMSettingsCard";
+import type { AppSettings } from "@/lib/types";
+
+export default function SettingsPage() {
+  const [cfg, setCfg] = useState<AppSettings | null>(null);
+  const [customLocText, setCustomLocText] = useState("");
+  const [telegramToken, setTelegramToken] = useState("");
+  const [telegramChatId, setTelegramChatId] = useState("");
+  const [showToken, setShowToken] = useState(false);
+  const [testingTelegram, setTestingTelegram] = useState(false);
+  const [clearingTelegram, setClearingTelegram] = useState(false);
+  const [msg, setMsg] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    apiFetch<AppSettings>("/api/v1/settings").then((loaded) => {
+      setCfg(loaded);
+      setCustomLocText((loaded.location_policy.custom_allowed_locations || []).join(", "));
+      setTelegramChatId(loaded.telegram?.telegram_chat_id || "");
+    });
+  }, []);
+
+  async function handleSave(e: React.FormEvent) {
+    e.preventDefault();
+    if (!cfg) return;
+    setMsg(null);
+    setErr(null);
+    setSaving(true);
+    const payload: Record<string, unknown> = {
+      monitoring_interval_seconds: cfg.monitoring_interval_seconds,
+      match_threshold: cfg.match_threshold,
+      score_weights: cfg.score_weights,
+      location_policy: {
+        ...cfg.location_policy,
+        custom_allowed_locations: customLocText
+          .split(",")
+          .map((s) => s.trim())
+          .filter(Boolean),
+      },
+      closure_confirmation_runs: cfg.closure_confirmation_runs,
+      notify_on_material_update: cfg.notify_on_material_update,
+      display_timezone: cfg.display_timezone,
+    };
+    const trimmedToken = telegramToken.trim();
+    if (trimmedToken) {
+      payload.telegram_bot_token = trimmedToken;
+    }
+    const trimmedChatId = telegramChatId.trim();
+    if (trimmedChatId && trimmedChatId !== (cfg.telegram?.telegram_chat_id || "")) {
+      payload.telegram_chat_id = trimmedChatId;
+    }
+    try {
+      const updated = await apiFetch<AppSettings>("/api/v1/settings", {
+        method: "PATCH",
+        body: JSON.stringify(payload),
+      });
+      setCfg(updated);
+      setCustomLocText((updated.location_policy.custom_allowed_locations || []).join(", "));
+      setTelegramChatId(updated.telegram?.telegram_chat_id || "");
+      setTelegramToken("");
+      setShowToken(false);
+      setMsg("Settings saved.");
+    } catch (error) {
+      setErr(error instanceof ApiError ? error.message : "Failed to save settings.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleTestTelegram() {
+    setMsg(null);
+    setErr(null);
+    setTestingTelegram(true);
+    try {
+      await apiFetch("/api/v1/notifications/test", { method: "POST" });
+      setMsg("Test Telegram alert sent successfully.");
+    } catch (error) {
+      setErr(error instanceof ApiError ? error.message : "Failed to send test Telegram alert.");
+    } finally {
+      setTestingTelegram(false);
+    }
+  }
+
+  async function handleClearTelegram() {
+    setMsg(null);
+    setErr(null);
+    setClearingTelegram(true);
+    try {
+      const updated = await apiFetch<AppSettings>("/api/v1/settings", {
+        method: "PATCH",
+        body: JSON.stringify({
+          clear_telegram_bot_token: true,
+          clear_telegram_chat_id: true,
+        }),
+      });
+      setCfg(updated);
+      setTelegramToken("");
+      setTelegramChatId(updated.telegram?.telegram_chat_id || "");
+      setShowToken(false);
+      setMsg("Cleared saved Telegram overrides. Environment defaults will be used if configured.");
+    } catch (error) {
+      setErr(error instanceof ApiError ? error.message : "Failed to clear Telegram credentials.");
+    } finally {
+      setClearingTelegram(false);
+    }
+  }
+
+  async function handleRescore() {
+    setErr(null);
+    await apiFetch("/api/v1/resume/rescore", { method: "POST" });
+    setMsg("Queued background re-scoring of all open jobs with updated settings.");
+  }
+
+  const weightSum = cfg
+    ? cfg.score_weights.skills +
+    cfg.score_weights.responsibilities +
+    cfg.score_weights.experience +
+    cfg.score_weights.title
+    : 1;
+  const weightSumValid = Math.abs(weightSum - 1.0) <= 0.01;
+
+  return (
+    <AppShell
+      title="Settings"
+      subtitle="Configure monitoring interval, location policy, match threshold, and scoring weights"
+    >
+      {msg && (
+        <StatusBanner tone="ok" className="mb-5">
+          {msg}
+        </StatusBanner>
+      )}
+      {err && (
+        <StatusBanner tone="danger" className="mb-5">
+          {err}
+        </StatusBanner>
+      )}
+
+      {!cfg ? (
+        <div className="space-y-6 max-w-3xl">
+          {Array.from({ length: 3 }).map((_, idx) => (
+            <Card key={idx} className="p-6 space-y-4">
+              <Skeleton className="h-5 w-48" />
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <Skeleton className="h-10 w-full" />
+                <Skeleton className="h-10 w-full" />
+                <Skeleton className="h-10 w-full" />
+              </div>
+            </Card>
+          ))}
+        </div>
+      ) : (
+        <form onSubmit={handleSave} className="space-y-6 max-w-3xl">
+          <Card>
+            <CardHeader
+              title="Monitoring and thresholds"
+              description="Polling cadence, match alert threshold, and closure confirmation policy"
+            />
+            <div className="p-6 space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <div>
+                  <FieldLabel htmlFor="set-interval">Global interval (seconds)</FieldLabel>
+                  <Input
+                    id="set-interval"
+                    type="number"
+                    min={60}
+                    max={86400}
+                    value={cfg.monitoring_interval_seconds}
+                    onChange={(e) =>
+                      setCfg({ ...cfg, monitoring_interval_seconds: Number(e.target.value) })
+                    }
+                    className="tabular-nums"
+                  />
+                </div>
+                <div>
+                  <FieldLabel htmlFor="set-threshold">Match threshold (%)</FieldLabel>
+                  <Input
+                    id="set-threshold"
+                    type="number"
+                    min={0}
+                    max={100}
+                    value={cfg.match_threshold}
+                    onChange={(e) =>
+                      setCfg({ ...cfg, match_threshold: Number(e.target.value) })
+                    }
+                    className="tabular-nums"
+                  />
+                </div>
+                <div>
+                  <FieldLabel htmlFor="set-closure">Closure confirm runs</FieldLabel>
+                  <Input
+                    id="set-closure"
+                    type="number"
+                    min={1}
+                    max={20}
+                    value={cfg.closure_confirmation_runs}
+                    onChange={(e) =>
+                      setCfg({ ...cfg, closure_confirmation_runs: Number(e.target.value) })
+                    }
+                    className="tabular-nums"
+                  />
+                </div>
+              </div>
+              <label className="flex items-center gap-2.5 text-sm text-[var(--ink-secondary)] cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={cfg.notify_on_material_update}
+                  onChange={(e) =>
+                    setCfg({ ...cfg, notify_on_material_update: e.target.checked })
+                  }
+                  className="accent-[var(--signal)] w-4 h-4"
+                />
+                Send Telegram alert on material job-description updates
+              </label>
+            </div>
+          </Card>
+
+          <Card>
+            <CardHeader
+              title="Telegram bot configuration"
+              description="Configure TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID for instant job alerts (encrypted at rest; overrides .env)"
+              action={
+                <StatusPill
+                  status={
+                    cfg.telegram?.telegram_token_configured &&
+                      cfg.telegram?.telegram_chat_id_configured
+                      ? "active"
+                      : "error"
+                  }
+                  label={
+                    cfg.telegram?.telegram_token_configured &&
+                      cfg.telegram?.telegram_chat_id_configured
+                      ? cfg.telegram.telegram_token_source === "ui" ||
+                        cfg.telegram.telegram_chat_id_source === "ui"
+                        ? "Configured (UI)"
+                        : "Configured (Env)"
+                      : "Not configured"
+                  }
+                />
+              }
+            />
+            <div className="p-6 space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <FieldLabel htmlFor="set-tg-token">TELEGRAM_BOT_TOKEN</FieldLabel>
+                  <div className="relative">
+                    <Input
+                      id="set-tg-token"
+                      type={showToken ? "text" : "password"}
+                      autoComplete="off"
+                      value={telegramToken}
+                      onChange={(e) => setTelegramToken(e.target.value)}
+                      placeholder={
+                        cfg.telegram?.telegram_token_configured
+                          ? "Leave blank to keep existing token"
+                          : "123456789:ABCdefGHIjklMNOpqrsTUVwxyz"
+                      }
+                      className="font-mono text-xs pr-10"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowToken((v) => !v)}
+                      aria-label={showToken ? "Hide bot token" : "Show bot token"}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[var(--ink-muted)] hover:text-[var(--ink)] p-1"
+                    >
+                      {showToken ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
+                  </div>
+                  <p className="mt-1 text-xs text-[var(--ink-muted)]">
+                    Status:{" "}
+                    {cfg.telegram?.telegram_token_configured
+                      ? `Configured via ${cfg.telegram.telegram_token_source === "ui" ? "Settings UI" : ".env"}`
+                      : "Missing"}
+                    . Token is never returned after saving.
+                  </p>
+                </div>
+
+                <div>
+                  <FieldLabel htmlFor="set-tg-chat-id">TELEGRAM_CHAT_ID</FieldLabel>
+                  <Input
+                    id="set-tg-chat-id"
+                    type="text"
+                    autoComplete="off"
+                    value={telegramChatId}
+                    onChange={(e) => setTelegramChatId(e.target.value)}
+                    placeholder="e.g. 5603215765"
+                    className="font-mono text-xs"
+                  />
+                  <p className="mt-1 text-xs text-[var(--ink-muted)]">
+                    Status:{" "}
+                    {cfg.telegram?.telegram_chat_id_configured
+                      ? `Configured via ${cfg.telegram.telegram_chat_id_source === "ui" ? "Settings UI" : ".env"}`
+                      : "Missing"}
+                    .
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2.5 pt-1">
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  onClick={handleTestTelegram}
+                  disabled={
+                    testingTelegram ||
+                    !(
+                      cfg.telegram?.telegram_token_configured &&
+                      cfg.telegram?.telegram_chat_id_configured
+                    )
+                  }
+                >
+                  <Send className="w-3.5 h-3.5" />
+                  {testingTelegram ? "Sending..." : "Send test alert"}
+                </Button>
+                {(cfg.telegram?.telegram_token_source === "ui" ||
+                  cfg.telegram?.telegram_chat_id_source === "ui") && (
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      onClick={handleClearTelegram}
+                      disabled={clearingTelegram}
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      {clearingTelegram ? "Clearing..." : "Clear saved credentials"}
+                    </Button>
+                  )}
+              </div>
+            </div>
+          </Card>
+
+          <Card>
+            <CardHeader
+              title="Weighted scoring formula"
+              description="Weights must sum to 1.00 (location is evaluated separately before scoring)"
+              action={
+                <StatusPill
+                  status={weightSumValid ? "active" : "error"}
+                  label={`Sum: ${weightSum.toFixed(2)}`}
+                />
+              }
+            />
+            <div className="p-6 grid grid-cols-2 sm:grid-cols-4 gap-4">
+              {(["skills", "responsibilities", "experience", "title"] as const).map((k) => (
+                <div key={k}>
+                  <FieldLabel htmlFor={`weight-${k}`} className="capitalize">
+                    {k}
+                  </FieldLabel>
+                  <Input
+                    id={`weight-${k}`}
+                    type="number"
+                    step="0.05"
+                    min={0}
+                    max={1}
+                    value={cfg.score_weights[k]}
+                    onChange={(e) =>
+                      setCfg({
+                        ...cfg,
+                        score_weights: { ...cfg.score_weights, [k]: Number(e.target.value) },
+                      })
+                    }
+                    className="tabular-nums"
+                  />
+                </div>
+              ))}
+            </div>
+          </Card>
+
+          <Card>
+            <CardHeader
+              title="Location filter policy"
+              description="Controls which roles qualify for scoring and Telegram notifications"
+            />
+            <div className="p-6 space-y-4">
+              <div className="space-y-2.5 text-sm text-[var(--ink-secondary)]">
+                <label className="flex items-center gap-2.5 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={cfg.location_policy.include_india}
+                    onChange={(e) =>
+                      setCfg({
+                        ...cfg,
+                        location_policy: {
+                          ...cfg.location_policy,
+                          include_india: e.target.checked,
+                        },
+                      })
+                    }
+                    className="accent-[var(--signal)] w-4 h-4"
+                  />
+                  Include jobs located in India
+                </label>
+                <label className="flex items-center gap-2.5 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={cfg.location_policy.include_worldwide_remote}
+                    onChange={(e) =>
+                      setCfg({
+                        ...cfg,
+                        location_policy: {
+                          ...cfg.location_policy,
+                          include_worldwide_remote: e.target.checked,
+                        },
+                      })
+                    }
+                    className="accent-[var(--signal)] w-4 h-4"
+                  />
+                  Include worldwide remote jobs
+                </label>
+              </div>
+
+              <div>
+                <FieldLabel htmlFor="set-unknown-loc">
+                  Unknown or ambiguous location policy
+                </FieldLabel>
+                <Select
+                  id="set-unknown-loc"
+                  value={cfg.location_policy.unknown_location_policy}
+                  onChange={(e) =>
+                    setCfg({
+                      ...cfg,
+                      location_policy: {
+                        ...cfg.location_policy,
+                        unknown_location_policy: e.target.value as
+                          | "needs_review"
+                          | "ineligible"
+                          | "eligible",
+                      },
+                    })
+                  }
+                >
+                  <option value="needs_review">Retain and mark for review (Recommended)</option>
+                  <option value="ineligible">Treat as ineligible</option>
+                  <option value="eligible">Treat as eligible</option>
+                </Select>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <FieldLabel htmlFor="set-custom-loc">
+                    Custom allowed locations (comma-separated)
+                  </FieldLabel>
+                  <Input
+                    id="set-custom-loc"
+                    value={customLocText}
+                    onChange={(e) => setCustomLocText(e.target.value)}
+                    placeholder="e.g. Singapore, Dubai"
+                  />
+                </div>
+                <div>
+                  <FieldLabel htmlFor="set-tz">Display timezone (IANA)</FieldLabel>
+                  <Input
+                    id="set-tz"
+                    value={cfg.display_timezone}
+                    onChange={(e) => setCfg({ ...cfg, display_timezone: e.target.value })}
+                    placeholder="Asia/Kolkata"
+                    className="font-mono text-xs"
+                  />
+                </div>
+              </div>
+            </div>
+          </Card>
+
+          <div className="flex flex-wrap items-center gap-3">
+            <Button type="submit" variant="primary" disabled={!weightSumValid || saving}>
+              <Save className="w-4 h-4" />
+              {saving ? "Saving..." : "Save settings"}
+            </Button>
+            <Button type="button" variant="secondary" onClick={handleRescore}>
+              <RefreshCw className="w-4 h-4" />
+              Re-score open jobs
+            </Button>
+          </div>
+        </form>
+      )}
+
+      <ForgeLLMSettingsCard />
+    </AppShell>
+  );
+}

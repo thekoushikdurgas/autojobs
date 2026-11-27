@@ -1,0 +1,218 @@
+"""Celery Beat scheduler tasks: staggered company fan-out and worker heartbeats."""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import random
+from datetime import timedelta
+
+import redis
+from sqlalchemy import select
+from sqlalchemy.orm import selectinload
+
+from app.config import settings
+from app.database import AsyncSessionLocal
+from app.models.base import utcnow
+from app.models.company import Company, CompanySource
+from app.models.monitoring import MonitoringRun
+from app.services.settings_service import get_all_settings
+from app.workers.celery_app import celery_app
+from app.workers.monitor_tasks import monitor_company_source
+
+logger = logging.getLogger(__name__)
+
+HEARTBEAT_REDIS_KEY = "autojobs:worker:heartbeat"
+PROCESS_HEARTBEAT_REDIS_KEY = "autojobs:worker:heartbeat:process"
+QUEUED_LOCK_PREFIX = "autojobs:monitor:queued:"
+STALE_RUN_MINUTES = 10
+MAX_DISPATCH_PER_TICK = 40
+STRUCTURED_ATS_TYPES = {
+    "nvidia",
+    "google",
+    "workday",
+    "eightfold",
+    "greenhouse",
+    "lever",
+    "ashby",
+    "smartrecruiters",
+}
+
+
+def _run_async(coro):
+    return asyncio.run(coro)
+
+
+def _get_redis():
+    try:
+        return redis.Redis.from_url(settings.REDIS_URL, socket_connect_timeout=2, socket_timeout=2)
+    except Exception:
+        return None
+
+
+def clear_source_dispatch_lock(company_source_id: int) -> None:
+    """Release the Redis in-flight dispatch lock once a source check completes."""
+    client = _get_redis()
+    if client is None:
+        return
+    try:
+        client.delete(f"{QUEUED_LOCK_PREFIX}{company_source_id}")
+    except Exception:
+        pass
+
+
+async def _dispatch_due_checks_async() -> int:
+    now = utcnow()
+    async with AsyncSessionLocal() as db:
+        app_cfg = await get_all_settings(db)
+        interval_sec = int(app_cfg.get("monitoring_interval_seconds", 300))
+
+        result = await db.execute(
+            select(CompanySource)
+            .join(Company, CompanySource.company_id == Company.id)
+            .options(selectinload(CompanySource.company))
+            .where(Company.is_enabled.is_(True), CompanySource.is_enabled.is_(True))
+        )
+        sources = list(result.scalars().all())
+
+    due_sources: list[CompanySource] = []
+    for src in sources:
+        if src.last_attempt_at is None:
+            due_sources.append(src)
+            continue
+        elapsed = (now - src.last_attempt_at).total_seconds()
+        # Apply exponential backoff for failing sources (capped at 1 hour)
+        backoff_extra = (
+            min(3600, (2 ** min(src.consecutive_failures, 6)) * 30)
+            if src.consecutive_failures > 0
+            else 0
+        )
+        if elapsed >= (interval_sec + backoff_extra):
+            due_sources.append(src)
+
+    if not due_sources:
+        return 0
+
+    # Fair round-robin ordering: structured ATS adapters first, then oldest-attempted first.
+    due_sources.sort(
+        key=lambda s: (
+            0 if s.source_type in STRUCTURED_ATS_TYPES else 1,
+            s.consecutive_failures > 0,
+            s.last_attempt_at.timestamp() if s.last_attempt_at else 0.0,
+            s.id,
+        )
+    )
+    batch = due_sources[:MAX_DISPATCH_PER_TICK]
+
+    redis_client = _get_redis()
+    # Stagger checks across a window to prevent synchronized request bursts
+    stagger_window = min(max(10, interval_sec // 3), 55)
+    dispatched = 0
+    for idx, src in enumerate(batch):
+        countdown = int((idx / max(1, len(batch))) * stagger_window) + random.randint(0, 3)
+        if redis_client is not None:
+            lock_key = f"{QUEUED_LOCK_PREFIX}{src.id}"
+            lock_ttl = max(180, countdown + 180)
+            try:
+                acquired = redis_client.set(lock_key, now.isoformat(), nx=True, ex=lock_ttl)
+                if not acquired:
+                    continue
+            except Exception:
+                pass
+        monitor_company_source.apply_async(args=[src.id], countdown=countdown)
+        dispatched += 1
+
+    if dispatched:
+        logger.info("[Scheduler] Dispatched %s due company source checks", dispatched)
+    return dispatched
+
+
+async def _reap_stale_runs_async() -> int:
+    cutoff = utcnow() - timedelta(minutes=STALE_RUN_MINUTES)
+    async with AsyncSessionLocal() as db:
+        res = await db.execute(
+            select(MonitoringRun).where(
+                MonitoringRun.status == "running",
+                MonitoringRun.started_at <= cutoff,
+            )
+        )
+        stale_runs = list(res.scalars().all())
+        if not stale_runs:
+            return 0
+        now = utcnow()
+        for run in stale_runs:
+            run.status = "failed"
+            run.finished_at = now
+            run.error_message = "Marked failed after worker timeout or restart"
+            clear_source_dispatch_lock(run.company_source_id)
+        await db.commit()
+    logger.warning("[Scheduler] Reaped %s stale monitoring runs", len(stale_runs))
+    return len(stale_runs)
+
+
+@celery_app.task(name="app.workers.scheduler_tasks.dispatch_due_checks")
+def dispatch_due_checks() -> int:
+    return _run_async(_dispatch_due_checks_async())
+
+
+@celery_app.task(name="app.workers.scheduler_tasks.reap_stale_monitoring_runs")
+def reap_stale_monitoring_runs() -> int:
+    return _run_async(_reap_stale_runs_async())
+
+
+async def _purge_expired_jobs_async() -> int:
+    from app.services.maintenance_service import purge_expired_jobs
+
+    async with AsyncSessionLocal() as db:
+        app_cfg = await get_all_settings(db)
+        retention_days = int(app_cfg.get("job_retention_days", 30))
+        deleted = await purge_expired_jobs(db, retention_days=retention_days)
+        await db.commit()
+    if deleted:
+        logger.info("[Maintenance] Purged %s jobs older than %s days", deleted, retention_days)
+    return deleted
+
+
+@celery_app.task(name="app.workers.scheduler_tasks.purge_expired_jobs_task")
+def purge_expired_jobs_task() -> int:
+    return _run_async(_purge_expired_jobs_async())
+
+
+@celery_app.task(name="app.workers.scheduler_tasks.record_heartbeat")
+def record_heartbeat() -> str:
+    ts = utcnow().isoformat()
+    client = _get_redis()
+    if client is not None:
+        try:
+            client.set(HEARTBEAT_REDIS_KEY, ts, ex=180)
+        except Exception:
+            logger.warning("[Heartbeat] Failed to write monitor heartbeat to Redis", exc_info=True)
+    return ts
+
+
+def get_worker_heartbeat() -> dict[str, object]:
+    """Read monitor and process worker heartbeat timestamps from Redis."""
+    try:
+        client = redis.Redis.from_url(settings.REDIS_URL, socket_connect_timeout=1, socket_timeout=1)
+        raw_mon = client.get(HEARTBEAT_REDIS_KEY)
+        raw_proc = client.get(PROCESS_HEARTBEAT_REDIS_KEY)
+        mon_ts = raw_mon.decode("utf-8") if raw_mon else None
+        proc_ts = raw_proc.decode("utf-8") if raw_proc else None
+        return {
+            "alive": bool(mon_ts),
+            "last_heartbeat": mon_ts,
+            "workers": {
+                "monitor": {"alive": bool(mon_ts), "last_heartbeat": mon_ts},
+                "process": {"alive": bool(proc_ts), "last_heartbeat": proc_ts},
+            },
+        }
+    except Exception as exc:
+        return {
+            "alive": False,
+            "last_heartbeat": None,
+            "workers": {
+                "monitor": {"alive": False, "last_heartbeat": None},
+                "process": {"alive": False, "last_heartbeat": None},
+            },
+            "error": str(exc),
+        }

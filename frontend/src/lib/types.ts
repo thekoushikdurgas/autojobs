@@ -1,0 +1,228 @@
+export interface AdminUser {
+  id: number;
+  username: string;
+  is_active: boolean;
+  last_login_at: string | null;
+  created_at: string;
+}
+
+export interface CompanySource {
+  id: number;
+  company_id: number;
+  source_type: string;
+  source_url: string;
+  config_json: Record<string, unknown>;
+  is_enabled: boolean;
+  last_attempt_at: string | null;
+  last_success_at: string | null;
+  last_error: string | null;
+  consecutive_failures: number;
+  last_raw_html_hash: string | null;
+  last_listing_hash: string | null;
+}
+
+export interface Company {
+  id: number;
+  name: string;
+  slug: string;
+  careers_url: string;
+  is_enabled: boolean;
+  notes: string | null;
+  created_at: string;
+  updated_at: string;
+  sources: CompanySource[];
+}
+
+export interface ImportReport {
+  total_rows: number;
+  imported_count: number;
+  duplicate_count: number;
+  invalid_count: number;
+  imported: Array<{ row: number; id: number; name: string }>;
+  skipped_duplicates: Array<{ row: number; name: string; careers_url: string }>;
+  invalid_rows: Array<{ row: number; name?: string; reason: string }>;
+}
+
+export interface JobMatch {
+  id: number;
+  profile_version: number;
+  total_score: number;
+  skills_score: number;
+  responsibilities_score: number;
+  experience_score: number;
+  title_score: number;
+  matched_skills_json: string[];
+  missing_skills_json: string[];
+  mandatory_blockers_json: string[];
+  explanation_json: {
+    formula?: string;
+    weighted_contributions?: Record<string, number>;
+    priority_tier?: string;
+  };
+  is_eligible_for_alert: boolean;
+  scored_at: string;
+}
+
+export interface JobSnapshot {
+  id: number;
+  title: string;
+  description: string | null;
+  locations_json: string[];
+  work_mode: string;
+  apply_url: string | null;
+  content_hash: string;
+  captured_at: string;
+}
+
+export interface JobEvent {
+  id: number;
+  event_type: string;
+  details_json: Record<string, unknown>;
+  created_at: string;
+}
+
+export interface JobListItem {
+  id: number;
+  company_id: number;
+  company_name: string;
+  source_job_id: string | null;
+  title: string;
+  locations: string[];
+  work_mode: string;
+  employment_type: string | null;
+  experience_text: string | null;
+  job_url: string | null;
+  apply_url: string | null;
+  status: string;
+  repost_of_job_id: number | null;
+  location_eligibility: string;
+  location_reason: string | null;
+  first_seen_at: string;
+  last_seen_at: string;
+  latest_score: number | null;
+  is_eligible_for_alert: boolean;
+}
+
+export interface JobDetail extends JobListItem {
+  description: string | null;
+  required_skills: string[];
+  preferred_skills: string[];
+  source_published_at: string | null;
+  closed_at: string | null;
+  latest_match: JobMatch | null;
+  snapshots: JobSnapshot[];
+  events: JobEvent[];
+}
+
+export interface ResumeProfile {
+  id: number;
+  version: number;
+  is_active: boolean;
+  filename: string | null;
+  raw_text: string;
+  skills_json: string[];
+  responsibilities_json: string[];
+  target_titles_json: string[];
+  years_of_experience: number;
+  education_json: string[];
+  created_at: string;
+}
+
+export interface WorkerBeat {
+  alive: boolean;
+  last_heartbeat: string | null;
+}
+
+export interface MonitoringOverview {
+  total_companies: number;
+  active_companies: number;
+  total_jobs: number;
+  open_jobs: number;
+  eligible_jobs: number;
+  high_match_jobs: number;
+  alerts_sent_24h: number;
+  failing_sources: number;
+  worker_heartbeat: {
+    alive: boolean;
+    last_heartbeat: string | null;
+    workers?: {
+      monitor: WorkerBeat;
+      process: WorkerBeat;
+    };
+    error?: string;
+  };
+}
+
+export interface MonitoringRun {
+  id: number;
+  company_source_id: number;
+  company_name: string | null;
+  source_type: string | null;
+  status: string;
+  started_at: string;
+  finished_at: string | null;
+  duration_ms: number | null;
+  jobs_discovered: number;
+  jobs_inserted: number;
+  jobs_updated: number;
+  jobs_closed: number;
+  jobs_reposted: number;
+  error_message: string | null;
+}
+
+export interface NotificationLog {
+  id: number;
+  outbox_id: number | null;
+  job_posting_id: number | null;
+  channel: string;
+  status: string;
+  http_status: number | null;
+  external_message_id: string | null;
+  error_message: string | null;
+  sent_at: string;
+}
+
+export interface NotificationOutbox {
+  id: number;
+  job_event_id: number | null;
+  job_posting_id: number | null;
+  channel: string;
+  idempotency_key: string;
+  payload_json: Record<string, unknown>;
+  status: string;
+  attempt_count: number;
+  next_retry_at: string | null;
+  last_error: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface TelegramConfigStatus {
+  telegram_token_configured: boolean;
+  telegram_chat_id_configured: boolean;
+  telegram_token_source: "ui" | "env" | "none";
+  telegram_chat_id_source: "ui" | "env" | "none";
+  telegram_chat_id: string;
+}
+
+export interface AppSettings {
+  monitoring_interval_seconds: number;
+  match_threshold: number;
+  score_weights: {
+    skills: number;
+    responsibilities: number;
+    experience: number;
+    title: number;
+  };
+  location_policy: {
+    include_india: boolean;
+    include_worldwide_remote: boolean;
+    exclude_non_india_onsite_hybrid: boolean;
+    unknown_location_policy: "needs_review" | "ineligible" | "eligible";
+    custom_allowed_locations: string[];
+  };
+  closure_confirmation_runs: number;
+  notify_on_material_update: boolean;
+  display_timezone: string;
+  telegram?: TelegramConfigStatus;
+}

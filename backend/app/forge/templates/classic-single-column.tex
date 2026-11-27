@@ -1,0 +1,45 @@
+\documentclass[10pt,letterpaper]{article}
+
+\usepackage[top=0.45in,bottom=0.45in,left=0.55in,right=0.55in]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{enumitem}
+\usepackage{titlesec}
+\usepackage[hidelinks]{hyperref}
+\usepackage[table]{xcolor}
+\usepackage[normalem]{ulem}
+
+% ResumeForge diff highlighting palette
+\definecolor{diffremoved}{HTML}{FCF55F}
+\definecolor{diffadded}{HTML}{93C572}
+
+% Wrappable multi-line diff macros for Review Mode (Clean Export omits these)
+\newcommand{\rfAdded}[1]{\bgroup\markoverwith{\textcolor{diffadded}{\rule[-0.45ex]{2pt}{2.3ex}}}\ULon{#1}}
+\newcommand{\rfRemoved}[1]{\bgroup\markoverwith{\textcolor{diffremoved}{\rule[-0.45ex]{2pt}{2.3ex}}\llap{\textcolor{black}{\rule[0.5ex]{2pt}{0.6pt}}}}\ULon{#1}}
+
+\pagestyle{empty}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{2pt}
+
+\titleformat{\section}{\large\bfseries\scshape}{}{0em}{}[\titlerule]
+\titlespacing*{\section}{0pt}{8pt}{4pt}
+
+\setlist[itemize]{leftmargin=1.35em, itemsep=1.5pt, topsep=2pt, parsep=0pt}
+
+\begin{document}
+
+%%RF_HEADER%%
+
+%%RF_SUMMARY%%
+
+%%RF_WORK%%
+
+%%RF_PROJECTS%%
+
+%%RF_SKILLS%%
+
+%%RF_EDUCATION%%
+
+%%RF_EXTRAS%%
+
+\end{document}

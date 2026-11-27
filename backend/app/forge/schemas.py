@@ -1,0 +1,382 @@
+"""Pydantic v2 domain schemas mirroring ResumeForge's domain contracts."""
+
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from typing import Literal
+
+from pydantic import BaseModel, Field
+
+Importance = Literal["critical", "high", "meaningful", "preferred", "low_signal"]
+EvidenceTier = Literal["stated", "structural", "inferred"]
+ChangeType = Literal["unchanged", "reworded", "removed"]
+FactualStatus = Literal["PASS", "REVIEW_REQUIRED", "REJECTED"]
+ApplicationStatus = Literal["Saved", "Applied", "Interview", "Offer", "Rejected"]
+
+
+def utc_iso() -> str:
+    return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+
+
+class VerifiedBullet(BaseModel):
+    id: str
+    entry_id: str = ""
+    text: str
+    technologies: list[str] = Field(default_factory=list)
+    impact_metric: str = ""
+    skills: list[str] = Field(default_factory=list)
+    verified: bool = True
+    source_quote: str = ""
+    verified_at: str = ""
+    clarified_from: str = ""
+
+
+class WorkEntry(BaseModel):
+    id: str
+    company: str = ""
+    title: str = ""
+    location: str = ""
+    start_date: str = ""
+    end_date: str = ""
+    bullets: list[VerifiedBullet] = Field(default_factory=list)
+
+
+class ProjectEntry(BaseModel):
+    id: str
+    name: str = ""
+    role: str = ""
+    url: str = ""
+    start_date: str = ""
+    end_date: str = ""
+    technologies: list[str] = Field(default_factory=list)
+    bullets: list[VerifiedBullet] = Field(default_factory=list)
+
+
+class EducationEntry(BaseModel):
+    id: str
+    institution: str = ""
+    degree: str = ""
+    field: str = ""
+    start_date: str = ""
+    end_date: str = ""
+    score: str = ""
+
+
+class SkillGroup(BaseModel):
+    category: str
+    items: list[str] = Field(default_factory=list)
+
+
+class Basics(BaseModel):
+    name: str = ""
+    headline: str = ""
+    email: str = ""
+    phone: str = ""
+    location: str = ""
+    linkedin: str = ""
+    github: str = ""
+    portfolio: str = ""
+    summary: str = ""
+
+
+class UnpossessedGap(BaseModel):
+    requirement: str
+    recorded_at: str = ""
+
+
+class VerifiedCareerProfile(BaseModel):
+    id: str
+    user_id: str = "admin"
+    version: int = 1
+    updated_at: str = Field(default_factory=utc_iso)
+    basics: Basics = Field(default_factory=Basics)
+    work: list[WorkEntry] = Field(default_factory=list)
+    projects: list[ProjectEntry] = Field(default_factory=list)
+    education: list[EducationEntry] = Field(default_factory=list)
+    skills: list[SkillGroup] = Field(default_factory=list)
+    certifications: list[str] = Field(default_factory=list)
+    awards: list[str] = Field(default_factory=list)
+    unpossessed_gaps: list[UnpossessedGap] = Field(default_factory=list)
+
+    def verified_bullet_index(self) -> dict[str, VerifiedBullet]:
+        out: dict[str, VerifiedBullet] = {}
+        for w in self.work:
+            for b in w.bullets:
+                if b.verified:
+                    out[b.id] = b
+        for pr in self.projects:
+            for b in pr.bullets:
+                if b.verified:
+                    out[b.id] = b
+        return out
+
+    def all_skills(self) -> list[str]:
+        seen: set[str] = set()
+        out: list[str] = []
+
+        def add(s: str) -> None:
+            t = s.strip()
+            if not t:
+                return
+            k = t.lower()
+            if k not in seen:
+                seen.add(k)
+                out.append(t)
+
+        for g in self.skills:
+            for item in g.items:
+                add(item)
+        for w in self.work:
+            for b in w.bullets:
+                if not b.verified:
+                    continue
+                for t in b.technologies:
+                    add(t)
+                for s in b.skills:
+                    add(s)
+        for pr in self.projects:
+            for t in pr.technologies:
+                add(t)
+            for b in pr.bullets:
+                if not b.verified:
+                    continue
+                for t in b.technologies:
+                    add(t)
+        return out
+
+
+class JobPostingInput(BaseModel):
+    id: str
+    user_id: str = "admin"
+    company: str
+    title: str
+    location: str = ""
+    source_url: str = ""
+    raw_text: str
+    submitted_at: str = Field(default_factory=utc_iso)
+
+
+class JobRequirement(BaseModel):
+    id: str
+    text: str
+    importance: Importance = "meaningful"
+    evidence_tier: EvidenceTier = "structural"
+    jd_signal: str = ""
+    category: str = "other"
+
+
+class JobAnalysis(BaseModel):
+    job_id: str = ""
+    role_title: str = ""
+    seniority: str = ""
+    mandatory_skills: list[str] = Field(default_factory=list)
+    preferred_skills: list[str] = Field(default_factory=list)
+    responsibilities: list[str] = Field(default_factory=list)
+    keywords: list[str] = Field(default_factory=list)
+    requirements: list[JobRequirement] = Field(default_factory=list)
+
+
+class SkillGapReport(BaseModel):
+    existing: list[str] = Field(default_factory=list)
+    supported_by_profile: list[str] = Field(default_factory=list)
+    gaps: list[str] = Field(default_factory=list)
+
+
+class RankedBullet(BaseModel):
+    bullet_id: str
+    entry_id: str
+    section: str  # "work" or "project"
+    score: float
+    matched_keys: list[str] = Field(default_factory=list)
+    reason: str = ""
+
+
+class MatchPlan(BaseModel):
+    skill_gaps: SkillGapReport = Field(default_factory=SkillGapReport)
+    ranked_bullets: list[RankedBullet] = Field(default_factory=list)
+    selected_bullet_ids: list[str] = Field(default_factory=list)
+    prioritized_tech: list[str] = Field(default_factory=list)
+
+
+class EvaluatorFinding(BaseModel):
+    requirement: str
+    importance: Importance = "meaningful"
+    status: str = "partial"  # "strong" | "partial" | "missing"
+    action_note: str = ""
+    fixable_by_ai: bool = True
+
+
+class ClarificationQuestion(BaseModel):
+    id: str
+    requirement: str
+    question: str
+    related_skills: list[str] = Field(default_factory=list)
+    target_entry_id: str = ""
+
+
+class ClarificationAnswer(BaseModel):
+    question_id: str
+    has_experience: bool
+    target_entry_id: str = ""
+    confirmed_bullet: str = ""
+    confirmed_skills: list[str] = Field(default_factory=list)
+    impact_metric: str = ""
+
+
+class EvaluatorReport(BaseModel):
+    stage: str = "initial"
+    summary: str = ""
+    strengths: list[str] = Field(default_factory=list)
+    findings: list[EvaluatorFinding] = Field(default_factory=list)
+    clarification_questions: list[ClarificationQuestion] = Field(default_factory=list)
+
+
+class TailoredBullet(BaseModel):
+    source_entry_id: str
+    source_bullet_id: str
+    original_text: str
+    tailored_text: str
+    change_type: ChangeType = "unchanged"
+    selection_reason: str = ""
+    needs_review: bool = False
+    review_reason: str = ""
+
+
+class TailoredWorkEntry(BaseModel):
+    source_entry_id: str
+    company: str
+    title: str
+    location: str = ""
+    start_date: str = ""
+    end_date: str = ""
+    bullets: list[TailoredBullet] = Field(default_factory=list)
+    removed_bullets: list[TailoredBullet] = Field(default_factory=list)
+
+
+class TailoredProjectEntry(BaseModel):
+    source_entry_id: str
+    name: str
+    role: str = ""
+    url: str = ""
+    start_date: str = ""
+    end_date: str = ""
+    bullets: list[TailoredBullet] = Field(default_factory=list)
+    removed_bullets: list[TailoredBullet] = Field(default_factory=list)
+
+
+class TailoredResume(BaseModel):
+    id: str
+    profile_id: str
+    job_id: str
+    pass_number: int = 0
+    basics: Basics = Field(default_factory=Basics)
+    summary: str = ""
+    original_summary: str = ""
+    work: list[TailoredWorkEntry] = Field(default_factory=list)
+    projects: list[TailoredProjectEntry] = Field(default_factory=list)
+    education: list[EducationEntry] = Field(default_factory=list)
+    skills: list[SkillGroup] = Field(default_factory=list)
+    certifications: list[str] = Field(default_factory=list)
+    awards: list[str] = Field(default_factory=list)
+    updated_at: str = Field(default_factory=utc_iso)
+
+
+class CoverageBreakdown(BaseModel):
+    overall: float = 0.0
+    keyword_match: float = 0.0
+    skills_coverage: float = 0.0
+    title_match: float | None = None
+    section_completeness: float = 0.0
+    date_consistency: float | None = None
+    matched_keywords: list[str] = Field(default_factory=list)
+    injectable_keywords: list[str] = Field(default_factory=list)
+    missing_keywords: list[str] = Field(default_factory=list)
+
+
+class QualityIssue(BaseModel):
+    path: str
+    rule: str
+    severity: str = "soft"  # "hard" | "soft"
+    excerpt: str = ""
+    message: str = ""
+
+
+class ResumeQualityReport(BaseModel):
+    score: float = 100.0
+    issues: list[QualityIssue] = Field(default_factory=list)
+
+
+class FactualViolation(BaseModel):
+    path: str
+    code: str
+    detail: str
+    blocked: bool = False
+
+
+class FactualConfidenceReport(BaseModel):
+    status: FactualStatus = "PASS"
+    violations: list[FactualViolation] = Field(default_factory=list)
+    warnings: list[str] = Field(default_factory=list)
+
+
+class ThreeScoreReport(BaseModel):
+    requirement_coverage: CoverageBreakdown = Field(default_factory=CoverageBreakdown)
+    resume_quality: ResumeQualityReport = Field(default_factory=ResumeQualityReport)
+    factual_confidence: FactualConfidenceReport = Field(default_factory=FactualConfidenceReport)
+
+
+class TailoringRunResult(BaseModel):
+    run_id: str
+    job: JobPostingInput
+    analysis: JobAnalysis
+    match_plan: MatchPlan
+    initial_eval: EvaluatorReport
+    baseline_score: ThreeScoreReport
+    tailored_resume: TailoredResume
+    final_score: ThreeScoreReport
+    final_eval: EvaluatorReport
+    remaining_gaps: list[str] = Field(default_factory=list)
+    passes_used: int = 1
+    review_tex_path: str = ""
+    clean_tex_path: str = ""
+    commit_hashes: list[str] = Field(default_factory=list)
+
+
+class TraceEvent(BaseModel):
+    timestamp: str = Field(default_factory=utc_iso)
+    phase: str
+    step: int = 1
+    title: str
+    status: str = "running"
+    schema_name: str = ""
+    model: str = ""
+    thinking: str = ""
+    detail: str = ""
+    duration_ms: int = 0
+
+
+class RunProgress(BaseModel):
+    run_id: str
+    company: str = ""
+    title: str = ""
+    model_used: str = ""
+    status: Literal["running", "completed", "failed"] = "running"
+    current_stage: int = 1
+    started_at: str = Field(default_factory=utc_iso)
+    finished_at: str = ""
+    events: list[TraceEvent] = Field(default_factory=list)
+    error: str = ""
+
+
+class GitRevision(BaseModel):
+    hash: str
+    message: str
+    timestamp: str
+
+
+class RunMeta(BaseModel):
+    run_id: str
+    status: ApplicationStatus = "Saved"
+    notes: str = ""
+    updated_at: str = Field(default_factory=utc_iso)
+    job_posting_id: int | None = None

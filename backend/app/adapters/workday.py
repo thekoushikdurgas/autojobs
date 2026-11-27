@@ -1,0 +1,247 @@
+"""Reusable Workday CXS JSON career-page adapter with detail-page enrichment."""
+
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import json
+import logging
+from datetime import datetime
+from typing import Any
+from urllib.parse import urljoin, urlparse
+
+from bs4 import BeautifulSoup
+
+from app.adapters.base import BaseCareerAdapter, FetchResult, NormalizedJob
+from app.services.http_client import create_safe_client, safe_request
+
+logger = logging.getLogger(__name__)
+
+
+def _derive_workday_urls(source_url: str, config: dict[str, Any]) -> tuple[str, str, str]:
+    """Return (jobs_api_url, detail_api_base, portal_base) from a Workday URL or config."""
+    api_url = str(config.get("api_url") or "").strip()
+    portal_base = str(config.get("portal_base") or "").strip()
+
+    if api_url:
+        detail_base = api_url.rsplit("/jobs", 1)[0]
+        return api_url, detail_base, portal_base or source_url.rstrip("/")
+
+    parsed = urlparse(source_url.strip())
+    host = parsed.netloc
+    tenant = host.split(".")[0] if host else ""
+    parts = [p for p in parsed.path.split("/") if p]
+    # Strip optional locale prefix like en-US
+    if parts and len(parts[0]) in (2, 5) and ("-" in parts[0] or parts[0].isalpha()):
+        if parts[0].lower() in ("en-us", "en", "en-gb", "en-in"):
+            parts = parts[1:]
+    site = parts[0] if parts else "External"
+    detail_base = f"https://{host}/wday/cxs/{tenant}/{site}"
+    jobs_api = f"{detail_base}/jobs"
+    return jobs_api, detail_base, portal_base or source_url.rstrip("/")
+
+
+def _strip_html(raw: str | None) -> str | None:
+    if not raw:
+        return None
+    if "<" in raw and ">" in raw:
+        return BeautifulSoup(raw, "lxml").get_text("\n", strip=True)
+    return raw.strip()
+
+
+def _parse_iso_dt(value: str | None) -> datetime | None:
+    if not value:
+        return None
+    try:
+        return datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+
+
+class WorkdayCareerAdapter(BaseCareerAdapter):
+    """Generic Workday CXS JSON adapter (used directly or subclassed by NVIDIA, etc.)."""
+
+    source_type = "workday"
+    default_api_url: str | None = None
+    default_portal_base: str | None = None
+
+    def _resolve_endpoints(self) -> tuple[str, str, str]:
+        cfg = dict(self.config)
+        if not cfg.get("api_url") and self.default_api_url:
+            cfg["api_url"] = self.default_api_url
+        if not cfg.get("portal_base") and self.default_portal_base:
+            cfg["portal_base"] = self.default_portal_base
+        return _derive_workday_urls(self.source_url, cfg)
+
+    async def _fetch_detail(
+        self,
+        client,
+        detail_api_base: str,
+        external_path: str,
+        sem: asyncio.Semaphore,
+        extra_headers: dict[str, str] | None = None,
+    ) -> dict[str, Any] | None:
+        if not external_path:
+            return None
+        detail_url = f"{detail_api_base.rstrip('/')}/{external_path.lstrip('/')}"
+        async with sem:
+            try:
+                await asyncio.sleep(0.3)
+                hdrs = {"Accept": "application/json"}
+                if extra_headers:
+                    hdrs.update(extra_headers)
+                resp = await safe_request(
+                    "GET",
+                    detail_url,
+                    headers=hdrs,
+                    client=client,
+                )
+                data = resp.json()
+                return data.get("jobPostingInfo") if isinstance(data, dict) else None
+            except Exception as exc:
+                logger.debug("[Workday] Detail fetch skipped for %s: %s", external_path, exc)
+                return None
+
+    async def fetch_jobs(self) -> FetchResult:
+        api_url, detail_api_base, portal_base = self._resolve_endpoints()
+        parsed_api = urlparse(api_url)
+        origin = f"{parsed_api.scheme}://{parsed_api.netloc}" if parsed_api.netloc else ""
+        wd_headers: dict[str, str] = {}
+        if origin:
+            wd_headers["Origin"] = origin
+            wd_headers["Referer"] = portal_base or origin
+
+        page_size = int(self.config.get("page_size", 20))
+        max_pages = int(self.config.get("max_pages", 3))
+        search_text = str(self.config.get("search_text", ""))
+        fetch_details = bool(self.config.get("fetch_details", True))
+        max_detail_fetches = int(self.config.get("max_detail_fetches", 20))
+
+        postings: list[dict[str, Any]] = []
+        async with create_safe_client() as client:
+            for page in range(max_pages):
+                if page > 0:
+                    await asyncio.sleep(0.4)
+                payload = {
+                    "appliedFacets": self.config.get("applied_facets", {}),
+                    "limit": page_size,
+                    "offset": page * page_size,
+                    "searchText": search_text,
+                }
+                req_headers = {"Content-Type": "application/json", "Accept": "application/json"}
+                req_headers.update(wd_headers)
+                resp = await safe_request(
+                    "POST",
+                    api_url,
+                    json_body=payload,
+                    headers=req_headers,
+                    client=client,
+                )
+                data = resp.json()
+                batch = data.get("jobPostings") or []
+                if not batch:
+                    break
+                postings.extend(batch)
+                total = int(data.get("total") or 0)
+                if len(postings) >= total or len(batch) < page_size:
+                    break
+
+            if fetch_details and postings:
+                sem = asyncio.Semaphore(2)
+                targets = postings[:max_detail_fetches]
+                detail_results = await asyncio.gather(
+                    *(
+                        self._fetch_detail(
+                            client,
+                            detail_api_base,
+                            str(p.get("externalPath") or ""),
+                            sem,
+                            extra_headers=wd_headers,
+                        )
+                        for p in targets
+                    )
+                )
+                for posting, detail in zip(targets, detail_results):
+                    if isinstance(detail, dict):
+                        posting["_detail"] = detail
+
+        raw_hash = hashlib.sha256(
+            json.dumps(postings, sort_keys=True, default=str).encode("utf-8")
+        ).hexdigest()
+        return FetchResult(raw_content={"jobPostings": postings}, raw_html_hash=raw_hash)
+
+    def extract_jobs(self, raw_content: Any) -> list[dict[str, Any]]:
+        if isinstance(raw_content, dict):
+            return list(raw_content.get("jobPostings") or [])
+        if isinstance(raw_content, list):
+            return list(raw_content)
+        return []
+
+    def get_source_job_id(self, raw_job: dict[str, Any]) -> str | None:
+        detail = raw_job.get("_detail") or {}
+        if isinstance(detail, dict) and detail.get("jobReqId"):
+            return str(detail["jobReqId"]).strip()
+        bullets = raw_job.get("bulletFields") or []
+        if bullets and isinstance(bullets[0], str) and bullets[0].strip():
+            return bullets[0].strip()
+        ext_path = str(raw_job.get("externalPath") or "").strip()
+        if ext_path:
+            return ext_path.rstrip("/").split("/")[-1]
+        return super().get_source_job_id(raw_job)
+
+    def normalize_job(self, raw_job: dict[str, Any], company_slug: str) -> NormalizedJob:
+        _, _, portal_base = self._resolve_endpoints()
+        detail = raw_job.get("_detail") if isinstance(raw_job.get("_detail"), dict) else {}
+
+        title = str(detail.get("title") or raw_job.get("title") or "Untitled Role").strip()
+        ext_path = str(raw_job.get("externalPath") or "").strip()
+        job_url = (
+            str(detail.get("externalUrl") or "").strip()
+            or (urljoin(portal_base.rstrip("/") + "/", ext_path.lstrip("/")) if ext_path else self.source_url)
+        )
+
+        locations: list[str] = []
+        primary_loc = detail.get("location") or raw_job.get("locationsText")
+        if isinstance(primary_loc, str) and primary_loc.strip():
+            if primary_loc.lower().strip() != "locations":
+                locations.append(primary_loc.strip())
+        for extra in detail.get("additionalLocations") or []:
+            if isinstance(extra, str) and extra.strip() and extra.strip() not in locations:
+                locations.append(extra.strip())
+        if not locations and isinstance(raw_job.get("locations"), list):
+            locations = [str(loc).strip() for loc in raw_job["locations"] if str(loc).strip()]
+
+        raw_desc = (
+            detail.get("jobDescription")
+            or raw_job.get("description")
+            or raw_job.get("jobDescription")
+        )
+        description = _strip_html(str(raw_desc)) if raw_desc else None
+
+        remote_hint = str(detail.get("remoteType") or raw_job.get("locationsText") or "").lower()
+        if "hybrid" in remote_hint:
+            work_mode = "hybrid"
+        elif "remote" in remote_hint:
+            work_mode = "remote"
+        else:
+            work_mode = "unknown"
+
+        published_at = _parse_iso_dt(detail.get("startDate") or detail.get("postedOn"))
+
+        return NormalizedJob(
+            source_job_id=self.get_source_job_id(raw_job),
+            title=title,
+            description=description,
+            locations=locations,
+            work_mode=work_mode,
+            employment_type=detail.get("timeType") or raw_job.get("timeType"),
+            job_url=job_url,
+            apply_url=job_url,
+            source_published_at=published_at,
+            raw_metadata={
+                "postedOn": raw_job.get("postedOn"),
+                "bulletFields": raw_job.get("bulletFields"),
+                "externalPath": ext_path,
+                "remoteType": detail.get("remoteType"),
+            },
+        )
