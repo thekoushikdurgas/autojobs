@@ -3,10 +3,7 @@
 from __future__ import annotations
 
 import copy
-import json
 import os
-import time
-from pathlib import Path
 from typing import Any
 
 import httpx
@@ -45,20 +42,6 @@ _NON_CHAT_MODEL_TOKENS = (
     "davinci",
     "aqa",
 )
-
-# region agent log
-_DBG_LOG_PATH = Path(r"e:\durgas\durgas_ai\Autojobs\.cursor\debug-8be64c.log")
-
-
-def _dbg_log(hypothesis_id: str, location: str, message: str, data: dict[str, Any], run_id: str = "run1") -> None:
-    try:
-        if not _DBG_LOG_PATH.parent.exists():
-            return
-        with _DBG_LOG_PATH.open("a", encoding="utf-8") as fh:
-            fh.write(json.dumps({"sessionId": "8be64c", "runId": run_id, "hypothesisId": hypothesis_id, "location": location, "message": message, "data": data, "timestamp": int(time.time() * 1000)}) + "\n")
-    except Exception:
-        pass
-# endregion
 
 DEFAULT_PROVIDERS_CONFIG: dict[str, Any] = {
     "default_model": env_settings.FORGE_DEFAULT_MODEL or "qwen2.5:7b",
@@ -378,9 +361,6 @@ async def fetch_provider_models(
         )
 
     discovered.sort(key=lambda x: x["id"])
-    # region agent log
-    _dbg_log("H1/H2", "settings_store.py:fetch_provider_models", "Fetched provider models", {"provider": prov, "raw_count": len(raw_items), "chat_count": len(discovered), "filtered_out_count": len(filtered_out), "warning": last_err})
-    # endregion
     return discovered, last_err
 
 

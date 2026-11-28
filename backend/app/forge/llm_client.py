@@ -39,21 +39,6 @@ class _NonRetryableLLMError(RuntimeError):
     """Raised for HTTP 4xx client errors (except 429) that should not be retried."""
 
 
-# region agent log
-def _dbg_llm_log(hypothesis_id: str, location: str, message: str, data: dict[str, Any], run_id: str = "run1") -> None:
-    try:
-        from pathlib import Path
-
-        p = Path(r"e:\durgas\durgas_ai\Autojobs\.cursor\debug-8be64c.log")
-        if not p.parent.exists():
-            return
-        with p.open("a", encoding="utf-8") as fh:
-            fh.write(json.dumps({"sessionId": "8be64c", "runId": run_id, "hypothesisId": hypothesis_id, "location": location, "message": message, "data": data, "timestamp": int(time.time() * 1000)}) + "\n")
-    except Exception:
-        pass
-# endregion
-
-
 @dataclass
 class ResolvedModel:
     provider_name: str
@@ -310,9 +295,6 @@ class OpenAICompatibleClient:
                         ):
                             payload.pop("response_format", None)
                             stripped_response_format = True
-                            # region agent log
-                            _dbg_llm_log("H3/H5", "llm_client.py:complete_json", "Stripping unsupported response_format and retrying", {"provider": self.resolved.provider_name, "model": self.resolved.model_name, "status": resp.status_code})
-                            # endregion
                             continue
                         if resp.status_code in (429, 500, 502, 503, 504) and attempt < self.max_retries:
                             await emit_trace(
@@ -377,9 +359,6 @@ class OpenAICompatibleClient:
                             ) from je
 
                     elapsed_ms = int((time.monotonic() - t0) * 1000)
-                    # region agent log
-                    _dbg_llm_log("H3", "llm_client.py:complete_json", "LLM JSON completion succeeded", {"provider": self.resolved.provider_name, "model": self.resolved.model_name, "finish_reason": finish_reason, "json_len": len(json_str), "has_thinking": bool(thinking), "elapsed_ms": elapsed_ms})
-                    # endregion
                     await emit_trace(
                         trace_hook,
                         TraceEvent(
@@ -396,9 +375,6 @@ class OpenAICompatibleClient:
                     )
                     return json_str
                 except _NonRetryableLLMError as exc:
-                    # region agent log
-                    _dbg_llm_log("H3", "llm_client.py:complete_json", "Non-retryable LLM 4xx error", {"provider": self.resolved.provider_name, "model": self.resolved.model_name, "error": str(exc)[:200]})
-                    # endregion
                     await emit_trace(
                         trace_hook,
                         TraceEvent(

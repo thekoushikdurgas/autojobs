@@ -1,0 +1,807 @@
+========================================
+CONTACT360 - PROJECT PROMPTS REFERENCE
+========================================
+ 
+This file contains general project prompts and development instructions.
+For specific prompts, see:
+- Backend (Appointment360): contact360.io/api/prompts.txt
+- Dashboard -> contact360.io/app/prompts.txt
+- Marketing -> contact360.io/root/prompts.txt
+- Extension: extension/contact360/prompts.txt (if exists)
+- Lambda Connectra: lambda/connectra/prompts.txt (if exists)
+- Lambda Contact AI: lambda/contact.ai/prompts.txt (if exists)
+- Lambda Email APIs: lambda/emailapis/prompts.txt (if exists)
+- Lambda Job Scheduler: lambda/job-schduler/prompts.txt (if exists)
+- Lambda Logs API: lambda/logs.api/prompts.txt (if exists)
+- Lambda Sales Navigator: lambda/salesnavigator/prompts.txt (if exists)
+
+- DocsAI / Lambda Documentation API: RETIRED (contact360.io/api/docs/19_PAGES_MODULE.json)
+========================================
+UI/UX PROMPTS
+========================================
+
+Apply dark-light theme to all pages, tabs, components, buttons, input boxes, and text with modern styling and more icons
+
+Make all pages, tabs, components, buttons, input boxes, and text fully responsive on all screen sizes
+
+in frontend , remove all external css and tailwind css and and remove tailwind releted  css name  and file remove all inline css and all tags add different unique class names properly and create custom css , Learn, understand, and analyse this deeply, and then break your tasks into smaller tasks
+
+Create a good-looking loading page for the project, and then a welcome page
+
+Add a loading screen for the project, and then create an auth flow
+
+Create a good-looking loading page, then a welcome page, and all auth pages
+
+Ensure the loading screen properly transitions to the welcome page (fix any infinite loading issues)
+
+On the Contacts page, make the Contacts table fully responsive on all screen sizes with both vertical and horizontal scroll bars
+
+========================================
+FEATURE DEVELOPMENT PROMPTS
+========================================
+
+Create a company page with:
+- Dark-light UI theme
+- More icons and user-friendly modern style
+- Fully responsive on all screen sizes
+- Glassmorphism with blur effects and transparency (default)
+- Swipe gestures
+- Smooth transitions and hover effects
+- Rich animations with tooltips and highlights
+
+When clicking every row in the contact table, open a popup with contact details, then create pages /contact/uuid and open in new tab with full contact details
+
+Remove all SVGs and use icons instead
+
+========================================
+INTEGRATION PROMPTS
+========================================
+
+Implement Firebase for the auth flow and storage for the codebase
+Firebase Config:
+{
+  "apiKey": "AIzaSyAZYzNlpWNQVHMN1_R3_XEh2W4_mDWyJmw",
+  "apiKey": "<FIREBASE_API_KEY>",
+  "projectId": "studio-3226400778-b5249",
+  "storageBucket": "studio-3226400778-b5249.appspot.com",
+  "messagingSenderId": "749960864381",
+  "appId": "1:749960864381:web:8d56f877c29d28d7a20714"
+}
+
+Implement Supabase for the auth flow and storage for the codebase
+Supabase Config:
+REACT_APP_SUPABASE_URL=<SUPABASE_URL>
+REACT_APP_SUPABASE_ANON_KEY=<SUPABASE_ANON_KEY>
+
+
+Database Connection:
+database_url: "<DATABASE_URL>"
+database_host: "<DATABASE_HOST>"
+database_port: 6543
+database_name: "postgres"
+database_user: "<DATABASE_USER>"
+database_password: "<DB_PASSWORD>"
+
+When user logs in and signs up completely, create a session or cookie or local storage so the user automatically logs in next time
+
+========================================
+ARCHITECTURE PROMPTS
+========================================
+
+Check all files in the codebase and break all files into pages, tabs, buttons, input boxes, text, components, utilities, services, hooks, contexts, etc
+
+Read the files and folders thoroughly to learn about Genkit in JavaScript. After that, implement it correctly into the codebase and make necessary modifications. Break tasks into smaller parts and create a plan
+
+In the codebase, find all console statements and remove all console statements and replace with logger statements, then modify the codebase. Break tasks into smaller tasks and create a plan
+
+Review all Progress Trackers and all Checkboxes, and if all tasks are completed, fill all checkboxes one by one
+
+
+========================================
+API ENDPOINT PROMPTS
+========================================
+
+Company endpoints:
+- /contacts/company/?distinct=true&limit=25&offset=0
+- /contacts/company/?search={search term}&distinct=true&limit=25&offset=0
+
+Company domains:
+- /contacts/company/domain/?distinct=true&limit=25&offset=0
+- /contacts/company/domain/?search={search term}&distinct=true&limit=25&offset=0
+
+Title endpoints:
+- /contacts/title/?limit=25&distinct=true&offset=0
+- /contacts/title/?limit=25&search={search term}&distinct=true&offset=0
+- /contacts/title/?company={Company Names}&limit=25&search={search term}&distinct=true&offset=0
+
+Seniority endpoints:
+- /contacts/seniority/?distinct=true&limit=25&offset=0
+- /contacts/seniority/?search={search term}&distinct=true&limit=25&offset=0
+- /contacts/seniority/?company={Company Names}&search={search term}&distinct=true&limit=25&offset=0
+
+Industry endpoints:
+- /contacts/industry/?distinct=true&limit=25&offset=0
+- /contacts/industry/?search={search term}&distinct=true&limit=25&offset=0
+- /contacts/industry/?company={Company Names}&search={search term}&distinct=true&limit=25&offset=0
+
+Department endpoints:
+- /contacts/department/?distinct=true&limit=25&offset=0
+- /contacts/department/?search={search term}&distinct=true&limit=25&offset=0
+- /contacts/department/?company={Company Names}&search={search term}&distinct=true&limit=25&offset=0
+
+Keywords endpoints:
+- /contacts/keywords/?distinct=true&limit=25&offset=0
+- /contacts/keywords/?search={search term}&distinct=true&limit=25&offset=0
+- /contacts/keywords/?company={Company Names}&search={search term}&distinct=true&limit=25&offset=0
+
+Technologies endpoints:
+- /contacts/technologies/?distinct=true&limit=25&offset=0
+- /contacts/technologies/?search={search term}&distinct=true&limit=25&offset=0
+- /contacts/technologies/?company={Company Names}&search={search term}&distinct=true&limit=25&offset=0
+
+Company address endpoints:
+- /contacts/company_address/?distinct=true&limit=25&offset=0
+- /contacts/company_address/?search={search term}&distinct=true&limit=25&offset=0
+
+Contact address endpoints:
+- /contacts/contact_address/?distinct=true&limit=25&offset=0
+- /contacts/contact_address/?search={search term}&distinct=true&limit=25&offset=0
+
+========================================
+FILTER LOGIC PROMPTS
+========================================
+
+personTitles[] are dependent on includeSimilarTitles and personNotTitles are not dependent on includeSimilarTitles
+- personNotTitles always extract mapping
+- If includeSimilarTitles is false, personTitles is extract mapping
+- If includeSimilarTitles is true, personTitles is jumble mapping
+  Example: personTitles = "project manager" searches for "project" and "manager"
+
+In title input, make it multi-value and input will be dropdown:
+- Show by default: /contacts/title/?limit=25&offset=0
+- When user types "search_text": /contacts/title/?limit=25&search={search_text}&offset=0
+
+========================================
+CODE ORGANIZATION PROMPTS
+========================================
+
+Modify the codebase UI. Learn, understand, and analyze this deeply, then break tasks into smaller tasks
+
+Check all files in the codebase and break all files into pages, components, utilities, services, hooks, contexts, etc
+
+Create a 3D company's Detail page that uses 3D icons, 3D animation, 3D tables, 3D components, tabs, buttons, input boxes, text, utilities, services, hooks, contexts, and a modern style in Next.js?
+
+Also, ensure all texts are in dark-light theme
+
+========================================
+DATABASE PROMPTS
+========================================
+
+Generate SQL code for inserting User Profiles and contacts
+
+========================================
+GENERAL DEVELOPMENT PROMPTS
+========================================
+
+it take 3.14 s , can you optimised it so it take some milisecounds , Identify all errors and warnings, then resolve them one by one. Learn, understand, and analyze deeply, breaking tasks into smaller steps.
+
+Learn, understand, and analyze this deeply, then break your tasks into smaller tasks
+
+Review key files to understand the project structure and determine how to run it
+
+Ensure the sidebar is the height of the screen and scrollable
+
+Also, ensure all texts are in dark-light theme
+
+========================================
+NOTES
+========================================
+
+- All prompts should be analyzed deeply before implementation
+- Break complex tasks into smaller, manageable tasks
+- Create progress trackers and checkboxes for task management
+- Maintain consistency with existing codebase patterns
+- Test thoroughly after implementing any changes
+- Refer to service prompt packs in docs/promsts/service-prompts for specific prompts
+
+
+
+in contact filter the sections are 
+1. job title with multi select
+2. company name with multi select
+3. company domain with multi select
+4. revenue with range slider
+5. employees with range slider
+6. seniority with multi select
+7. industry with multi select
+8. department with multi select
+9. keywords with multi select
+10. technologies with multi select
+11. company address with multi select
+12. contact address with multi select
+
+in company filter the sections are
+1. company name with multi select
+2. company domain with multi select
+3. company address with multi select
+4. company domain with multi select
+5. company phone with multi select
+6. company email with multi select
+7. company website with multi select
+8. company facebook with multi select
+9. company twitter with multi select
+10. company linkedin with multi select
+11. company instagram with multi select
+12. company youtube with multi select
+13. company tiktok with multi select
+14. company pinterest with multi select
+
+
+and also check auth module , all endpoints properly error handling for all situation , Learn, understand, and analyse this deeply, and then break your tasks into smaller tasks
+
+Read this codebase and review it file by file, removing all unused code and files. Then, modify my codebase, learn, understand, and analyse it deeply. Next, break your tasks into smaller tasks..
+
+Read this codebase and review it file by file, removing all dead code and files. Then, modify my codebase, learn, understand, and analyse it deeply. Next, break your tasks into smaller tasks..
+
+Read this codebase and review it file by file, removing all duplicate code and files. Then, modify my codebase, learn, understand, and analyse it deeply. Next, break your tasks into smaller tasks..
+
+Read this codebase and then optimise my codebase. Learn, understand, and analyse this deeply, and then break your tasks into smaller tasks..
+
+Read this codebase and check all apis calls and explain to me how many APIs are used or not properly used in my marketing all pages. Finally, remove unused APIs, related code and files and modify my codebase. Learn, understand, and analyse this deeply, and then break your tasks into smaller tasks..
+
+========================================
+PROJECT-SPECIFIC PROMPTS
+========================================
+
+========================================
+APPOINTMENT360 (FastAPI/GraphQL Backend)
+========================================
+
+Create a new GraphQL module following the existing patterns in app/graphql/modules/
+
+Add a new GraphQL query/mutation to an existing module following the type-safe patterns with Strawberry GraphQL
+
+Implement DataLoader for a GraphQL field to prevent N+1 queries
+
+Add VQL (Vivek Query Language) support to a new GraphQL query endpoint
+
+Create a new repository class following the AemailRepository pattern in app/repositories/
+
+Add a new service class following the patterns in app/services/ with proper error handling
+
+Implement GraphQL query complexity analysis and timeout limits
+
+Add GraphQL query caching for frequently accessed data
+
+Create comprehensive error handling for GraphQL mutations with proper error codes
+
+Add GraphQL subscription support for real-time updates
+
+Optimize a GraphQL query by adding proper database indexes
+
+Implement GraphQL query batching for multiple operations
+
+Add GraphQL query validation and sanitization
+
+Create GraphQL query performance monitoring and logging
+
+Implement GraphQL schema versioning and migration strategy
+
+========================================
+CONTACT360/DASHBOARD (Next.js Dashboard App)
+========================================
+
+Create a new Next.js page following the App Router pattern in app/(dashboard)/[route]/page.tsx
+
+Add a new React component following the existing codebase patterns. Use TypeScript, custom CSS for styling, and ensure it integrates with the ThemeContext for dark mode support
+
+Implement a new feature page with GraphQL integration using the existing GraphQL client patterns
+
+Create a responsive table component with sorting, filtering, and pagination following the existing table patterns
+
+Add a new form component with validation following the existing form patterns and error handling
+
+Implement real-time updates using GraphQL subscriptions or polling
+
+Create a new dashboard widget following the existing widget patterns
+
+Add authentication flow integration with proper token management and refresh
+
+Implement error boundaries and error handling for API failures
+
+Create loading states and skeleton screens following the existing patterns
+
+Add analytics tracking for user interactions and feature usage
+
+Implement offline support and data caching strategies
+
+Create E2E tests using Playwright following the existing test patterns
+
+Optimize page performance with code splitting and lazy loading
+
+Add accessibility features (ARIA labels, keyboard navigation) to components
+
+========================================
+========================================
+
+Removed. See contact360.io/api/docs/19_PAGES_MODULE.json
+
+========================================
+CONTACT360/MARKETING (Next.js Marketing App)
+========================================
+
+Create a new marketing page section following the patterns in src/components/landing/sections/
+
+Add a new landing page component with animations and responsive design
+
+Implement a new product showcase section with interactive elements
+
+Create a new marketing page following the Next.js App Router pattern in app/(marketing)/[route]/page.tsx
+
+Add SEO optimization (meta tags, Open Graph, structured data) to a new page
+
+Implement analytics tracking for marketing events
+
+Create a new CTA (Call-to-Action) component following the existing patterns
+
+Add A/B testing support for marketing pages
+
+Implement form handling for lead generation with proper validation
+
+Create responsive email templates for marketing campaigns
+
+Add social media integration and sharing features
+
+Implement performance optimization (image optimization, lazy loading)
+
+Create accessibility features for marketing pages
+
+Add internationalization (i18n) support for marketing content
+
+========================================
+EXTENSION/CONTACT360 (Chrome Extension)
+========================================
+
+Create a new Chrome extension feature following Manifest V3 patterns
+
+Add a new content script following the patterns in content/content.js
+
+Implement a new background service worker feature following the patterns in background/service_worker.js
+
+Create a new sidepanel component following the patterns in sidepanel/
+
+Add a new GraphQL mutation/query integration following the patterns in utils/graphqlClient.js
+
+Implement a new Sales Navigator scraping feature following the patterns in services/salesNavigatorService.js
+
+Add error handling and retry logic for API calls
+
+Create comprehensive logging for extension debugging
+
+Implement token refresh logic for authentication
+
+Add settings management following the existing patterns
+
+Create unit tests for extension components
+
+Implement profile merging and deduplication logic
+
+Add auto-pagination support for Sales Navigator scraping
+
+Create queue management for parallel scraping operations
+
+========================================
+LAMBDA/CONNECTRA (Go Lambda - Contacts/Companies API)
+========================================
+
+Create a new API endpoint following the existing patterns in server/routes.go
+
+Add a new module following the patterns in modules/companies/ or modules/contacts/
+
+Implement a new Elasticsearch query following the existing patterns
+
+Create a new database repository following the patterns in models/
+
+Add comprehensive error handling following the centralized error patterns
+
+Implement rate limiting for a new endpoint
+
+Create unit tests following the existing test patterns
+
+Add logging and monitoring for new features
+
+Implement caching strategies for frequently accessed data
+
+Create API documentation following the existing patterns
+
+Add request validation and sanitization
+
+Implement connection pooling optimization
+
+Create deployment scripts following the SAM patterns
+
+========================================
+LAMBDA/CONTACT.AI (Python Lambda - AI Services)
+========================================
+
+Create a new AI service endpoint following the patterns in app/api/
+
+Add a new AI integration (Gemini, OpenAI) following the existing patterns
+
+Implement a new chat feature following the existing patterns
+
+Create comprehensive error handling for AI API failures
+
+Add rate limiting and cost management for AI API calls
+
+Implement response caching for AI queries
+
+Create unit tests following the existing test patterns
+
+Add logging and monitoring for AI usage and costs
+
+Implement prompt engineering and optimization
+
+Create fallback mechanisms for AI service failures
+
+Add input validation and sanitization for AI prompts
+
+Implement streaming responses for long AI operations
+
+Create deployment scripts following the SAM patterns
+
+========================================
+========================================
+
+Removed. See contact360.io/api/docs/19_PAGES_MODULE.json
+
+========================================
+LAMBDA/EMAILAPIS (Python Lambda - Email Services)
+========================================
+
+Create a new email service endpoint following the patterns in app/api/
+
+Add a new email finder algorithm following the existing patterns
+
+Implement a new email verification feature
+
+Create email pattern detection and generation following the patterns in app/email_patterns/
+
+Add comprehensive error handling for email API failures
+
+Implement rate limiting and cost management for email APIs
+
+Create unit tests following the existing test patterns
+
+Add logging and monitoring for email operations
+
+Implement caching strategies for email verification results
+
+Create bulk email processing features
+
+Add input validation and sanitization for email operations
+
+Implement retry logic for failed email operations
+
+Create deployment scripts following the SAM patterns
+
+========================================
+LAMBDA/JOB-SCHDULER (Go Lambda - DAG Job Scheduler)
+========================================
+
+Create a new job type following the patterns in jobs/
+
+Add a new DAG validation feature following the existing patterns
+
+Implement a new job processor following the patterns in modules/
+
+Create a new Kafka consumer feature following the existing patterns
+
+Add comprehensive error handling for job failures
+
+Implement job retry logic with exponential backoff
+
+Create unit tests following the existing test patterns
+
+Add logging and monitoring for job execution
+
+Implement job status tracking and reporting
+
+Create API documentation following the existing patterns
+
+Add request validation for job creation
+
+Implement job dependency resolution optimization
+
+Create deployment scripts following the existing patterns
+
+========================================
+LAMBDA/LOGS.API (Python Lambda - Logging Service)
+========================================
+
+Create a new logging endpoint following the patterns in app/api/
+
+Add a new MongoDB aggregation query for log analysis
+
+Implement a new log filtering feature
+
+Create comprehensive error handling following the existing patterns
+
+Add log retention and cleanup strategies
+
+Implement log search and query features
+
+Create unit tests following the existing test patterns
+
+Add logging and monitoring for the logging service itself
+
+Implement log aggregation and statistics
+
+Create API documentation following the existing patterns
+
+Add request validation and sanitization
+
+Implement rate limiting for log endpoints
+
+Create deployment scripts following the SAM patterns
+
+========================================
+LAMBDA/SALESNAVIGATOR (Python Lambda - Sales Navigator Scraping)
+========================================
+
+Create a new scraping endpoint following the patterns in app/api/
+
+Add a new HTML parsing feature following the existing patterns
+
+Implement a new profile extraction algorithm
+
+Create comprehensive error handling for scraping failures
+
+Add retry logic for failed scraping operations
+
+Implement rate limiting to avoid LinkedIn rate limits
+
+Create unit tests following the existing test patterns
+
+Add logging and monitoring for scraping operations
+
+Implement caching strategies for scraped data
+
+Create profile data validation and sanitization
+
+Add support for new Sales Navigator page structures
+
+Implement parallel scraping optimization
+
+Create deployment scripts following the SAM patterns
+
+========================================
+GENERAL CROSS-PROJECT PROMPTS
+========================================
+
+Learn, understand, and analyze this codebase deeply, then break your tasks into smaller tasks
+
+Review key files to understand the project structure and determine how to run it
+
+Read this codebase and review it file by file, removing all unused code and files. Then, modify my codebase, learn, understand, and analyse it deeply. Next, break your tasks into smaller tasks.
+
+Read this codebase and review it file by file, removing all removing debug instrumentation code and files. Then, modify my codebase, learn, understand, and analyse it deeply. Next, break your tasks into smaller tasks.
+
+Read this codebase and review it file by file, removing all dead code and files. Then, modify my codebase, learn, understand, and analyse it deeply. Next, break your tasks into smaller tasks.
+
+Read this codebase and review it file by file, removing all duplicate code and files. Then, modify my codebase, learn, understand, and analyse it deeply. Next, break your tasks into smaller tasks.
+
+Read this codebase and then optimise my codebase. Learn, understand, and analyse this deeply, and then break your tasks into smaller tasks.
+
+In the codebase, find all console statements and remove all console statements and replace with logger statements, then modify the codebase. Learn, understand, and analyze deeply, breaking tasks into smaller steps .
+
+read this codebase and now also check all variable is properly defined , Learn, understand, and analyze deeply, breaking tasks into smaller steps
+
+Review all Progress Trackers and all Checkboxes, and if all tasks are completed, fill all checkboxes one by one
+
+Identify all errors and warnings, then resolve them one by one. Learn, understand, and analyze deeply, breaking tasks into smaller steps
+
+Ensure all texts are in dark-light theme
+
+Make all pages, tabs, components, buttons, input boxes, and text fully responsive on all screen sizes
+
+Apply dark-light theme to all pages, tabs, components, buttons, input boxes, and text with modern styling and more icons
+
+
+read this files and then think about my contact360 project
+0.x.x - Foundation and pre-product stabilization and codebase setup
+1.x.x - Contact360 user and billing and credit system
+2.x.x - Contact360 phone number and email system
+3.x.x - Contact360 contact and company data system
+4.x.x - 4.Contact360 Extension and jobs maturity 
+5.x.x - Contact360 AI workflows
+6.x.x - Contact360 Reliability and Scaling
+7.x.x - Contact360 deployment
+8.x.x - Contact360 public and private apis and endpoints and mcps
+9.x.x - Contact360 Ecosystem integrations and Platform productization
+10.x.x - Contact360 campaign and sequence and template and builder system
+11.x.x - Contact360 lead generation and recommendation engine
+Learn, understand, and analyse this deeply, and then break your tasks into smaller tasks
+
+1.
+
+Read  this files and then thick about my contact360 project backend api and all type of endpoints and all type of routes and all type of middleware and all type of database and all type of requests and all type of responses and all type of error and all type of flow and graph under 1.x.x - Contact360 user and billing and credit system thick about unique name every versions of 1.0 ... 1.9 and every version create checklist in every 1.0.0 ...1.9.9 according to all @docs/backend @docs/backend/apis @docs/backend/database @docs/backend/endpoints @docs/backend/postman  folder files ,  ,Learn, understand, and analyse this deeply, and then break your tasks into smaller tasks
+
+Read  this files and then thick about my contact360 project design and ui and ux and pages, tabs, buttons, input boxes, text, components, utilities, services, hooks, contexts ,progess bar , checkbox , radio button, flow and graph and css under 1.x.x - Contact360 user and billing and credit system thick about unique name every versions of 1.0 ... 1.9 and every version create checklist in every 1.0.0 ...1.9.9 according to all @docs/frontend/components.md @docs/frontend/contact-ai-ui-bindings.md @docs/frontend/design-system.md @docs/frontend/emailapis-ui-bindings.md @docs/frontend/hooks-services-contexts.md @docs/frontend/jobs-ui-bindings.md @docs/frontend/logsapi-ui-bindings.md @docs/frontend/README.md @docs/frontend/s3storage-ui-bindings.md @docs/frontend/salesnavigator-ui-bindings.md @docs/frontend @docs/frontend/excel @docs/frontend/pages  folder files ,  ,Learn, understand, and analyse this deeply, and then break your tasks into smaller tasks
+
+Read  this files and then thick about my contact360 project codebases under 1.x.x - Contact360 user and billing and credit system thick about unique name every versions of 1.0 ... 1.9 and every version create checklist in every 1.0.0 ...1.9.9 according to all @docs/codebases/admin-codebase-analysis.md @docs/codebases/app-codebase-analysis.md @docs/codebases/appointment360-codebase-analysis.md @docs/codebases/connectra-codebase-analysis.md @docs/codebases/contact-ai-codebase-analysis.md @docs/codebases/email-codebase-analysis.md @docs/codebases/emailapis-codebase-analysis.md @docs/codebases/emailcampaign-codebase-analysis.md @docs/codebases/extension-codebase-analysis.md @docs/codebases/jobs-codebase-analysis.md @docs/codebases/logsapi-codebase-analysis.md @docs/codebases/mailvetter-codebase-analysis.md @docs/codebases/README.md @docs/codebases/root-codebase-analysis.md @docs/codebases/s3storage-codebase-analysis.md @docs/codebases/salesnavigator-codebase-analysis.md @docs/codebases  folder files ,  ,Learn, understand, and analyse this deeply, and then break your tasks into smaller tasks
+
+
+read this codebase and then thick about design and ui and ux and Make all pages, tabs, buttons, input boxes, text, components, utilities, services, hooks, contexts ,progess bar , checkbox , radio button, flow and graph and css fully responsive on all screen sizes moblie and tablet and monitor , tv , pc and so no , Learn, understand, and analyze deeply, breaking tasks into smaller steps
+
+Act like an elite Ul and UX consultant: study the design and ui and ux and pages, tabs, buttons, input boxes, text, components, utilities, services, hooks, contexts ,progess bar , checkbox , radio button, flow and graph and css, critique it properly across visual hierarchy, layout, and cognitive load and fully responsive on all screen sizes moblie and tablet and monitor , tv , pc and so no , Learn, understand, and analyze deeply, breaking tasks into smaller steps
+
+Act like an elite Ul and UX consultant: study the design and ui and ux and pages, tabs, buttons, input boxes, text, components, utilities, services, hooks, contexts ,progess bar , checkbox , radio button, flow and graph and css, critique it properly across visual hierarchy, layout, and cognitive load and fully responsive on all screen sizes moblie and tablet and monitor , tv , pc and so no , Learn, understand, and analyze deeply, breaking tasks into smaller steps
+
+2. 
+
+
+
+Act like an elite Cybersecurity consultant study this  codebase @contact360.io/api @contact360.io/app @contact360.io/root and then thick about connection encrypt the api responces by jwt token and so connect create the responce give me wrap in jwt and in ui side frist breaks th eresponces by jwt and then use properly , Learn, understand, and analyze deeply, breaking tasks into smaller steps
+
+read this image now this now Import contacts from CSV model popup convert to right panel properly , Learn, understand, and analyze deeply, breaking tasks into smaller steps
+
+also deaign ui ux and also animated and also add icons and color for light and dark, Learn, understand, and analyze deeply, breaking tasks into smaller steps
+
+read this image and properly this saved_searches table  deaign ui ux like linkdin jobs right panel and also animated and color for light and dark, Learn, understand, and analyze deeply, breaking tasks into smaller steps
+
+ section show coming soon properly  deaign ui ux like linkdin jobs right panel and also animated and color for light and dark, Learn, understand, and analyze deeply, breaking tasks into smaller steps
+
+@contact360.io/app  read this codebase and thick about 
+/ - > server redirect from cookie (access_token) and client page + Lottie, then redirect via useAuth.
+/login - > tabbed login + register (?tab=register), shared auth layout and hooks (useLoginForm, useRegisterForm, useAuthRedirect).
+/register -> may also surface register from /login?tab=register (same UX family as combined auth).
+/dashboard -> rich marketing-style dashboard (charts, tour, mixed mock/real data) and tabbed dashboard (`?tab=overview
+/dashboard/[pageId] -> block-based pages via pageApi (text/stat/embed, etc.) and DynamicDashboard for pageId; sidebar in 1 links “Sales Intel” / “Marketing ROI” style paths under /dashboard/... (DYNAMIC_ITEMS).
+/contacts -> large monolithic page (filters, table, sample map data, direct service usage) and modular (VQL builder, filters, modals, export, saved searches in-page, DashboardAccessGate, role hooks).
+/companies Same URL; implementation and feature depth can differ file-by-file (worth a dedicated diff if merging).
+/companies/[id] -> Company detail , Same intent; compare components and data hooks per file. , Email, jobs, files, export , Route	Functionality (both)	Notes
+/email -> Email finder / email workflows  “Email Center” in Studio.
+/jobs -> Background/export jobs and app nav: “Jobs”; 1 nav: “Export Jobs” (and usage placement differs).
+/files -> File storage / uploads and “Files” under Email section; 1: “Cloud Storage” under Studio  “Files” under Email section; 1: “Cloud Storage” under Studio.
+/export -> Export data and Present in both; 1 includes /export in DASHBOARD_ROUTES for shell layout.
+/ai-chat -> AI assistant chat and Shared route; compare UI and API wiring in each repo.
+/linkedin -> LinkedIn-related tools under “Tools”; 1: “LinkedIn Tools” in Studio.
+/billing -> Plans / payment sidebar also has footer link + theme toggle pattern.
+/usage -> Usage / limits and under Account next to Profile/Settings and “Usage & Limits” in Workspace nav.
+/profile -> User profile in sidebar list and also in profile popover in sidebar.
+/admin -> Admin console SUPER_ADMIN via useRole / checkAccess; session guard on admin routes and depends on its RoleProvider usage (verify when merging).
+/admin/deployments-> Deployments sub-area and compare auth and API.
+/analytics-> Analytics views and app label “Analytics”; same route in 1.
+/activities-> Activity log / timeline and app “Activities”
+
+go codebase : - Act like an elite Go Devolper study this @EC2/log.server codebase , thick about 113 nodes · 156 edges · 12 communities in graphify, Learn, understand, and analyze deeply, breaking tasks into smaller steps
+
+Act like an elite Go Devolper devolper study this  codebase @EC2/log.server and then review it file by file, removing all unused code and files. Then, modify my codebase, learn, understand, and analyse it deeply. Next, break your tasks into smaller tasks.
+
+Act like an elite Go Devolper devolper study this  codebase @EC2/log.server and then review it file by file, removing all removing debug instrumentation code and files. Then, modify my codebase, learn, understand, and analyse it deeply. Next, break your tasks into smaller tasks.
+
+Act like an elite Go Devolper devolper study this  codebase @EC2/log.server and then review it file by file, removing all dead code and files. Then, modify my codebase, learn, understand, and analyse it deeply. Next, break your tasks into smaller tasks.
+
+Act like an elite Go Devolper devolper study this  codebase @EC2/log.server and then review it file by file, removing all duplicate code and files. Then, modify my codebase, learn, understand, and analyse it deeply. Next, break your tasks into smaller tasks.
+
+Act like an elite Go Devolper devolper study this  codebase @EC2/log.server and then optimise my codebase. Learn, understand, and analyse this deeply, and then break your tasks into smaller tasks.
+
+Act like an elite Go Devolper devolper study this  codebase @EC2/log.server and then find all console statements and remove all console statements and replace with logger statements, then modify the codebase. Learn, understand, and analyze deeply, breaking tasks into smaller steps .
+
+Act like an elite Go Devolper devolper study this  codebase @EC2/log.server and then comment and naming convention properly, Learn, understand, and analyze deeply, breaking tasks into smaller steps
+
+1185 nodes · 2118 edges · 84 communities proeprly name and description properly , Learn, understand, and analyze deeply, breaking tasks into smaller steps
+
+
+Act like an elite Python Devolper study this contact360.io\api codebase , thick about 9188 nodes · 25376 edges · 455 communities in graphify, Learn, understand, and analyze deeply, breaking tasks into smaller steps
+
+Act like an elite Python Devolper devolper study this  codebase contact360.io\api and then review it file by file, removing all unused code and files. Then, modify my codebase, learn, understand, and analyse it deeply. Next, break your tasks into smaller tasks.
+
+Act like an elite Python Devolper devolper study this  codebase contact360.io\api and then review it file by file, removing all removing debug instrumentation code and files. Then, modify my codebase, learn, understand, and analyse it deeply. Next, break your tasks into smaller tasks.
+
+Act like an elite Python Devolper devolper study this  codebase contact360.io\api and then review it file by file, removing all dead code and files. Then, modify my codebase, learn, understand, and analyse it deeply. Next, break your tasks into smaller tasks.
+
+Act like an elite Python Devolper devolper study this  codebase contact360.io\api and then review it file by file, removing all duplicate code and files. Then, modify my codebase, learn, understand, and analyse it deeply. Next, break your tasks into smaller tasks.
+
+Act like an elite Python Devolper devolper study this  codebase contact360.io\api and then optimise my codebase. Learn, understand, and analyse this deeply, and then break your tasks into smaller tasks.
+
+Act like an elite Python Devolper devolper study this  codebase contact360.io\api and then find all console statements and remove all console statements and replace with logger statements, then modify the codebase. Learn, understand, and analyze deeply, breaking tasks into smaller steps .
+
+Act like an elite Python Devolper devolper study this  codebase contact360.io\api and then comment and naming convention properly, Learn, understand, and analyze deeply, breaking tasks into smaller steps
+
+9188 nodes · 25376 edges · 455 communities proeprly name and description properly , Learn, understand, and analyze deeply, breaking tasks into smaller steps
+
+
+Act like an elite nextjs Devolper study this contact360.io\app codebase , thick about 8206 nodes · 25875 edges · 287 communities in graphify, Learn, understand, and analyze deeply, breaking tasks into smaller steps
+
+Act like an elite Nextjs Devolper devolper study this  codebase contact360.io\app and then review it file by file, removing all unused code and files. Then, modify my codebase, learn, understand, and analyse it deeply. Next, break your tasks into smaller tasks.
+
+Act like an elite Nextjs Devolper devolper study this  codebase contact360.io\app and then review it file by file, removing all removing debug instrumentation code and files. Then, modify my codebase, learn, understand, and analyse it deeply. Next, break your tasks into smaller tasks.
+
+Act like an elite Nextjs Devolper devolper study this  codebase contact360.io\app and then review it file by file, removing all dead code and files. Then, modify my codebase, learn, understand, and analyse it deeply. Next, break your tasks into smaller tasks.
+
+Act like an elite Nextjs Devolper devolper study this  codebase contact360.io\app and then review it file by file, removing all duplicate code and files. Then, modify my codebase, learn, understand, and analyse it deeply. Next, break your tasks into smaller tasks.
+
+Act like an elite Nextjs Devolper devolper study this  codebase contact360.io\app and then optimise my codebase. Learn, understand, and analyse this deeply, and then break your tasks into smaller tasks.
+
+Act like an elite Nextjs Devolper devolper study this  codebase contact360.io\app and then find all console statements and remove all console statements and replace with logger statements, then modify the codebase. Learn, understand, and analyze deeply, breaking tasks into smaller steps .
+
+Act like an elite Nextjs Devolper devolper study this  codebase contact360.io\app and then comment and naming convention properly, Learn, understand, and analyze deeply, breaking tasks into smaller steps
+
+8206 nodes · 25875 edges · 287 communities proeprly name and description properly , Learn, understand, and analyze deeply, breaking tasks into smaller steps
+
+install all agents properly in my project properly 
+
+install all skills properly in my project properly 
+install skills properly in my project for all codebases properly 
+https://github.com/k-dense-ai/scientific-agent-skills  install all skills properly in my project properly 
+https://github.com/mukul975/Anthropic-Cybersecurity-Skills install all skills properly in my project properly 
+https://github.com/Security-Phoenix-demo/security-skills-claude-code install all skills properly in my project properly 
+https://github.com/Eyadkelleh/awesome-skills-security install all skills properly in my project properly 
+https://github.com/trailofbits/skills install all skills properly in my project properly 
+https://github.com/security/advanced-security/code-security install all skills properly in my project properly 
+https://github.com/alirezarezvani/claude-skills install all skills properly in my project properly 
+https://github.com/lis186/SourceAtlas  install all skills properly in my project properly 
+https://github.com/k-dense-ai/scientific-agent-skills  install all skills properly in my project properly 
+https://github.com/AgriciDaniel/claude-cybersecurity install all skills properly in my project properly 
+
+docs/01-project-overview.md
+docs/02-architecture.md
+docs/03-data-management.md
+docs/04-conventions.md
+docs/05-workflows.md
+docs/06-agent-playbook.md
+docs/BACKLOG.md
+
+
+
+@test_details.md  read this files and then thick about this Completed automated test (trimmed, inboxPlacementTest) full responces @inbox_test.json  breaks into components also for design ui ux and check add todos which is missings , also design ui ux take from ui-ux-pro-max and modern-web-guidance , also deaign ui ux and also animated and also add animated  icons and color for light and dark, critique it properly across visual hierarchy, layout, and cognitive load and fully responsive on all screen sizes moblie and tablet and monitor , tv , pc and so no , Learn, understand, and analyze deeply, breaking tasks into smaller steps
+
+
+
+
+migrated the postgress and opensreach db data properly and use new code & files properly , Learn, understand, and analyze deeply, breaking tasks into smaller steps
+
+
+
+
+@figma Turn Figma designs into pixel-perfect code in one shot and then thick about @app  page design ui ux  according @figma  using Framelink_Figma_MCP and also also design ui ux take from ui-ux-pro-max and modern-web-guidance , also deaign ui ux and also animated and also add animated  icons and color for light and dark, critique it properly across visual hierarchy, layout, and cognitive load and fully responsive on all screen sizes moblie and tablet and monitor , tv , pc and so no , Learn, understand, and analyze deeply, breaking tasks into smaller steps
+
+and then thick about @app  page design ui ux  according @figma  using Framelink_Figma_MCP and also also design ui ux take from ui-ux-pro-max and modern-web-guidance , also deaign ui ux , critique it properly across visual hierarchy, layout, and cognitive load and fully responsive on all screen sizes moblie and tablet and monitor , tv , pc and so no , Learn, understand, and analyze deeply, breaking tasks into smaller steps
+
+
+/hallmark redesign ./emailgini.com/root , Learn, understand, and analyze deeply, breaking tasks into smaller steps
+
+
+
+
+all avalable email creation providers list in 2026
+all avalable email creation providers list in 2026 which have api connection or mcp connection
+
+Prepare the Contact360 2026 email provider directory. Scope: all. Deliverable: matrix. Include verified official API documentation, MCP repositories and capabilities, mailbox creation operations, pricing and reseller eligibility.
+all avalable email creation providers list in 2026 which have api connection or mcp connection which free or any open sorce repo in srever it is possible
+Read all the above and previous prompts and their answers, then create a plan to do in python Flask (Lightweight & Flexible) where user create email in diff providers all the above and previous prompts and their answers, Learn, understand, and analyze deeply, breaking tasks into smaller steps
+
+
+https://github.com/nutlope/hallmark  https://github.com/nextlevelbuilder/ui-ux-pro-max-skill https://github.com/googlechrome/modern-web-guidance  skills
+
+
+all avalable email warmup providers list in 2026
+all avalable email warmup providers list in 2026 which have api connection or mcp connection
+
+Prepare the Contact360 2026 email provider directory. Scope: all. Deliverable: matrix. Include verified official API documentation, MCP repositories and capabilities, mailbox warmup operations, pricing and reseller eligibility.
+all avalable email warmup providers list in 2026 which have api connection or mcp connection which free or any open sorce repo in srever it is possible
+Read all the above and previous prompts and their answers, then create a plan to do in python Flask (Lightweight & Flexible) where user create email in diff providers all the above and previous prompts and their answers, Learn, understand, and analyze deeply, breaking tasks into smaller steps
+
+
+https://github.com/nutlope/hallmark https://github.com/nextlevelbuilder/ui-ux-pro-max-skill https://github.com/Graphify-Labs/graphify  https://github.com/googlechrome/modern-web-guidance https://base44.com/  https://www.anything.com/https://mobbin.com/   https://www.framer.com/  https://www.granola.ai/ npx skills add https://github.com/figma/mcp-server-guide --skill implement-design  npx skills add https://github.com/anthropics/skills --skill theme-factory npx skills add https://github.com/anthropics/skills --skill brand-guidelines  npx skills add https://github.com/anthropics/skills --skill canvas-design https://github.com/anthropics/claude-code/blob/main/plugins/frontend-design/skills/frontend-design/SKILL.md?plain=1 https://impeccable.style/  https://emilkowal.ski/ https://ui.shadcn.com/docs/skills https://www.ui-skills.com/skills/interaction-design/  https://www.ui-skills.com/skills/interface-design/ https://www.ui-skills.com/skills/web-design-guidelines/  install this skills one by one in my project and then thick about  for frontend design ui ux proeprly , Learn, understand, and analyze and also test it deeply, breaking tasks into smaller steps 
+
+https://github.com/nutlope/hallmark https://github.com/nextlevelbuilder/ui-ux-pro-max-skill https://github.com/Graphify-Labs/graphify  https://github.com/googlechrome/modern-web-guidance https://base44.com/  https://www.anything.com/https://mobbin.com/   https://www.framer.com/  https://www.granola.ai/ npx skills add https://github.com/figma/mcp-server-guide --skill implement-design  npx skills add https://github.com/anthropics/skills --skill theme-factory npx skills add https://github.com/anthropics/skills --skill brand-guidelines  npx skills add https://github.com/anthropics/skills --skill canvas-design https://github.com/anthropics/claude-code/blob/main/plugins/frontend-design/skills/frontend-design/SKILL.md?plain=1 https://impeccable.style/  https://emilkowal.ski/ https://ui.shadcn.com/docs/skills https://www.ui-skills.com/skills/interaction-design/  https://www.ui-skills.com/skills/interface-design/ https://www.ui-skills.com/skills/web-design-guidelines/  using those tools thick about  for frontend design ui ux proeprly , Learn, understand, and analyze and also test it deeply, breaking tasks into smaller steps 
+
+
+
+
+
+
+

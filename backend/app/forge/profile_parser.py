@@ -576,19 +576,6 @@ async def parse_profile_with_llm(
                 seen_t.add(w.title.lower())
                 target_titles.append(w.title)
 
-    # region agent log
-    try:
-        import time as _t
-        from pathlib import Path
-
-        p = Path(r"e:\durgas\durgas_ai\Autojobs\.cursor\debug-8be64c.log")
-        if p.parent.exists():
-            with p.open("a", encoding="utf-8") as fh:
-                fh.write(json.dumps({"sessionId": "8be64c", "runId": "post-fix", "hypothesisId": "H6/H7", "location": "profile_parser.py:parse_profile_with_llm", "message": "AI profile parsed", "data": {"work_count": len(work), "total_bullets": sum(len(w.bullets) for w in work), "skills_groups": len(skills), "education_count": len(education), "certs_count": len(certifications), "awards_count": len(awards), "has_linkedin": bool(basics.linkedin), "has_github": bool(basics.github)}, "timestamp": int(_t.time() * 1000)}) + "\n")
-    except Exception:
-        pass
-    # endregion
-
     return VerifiedCareerProfile(
         id=profile_id,
         user_id=user_id,
