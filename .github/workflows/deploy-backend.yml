@@ -135,7 +135,7 @@ jobs:
         run: |
           if [ -n "$BACKEND_ENV" ]; then
             SSH_OPTS="-i ~/.ssh/id_deploy -o StrictHostKeyChecking=accept-new -o ConnectTimeout=15"
-            printf '%s\n' "$BACKEND_ENV" | ssh $SSH_OPTS "${EC2_USER}@${EC2_HOST}" \
+            printf '%s\n' "$BACKEND_ENV" | tr -d '\r' | ssh $SSH_OPTS "${EC2_USER}@${EC2_HOST}" \
               "umask 077 && cat > /srv/autojobs/backend/.env.tmp && mv /srv/autojobs/backend/.env.tmp /srv/autojobs/backend/.env && chmod 600 /srv/autojobs/backend/.env"
             echo "[Deploy] Synced /srv/autojobs/backend/.env from BACKEND_ENV secret."
           else
@@ -178,6 +178,9 @@ jobs:
           cd /srv/autojobs
 
           export IMAGE_TAG="${DEPLOY_TAG}"
+          if [ -n "${API_DOMAIN}" ]; then
+            export API_DOMAIN
+          fi
           echo "[Deploy] Pulling image tag: ${IMAGE_TAG}"
           docker compose -f docker-compose.prod.yml --env-file ./backend/.env pull api worker beat
 
