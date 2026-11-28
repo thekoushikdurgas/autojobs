@@ -11,7 +11,7 @@ applications:
         build:
           commands:
             - env | grep -E '^(BACKEND_URL|NEXT_PUBLIC_)=' >> .env.production || true
-            - NEXT_OUTPUT_STANDALONE=false npm run build
+            - NEXT_TELEMETRY_DISABLED=1 NEXT_OUTPUT_STANDALONE=false npm run build
       artifacts:
         baseDirectory: .next
         files:
