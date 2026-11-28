@@ -310,6 +310,7 @@ class SettingsUpdateRequest(BaseModel):
     closure_confirmation_runs: int | None = Field(default=None, ge=1, le=20)
     notify_on_material_update: bool | None = None
     notify_on_tailoring_complete: bool | None = None
+    telegram_bot_commands_enabled: bool | None = None
     display_timezone: str | None = None
     auto_tailor_enabled: bool | None = None
     auto_tailor_min_score: float | None = Field(default=None, ge=0.0, le=100.0)

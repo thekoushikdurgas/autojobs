@@ -57,6 +57,10 @@ celery_app.conf.update(
             "task": "app.workers.notify_tasks.sweep_pending_outbox",
             "schedule": 60.0,
         },
+        "poll-telegram-commands": {
+            "task": "app.workers.notify_tasks.poll_telegram_commands",
+            "schedule": 5.0,
+        },
         "record-worker-heartbeat": {
             "task": "app.workers.scheduler_tasks.record_heartbeat",
             "schedule": 30.0,

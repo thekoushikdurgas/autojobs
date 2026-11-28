@@ -227,6 +227,7 @@ export interface AppSettings {
   closure_confirmation_runs: number;
   notify_on_material_update: boolean;
   notify_on_tailoring_complete?: boolean;
+  telegram_bot_commands_enabled?: boolean;
   display_timezone: string;
   telegram?: TelegramConfigStatus;
 }

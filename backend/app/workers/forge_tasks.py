@@ -48,6 +48,19 @@ def _safe_filename(name: str, company: str, role: str) -> str:
     return f"{cleaned[:90] or 'tailored_resume'}.pdf"
 
 
+async def _notify_telegram_status(db, text: str) -> None:
+    """Best-effort helper to send a status/error message back to Telegram."""
+    try:
+        from app.services.notification_service import send_telegram_message
+        from app.services.settings_service import get_telegram_credentials
+
+        tg_token, tg_chat_id = await get_telegram_credentials(db)
+        if tg_token and tg_chat_id:
+            await send_telegram_message(text, token=tg_token, chat_id=tg_chat_id)
+    except Exception as exc:
+        logger.warning("[ForgeWorker] Telegram status message failed: %s", exc)
+
+
 async def _tailor_job_posting_async(
     job_posting_id: int,
     *,
@@ -97,25 +110,70 @@ async def _tailor_job_posting_async(
             prof_row = prof_res.scalar_one_or_none()
         if prof_row is None:
             logger.warning("[ForgeWorker] No VerifiedCareerProfile found; skipping job #%s", posting.id)
+            if trigger_source == "telegram":
+                await _notify_telegram_status(
+                    db,
+                    f"Tailoring failed for Job ID <code>{posting.id}</code>: "
+                    "no active Resume Profile found.",
+                )
             return {"status": "missing_profile", "job_posting_id": job_posting_id}
 
         # Idempotency check: skip if a running or completed run already exists
         if not force_new:
             dup_res = await db.execute(
-                select(TailoringRunModel.id, TailoringRunModel.run_status)
+                select(TailoringRunModel)
                 .where(
                     TailoringRunModel.job_posting_id == posting.id,
                     TailoringRunModel.profile_id == prof_row.id,
                     TailoringRunModel.run_status.in_(("running", "completed")),
                 )
+                .order_by(desc(TailoringRunModel.started_at))
                 .limit(1)
             )
-            dup = dup_res.first()
+            dup = dup_res.scalar_one_or_none()
             if dup is not None:
+                if trigger_source == "telegram":
+                    if dup.run_status == "completed":
+                        try:
+                            from app.services.notification_service import (
+                                deliver_tailored_run_to_telegram,
+                            )
+
+                            prof_existing = VerifiedCareerProfile.model_validate(prof_row.profile_json)
+                            await deliver_tailored_run_to_telegram(
+                                db,
+                                run_dir=str(_run_dir(dup.id)),
+                                candidate_name=prof_existing.basics.name or "Resume",
+                                company=dup.company or (posting.company.name if posting.company else ""),
+                                title=dup.title or posting.title,
+                                job_posting_id=posting.id,
+                                coverage_score=dup.coverage_score,
+                                quality_score=dup.quality_score,
+                                match_score=dup.match_score_snapshot,
+                                source_url=dup.source_url or posting.apply_url or posting.job_url,
+                                force_deliver=True,
+                            )
+                            await _notify_telegram_status(
+                                db,
+                                f"Re-sent existing tailored resume for Job ID <code>{posting.id}</code>. "
+                                f"Use <code>/tailor {posting.id} force</code> to generate a fresh version.",
+                            )
+                        except Exception as tg_exc:
+                            logger.warning(
+                                "[ForgeWorker] Re-delivery to Telegram failed for %s: %s",
+                                dup.id,
+                                tg_exc,
+                            )
+                    else:
+                        await _notify_telegram_status(
+                            db,
+                            f"A tailoring run for Job ID <code>{posting.id}</code> is already in progress. "
+                            "You will receive the files when it finishes.",
+                        )
                 return {
                     "status": "already_exists",
-                    "run_id": dup[0],
-                    "existing_run_status": dup[1],
+                    "run_id": dup.id,
+                    "existing_run_status": dup.run_status,
                 }
 
         # Enforce daily cap for automated runs
@@ -195,6 +253,12 @@ async def _tailor_job_posting_async(
                     exc,
                     posting.id,
                 )
+                if trigger_source == "telegram":
+                    await _notify_telegram_status(
+                        db,
+                        f"Tailoring failed for Job ID <code>{posting.id}</code>: "
+                        "LLM provider is not configured in Settings.",
+                    )
                 return {"status": "llm_unconfigured", "error": str(exc)}
 
         run_id = f"run-{time.time_ns()}"
@@ -285,10 +349,12 @@ async def _tailor_job_posting_async(
                     candidate_name=prof.basics.name or "Resume",
                     company=job_input.company,
                     title=job_input.title,
+                    job_posting_id=posting.id,
                     coverage_score=res.final_score.requirement_coverage.overall,
                     quality_score=res.final_score.resume_quality.score,
                     match_score=match_score,
                     source_url=source_url,
+                    force_deliver=(trigger_source == "telegram"),
                 )
             except Exception as tg_exc:
                 logger.warning("[ForgeWorker] Telegram delivery skipped/failed for %s: %s", run_id, tg_exc)
@@ -314,6 +380,14 @@ async def _tailor_job_posting_async(
             row.events_json = events
             row.finished_at = utcnow()
             await db.commit()
+            if trigger_source == "telegram":
+                import html as _html
+
+                await _notify_telegram_status(
+                    db,
+                    f"<b>Tailoring failed</b> for Job ID <code>{posting.id}</code>\n"
+                    f"Reason: {_html.escape(str(exc)[:300])}",
+                )
             return {"status": "failed", "run_id": run_id, "error": str(exc)}
 
 

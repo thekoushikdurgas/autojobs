@@ -36,6 +36,7 @@ DEFAULT_APP_SETTINGS: dict[str, Any] = {
     "closure_confirmation_runs": 3,
     "notify_on_material_update": False,
     "notify_on_tailoring_complete": True,
+    "telegram_bot_commands_enabled": True,
     "display_timezone": "Asia/Kolkata",
     "auto_pause_on_hard_error": True,
     "auto_pause_transient_failures": 3,

@@ -42,6 +42,20 @@ def deliver_notification(self, outbox_id: int) -> dict[str, object]:
     return asyncio.run(_deliver_async(outbox_id))
 
 
+async def _poll_telegram_commands_async() -> dict[str, object]:
+    from app.services.telegram_bot_service import poll_and_process_telegram_updates
+
+    async with AsyncSessionLocal() as db:
+        result = await poll_and_process_telegram_updates(db)
+        await db.commit()
+        return result
+
+
 @celery_app.task(name="app.workers.notify_tasks.sweep_pending_outbox")
 def sweep_pending_outbox() -> int:
     return asyncio.run(_sweep_async())
+
+
+@celery_app.task(name="app.workers.notify_tasks.poll_telegram_commands")
+def poll_telegram_commands() -> dict[str, object]:
+    return asyncio.run(_poll_telegram_commands_async())

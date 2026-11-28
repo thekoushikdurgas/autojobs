@@ -39,11 +39,14 @@ def format_display_timestamp(dt: datetime | None, tz_name: str = "Asia/Kolkata")
     return local_dt.strftime("%d %b %Y, %I:%M %p %Z")
 
 
-def format_telegram_message(payload: dict[str, Any]) -> str:
+def format_telegram_message(
+    payload: dict[str, Any], *, job_posting_id: int | None = None
+) -> str:
     """Render an HTML-formatted Telegram job alert containing all PRD-required fields."""
     score = float(payload.get("match_score", 0.0))
     tier = "HIGH PRIORITY" if score >= 80.0 else "GOOD MATCH"
     event_type = str(payload.get("event_type", "new")).upper()
+    job_id = payload.get("job_id") if payload.get("job_id") is not None else job_posting_id
     company = html.escape(str(payload.get("company_name", "Unknown")))
     title = html.escape(str(payload.get("title", "Untitled Role")))
     locations = ", ".join(payload.get("locations") or []) or "Unknown"
@@ -58,11 +61,17 @@ def format_telegram_message(payload: dict[str, Any]) -> str:
     lines = [
         f"<b>[{tier} · {score:.1f}%]</b> ({event_type})",
         f"<b>{company}</b> — {title}",
-        f"<b>Location:</b> {html.escape(locations)} ({html.escape(work_mode)})",
-        f"<b>Experience:</b> {exp}",
-        f"<b>Matched skills:</b> {html.escape(matched)}",
-        f"<b>Missing/weak skills:</b> {html.escape(missing)}",
     ]
+    if job_id is not None:
+        lines.append(f"<b>Job ID:</b> <code>{html.escape(str(job_id))}</code>")
+    lines.extend(
+        [
+            f"<b>Location:</b> {html.escape(locations)} ({html.escape(work_mode)})",
+            f"<b>Experience:</b> {exp}",
+            f"<b>Matched skills:</b> {html.escape(matched)}",
+            f"<b>Missing/weak skills:</b> {html.escape(missing)}",
+        ]
+    )
     if blockers:
         lines.append(f"<b>Blockers:</b> {html.escape('; '.join(blockers))}")
     if context_ts:
@@ -70,6 +79,9 @@ def format_telegram_message(payload: dict[str, Any]) -> str:
         lines.append(f"<b>{label}:</b> {context_ts}")
     if apply_url:
         lines.append(f'<a href="{html.escape(apply_url, quote=True)}">Apply / View Job</a>')
+    if job_id is not None:
+        safe_id = html.escape(str(job_id))
+        lines.append(f"<i>Commands:</i> <code>/job {safe_id}</code> | <code>/tailor {safe_id}</code>")
     return "\n".join(lines)
 
 
@@ -118,6 +130,7 @@ async def enqueue_job_notification_if_eligible(
     company_name = job.company.name if job.company is not None else f"Company #{job.company_id}"
     context_dt = event.created_at if event.event_type == "repost" else job.first_seen_at
     payload = {
+        "job_id": job.id,
         "company_name": company_name,
         "title": job.title,
         "locations": job.locations_json,
@@ -249,19 +262,21 @@ async def deliver_tailored_run_to_telegram(
     candidate_name: str,
     company: str,
     title: str,
+    job_posting_id: int | None = None,
     coverage_score: float | None = None,
     quality_score: float | None = None,
     match_score: float | None = None,
     source_url: str | None = None,
+    force_deliver: bool = False,
 ) -> dict[str, bool]:
-    """If enabled in settings, send the finished tailored resume PDF and LaTeX (.tex) to Telegram."""
+    """If enabled in settings (or force_deliver=True), send the finished tailored resume PDF and LaTeX (.tex) to Telegram."""
     import re
     from pathlib import Path
 
     from app.services.settings_service import get_all_settings, get_telegram_credentials
 
     app_cfg = await get_all_settings(db)
-    if not bool(app_cfg.get("notify_on_tailoring_complete", True)):
+    if not force_deliver and not bool(app_cfg.get("notify_on_tailoring_complete", True)):
         return {"pdf_sent": False, "tex_sent": False}
 
     tg_token, tg_chat_id = await get_telegram_credentials(db)
@@ -289,6 +304,8 @@ async def deliver_tailored_run_to_telegram(
         f"<b>Tailored Resume Ready</b>\n"
         f"<b>{html.escape(company or 'Company')}</b> — {html.escape(title or 'Role')}"
     )
+    if job_posting_id is not None:
+        caption += f"\n<b>Job ID:</b> <code>{job_posting_id}</code>"
     if metrics:
         caption += "\n" + " | ".join(metrics)
     if source_url:
@@ -316,6 +333,8 @@ async def deliver_tailored_run_to_telegram(
                 f"<b>Tailored Resume LaTeX (.tex)</b>\n"
                 f"<b>{html.escape(company or 'Company')}</b> — {html.escape(title or 'Role')}"
             )
+            if job_posting_id is not None:
+                tex_caption += f"\n<b>Job ID:</b> <code>{job_posting_id}</code>"
             ok, _, _, err = await send_telegram_document(
                 str(clean_tex),
                 filename=f"{base_name}.tex",
@@ -368,7 +387,7 @@ async def deliver_outbox_item(
     outbox.updated_at = now
     await db.flush()
 
-    text = format_telegram_message(outbox.payload_json)
+    text = format_telegram_message(outbox.payload_json, job_posting_id=outbox.job_posting_id)
     from app.services.settings_service import get_telegram_credentials
 
     tg_token, tg_chat_id = await get_telegram_credentials(db)

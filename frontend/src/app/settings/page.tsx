@@ -64,6 +64,7 @@ export default function SettingsPage() {
       closure_confirmation_runs: cfg.closure_confirmation_runs,
       notify_on_material_update: cfg.notify_on_material_update,
       notify_on_tailoring_complete: cfg.notify_on_tailoring_complete ?? true,
+      telegram_bot_commands_enabled: cfg.telegram_bot_commands_enabled ?? true,
       display_timezone: cfg.display_timezone,
     };
     const trimmedToken = telegramToken.trim();
@@ -144,9 +145,9 @@ export default function SettingsPage() {
 
   const weightSum = cfg
     ? cfg.score_weights.skills +
-      cfg.score_weights.responsibilities +
-      cfg.score_weights.experience +
-      cfg.score_weights.title
+    cfg.score_weights.responsibilities +
+    cfg.score_weights.experience +
+    cfg.score_weights.title
     : 1;
   const weightSumValid = Math.abs(weightSum - 1.0) <= 0.01;
 
@@ -246,6 +247,17 @@ export default function SettingsPage() {
                     />
                     Send tailored resume PDF &amp; LaTeX (.tex) to Telegram when a tailoring run finishes
                   </label>
+                  <label className="flex items-center gap-2.5 text-sm text-[var(--ink-secondary)] cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={cfg.telegram_bot_commands_enabled ?? true}
+                      onChange={(e) =>
+                        setCfg({ ...cfg, telegram_bot_commands_enabled: e.target.checked })
+                      }
+                      className="accent-[var(--signal)] w-4 h-4"
+                    />
+                    Enable interactive Telegram bot commands (/latest, /job &lt;id&gt;, /tailor &lt;id&gt;)
+                  </label>
                 </div>
               </Card>
 
@@ -257,13 +269,13 @@ export default function SettingsPage() {
                     <StatusPill
                       status={
                         cfg.telegram?.telegram_token_configured &&
-                        cfg.telegram?.telegram_chat_id_configured
+                          cfg.telegram?.telegram_chat_id_configured
                           ? "active"
                           : "error"
                       }
                       label={
                         cfg.telegram?.telegram_token_configured &&
-                        cfg.telegram?.telegram_chat_id_configured
+                          cfg.telegram?.telegram_chat_id_configured
                           ? cfg.telegram.telegram_token_source === "ui" ||
                             cfg.telegram.telegram_chat_id_source === "ui"
                             ? "Configured (UI)"
@@ -349,17 +361,17 @@ export default function SettingsPage() {
                     </Button>
                     {(cfg.telegram?.telegram_token_source === "ui" ||
                       cfg.telegram?.telegram_chat_id_source === "ui") && (
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        size="sm"
-                        onClick={() => setConfirmClearTg(true)}
-                        disabled={clearingTelegram}
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                        Clear saved credentials
-                      </Button>
-                    )}
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          size="sm"
+                          onClick={() => setConfirmClearTg(true)}
+                          disabled={clearingTelegram}
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          Clear saved credentials
+                        </Button>
+                      )}
                   </div>
                 </div>
               </Card>

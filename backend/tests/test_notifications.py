@@ -163,3 +163,135 @@ async def test_telegram_settings_encryption_precedence_and_redaction(db_session,
     all_cfg = await get_all_settings(db_session)
     assert "ENV_TOKEN_SECRET_VALUE" not in str(all_cfg)
 
+
+def test_format_telegram_message_includes_job_id_and_commands():
+    from app.services.notification_service import format_telegram_message
+
+    msg = format_telegram_message(
+        {
+            "job_id": 77,
+            "company_name": "Acme",
+            "title": "Senior ML Engineer",
+            "match_score": 84.5,
+            "locations": ["Bengaluru, India"],
+            "work_mode": "hybrid",
+            "matched_skills": ["Python", "PyTorch"],
+            "missing_skills": ["CUDA"],
+        }
+    )
+    assert "<b>Job ID:</b> <code>77</code>" in msg
+    assert "/job 77" in msg
+    assert "/tailor 77" in msg
+
+
+def test_parse_telegram_command_variants():
+    from app.services.telegram_bot_service import parse_telegram_command
+
+    assert parse_telegram_command("/latest") == ("latest", [])
+    assert parse_telegram_command("/latest@autojobs_bot 8") == ("latest", ["8"])
+    assert parse_telegram_command("/job 42") == ("job", ["42"])
+    assert parse_telegram_command("42") == ("job", ["42"])
+    assert parse_telegram_command("#42") == ("job", ["42"])
+    assert parse_telegram_command("/tailor 42 force") == ("tailor", ["42", "force"])
+    assert parse_telegram_command("hello there") == ("", [])
+
+
+@pytest.mark.asyncio
+async def test_telegram_bot_commands_latest_job_tailor_and_auth(db_session, monkeypatch):
+    from app.models.forge import VerifiedCareerProfileModel
+    from app.services.telegram_bot_service import poll_and_process_telegram_updates
+    from app.workers import forge_tasks
+
+    token = "555555:BOT_CMD_TEST_TOKEN"
+    chat_id = "777888"
+    monkeypatch.setattr(settings, "TELEGRAM_BOT_TOKEN", token)
+    monkeypatch.setattr(settings, "TELEGRAM_CHAT_ID", chat_id)
+
+    company = await create_company(
+        db_session,
+        name="NVIDIA",
+        careers_url="https://nvidia.wd5.myworkdayjobs.com/NVIDIAExternalCareerSite",
+        source_type="workday",
+    )
+    job_norm = NormalizedJob(
+        source_job_id="NV-101",
+        title="Sr Machine Learning Engineer",
+        description="Build large-scale ML systems with Python, PyTorch, FastAPI, Kubernetes, and AWS.",
+        locations=["Bengaluru, India"],
+        work_mode="hybrid",
+        apply_url="https://nvidia.example.com/jobs/101",
+    ).finalize(company.slug)
+
+    summary = await ingest_discovered_jobs(db_session, source=company.sources[0], jobs=[job_norm])
+    event = await db_session.get(JobEvent, summary.created_event_ids[0])
+    job = await db_session.get(JobPosting, event.job_posting_id)
+    job.company = company
+    job.location_eligibility = "eligible"
+    resume = await get_active_resume(db_session)
+    await score_and_persist_job(db_session, job=job, resume=resume, threshold=65.0)
+
+    # Seed an active VerifiedCareerProfile so /tailor dispatches
+    db_session.add(
+        VerifiedCareerProfileModel(
+            id="prof-test-1",
+            owner_id=None,
+            candidate_name="Test User",
+            is_active=True,
+            profile_json={"id": "prof-test-1", "user_id": "u1", "basics": {"name": "Test User"}},
+        )
+    )
+    await db_session.flush()
+
+    dispatched: list[tuple[int, str, bool]] = []
+
+    def fake_delay(job_posting_id, **kwargs):
+        dispatched.append(
+            (job_posting_id, kwargs.get("trigger_source", ""), bool(kwargs.get("force_new", False)))
+        )
+
+    monkeypatch.setattr(forge_tasks.tailor_job_posting, "delay", fake_delay)
+
+    sent_texts: list[str] = []
+
+    def capture_send(request: httpx.Request) -> httpx.Response:
+        import json
+
+        body = json.loads(request.content.decode("utf-8"))
+        sent_texts.append(body["text"])
+        return httpx.Response(200, json={"ok": True, "result": {"message_id": len(sent_texts)}})
+
+    updates_payload = {
+        "ok": True,
+        "result": [
+            # Unauthorized chat -> must be ignored
+            {"update_id": 100, "message": {"chat": {"id": 111111}, "text": "/latest"}},
+            # Authorized /latest -> includes Job ID
+            {"update_id": 101, "message": {"chat": {"id": int(chat_id)}, "text": "/latest"}},
+            # Authorized plain numeric job ID -> full details
+            {"update_id": 102, "message": {"chat": {"id": int(chat_id)}, "text": str(job.id)}},
+            # Authorized /tailor <id> -> dispatches Celery task
+            {
+                "update_id": 103,
+                "message": {"chat": {"id": int(chat_id)}, "text": f"/tailor {job.id}"},
+            },
+        ],
+    }
+
+    with respx.mock:
+        respx.get(f"https://api.telegram.org/bot{token}/getUpdates").mock(
+            return_value=httpx.Response(200, json=updates_payload)
+        )
+        respx.post(f"https://api.telegram.org/bot{token}/sendMessage").mock(
+            side_effect=capture_send
+        )
+        result = await poll_and_process_telegram_updates(db_session)
+
+    assert result["status"] == "ok"
+    assert result["processed"] == 3
+    assert result["last_update_id"] == 103
+    assert any(f"<code>{job.id}</code>" in t and "Latest" in t for t in sent_texts)
+    assert any(f"Job Details — ID <code>{job.id}</code>" in t for t in sent_texts)
+    assert any("Tailoring started" in t for t in sent_texts)
+    assert dispatched == [(job.id, "telegram", False)]
+
+
