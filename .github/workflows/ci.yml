@@ -1,0 +1,79 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  backend-ci:
+    name: Backend Lint & Test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+
+      - name: Install backend dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r backend/requirements.txt
+
+      - name: Lint backend with ruff
+        run: ruff check backend/
+
+      - name: Run backend test suite
+        working-directory: backend
+        run: pytest
+
+  frontend-ci:
+    name: Frontend Typecheck, Lint, Test & Build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install frontend dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Lint (when ESLint config is present)
+        run: |
+          if ls eslint.config.* .eslintrc* >/dev/null 2>&1; then
+            npm run lint
+          else
+            echo "Skipping eslint: no ESLint 9 config file found in frontend/."
+          fi
+
+      - name: Run unit tests
+        run: npm test
+
+      - name: Verify production Next.js build
+        env:
+          ALLOW_LOCAL_BACKEND_BUILD: "true"
+          NEXT_OUTPUT_STANDALONE: "false"
+        run: npm run build

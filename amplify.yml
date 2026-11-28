@@ -1,0 +1,22 @@
+version: 1
+applications:
+  - appRoot: frontend
+    frontend:
+      phases:
+        preBuild:
+          commands:
+            - nvm use 22 || nvm install 22
+            - node -v
+            - npm ci --no-audit --no-fund
+        build:
+          commands:
+            - env | grep -E '^(BACKEND_URL|NEXT_PUBLIC_)=' >> .env.production || true
+            - NEXT_OUTPUT_STANDALONE=false npm run build
+      artifacts:
+        baseDirectory: .next
+        files:
+          - "**/*"
+      cache:
+        paths:
+          - node_modules/**/*
+          - .next/cache/**/*

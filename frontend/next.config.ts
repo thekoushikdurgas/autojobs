@@ -1,13 +1,24 @@
 import type { NextConfig } from "next";
 
-const rawBackend = process.env.BACKEND_URL || "http://localhost:8000";
-const backend = rawBackend.replace(/\/$/, "") || "http://localhost:8000";
+const rawBackend = (process.env.BACKEND_URL || "").trim();
 const isDev = process.env.NODE_ENV !== "production";
+const allowLocalBackendBuild = process.env.ALLOW_LOCAL_BACKEND_BUILD === "true";
+
+if (!isDev && !allowLocalBackendBuild) {
+  if (!rawBackend || /^https?:\/\/(localhost|127\.0\.0\.1)(:|\/|$)/i.test(rawBackend)) {
+    throw new Error(
+      "Production build requires BACKEND_URL to be set to a non-localhost backend origin " +
+      "(e.g. https://api.yourdomain.com). Set ALLOW_LOCAL_BACKEND_BUILD=true to bypass in CI."
+    );
+  }
+}
+
+const backend = (rawBackend || "http://localhost:8000").replace(/\/$/, "");
 
 const nextConfig: NextConfig = {
   output:
     process.env.NEXT_OUTPUT_STANDALONE === "true" ||
-    process.env.BUILD_STANDALONE === "true"
+      process.env.BUILD_STANDALONE === "true"
       ? "standalone"
       : undefined,
   poweredByHeader: false,

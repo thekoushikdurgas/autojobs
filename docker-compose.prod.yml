@@ -1,0 +1,180 @@
+# AutoJobs Production Stack tuned for AWS EC2 t3.micro (1 GiB RAM + 2 GB swap)
+# Usage:
+#   docker compose -f docker-compose.prod.yml --env-file ./backend/.env pull
+#   docker compose -f docker-compose.prod.yml --env-file ./backend/.env up -d
+
+x-logging: &default-logging
+  logging:
+    driver: "json-file"
+    options:
+      max-size: "10m"
+      max-file: "3"
+
+x-backend-common: &backend-common
+  <<: *default-logging
+  image: ghcr.io/thekoushikdurgas/autojobs-backend:${IMAGE_TAG:-latest}
+  env_file:
+    - ./backend/.env
+  restart: unless-stopped
+
+services:
+  db:
+    <<: *default-logging
+    image: postgres:16-alpine
+    container_name: autojobs_db
+    env_file:
+      - ./backend/.env
+    command:
+      - postgres
+      - -c
+      - shared_buffers=64MB
+      - -c
+      - work_mem=4MB
+      - -c
+      - maintenance_work_mem=32MB
+      - -c
+      - effective_cache_size=192MB
+      - -c
+      - max_connections=40
+    volumes:
+      - autojobs_pg_data:/var/lib/postgresql/data
+    mem_limit: 256m
+    healthcheck:
+      test: ["CMD-SHELL", 'pg_isready -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"']
+      interval: 10s
+      timeout: 5s
+      retries: 15
+    restart: unless-stopped
+
+  redis:
+    <<: *default-logging
+    image: redis:7-alpine
+    container_name: autojobs_redis
+    command:
+      - redis-server
+      - --save
+      - "300"
+      - "1"
+      - --stop-writes-on-bgsave-error
+      - "no"
+      - --maxmemory
+      - 64mb
+      - --maxmemory-policy
+      - allkeys-lru
+      - --loglevel
+      - warning
+    volumes:
+      - autojobs_redis_data:/data
+    mem_limit: 96m
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    restart: unless-stopped
+
+  api:
+    <<: *backend-common
+    container_name: autojobs_api
+    environment:
+      RUNNING_IN_DOCKER: "true"
+      RUN_DB_MIGRATIONS: "1"
+      DB_POOL_SIZE: "${DB_POOL_SIZE:-3}"
+      DB_MAX_OVERFLOW: "${DB_MAX_OVERFLOW:-2}"
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - autojobs_forge_data:/srv/autojobs/data/forge
+    mem_limit: 256m
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    command:
+      - uvicorn
+      - app.main:app
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8000"
+      - --workers
+      - "1"
+      - --proxy-headers
+      - --forwarded-allow-ips=*
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          'python -c "import urllib.request; urllib.request.urlopen(''http://127.0.0.1:8000/api/v1/health'', timeout=5)"',
+        ]
+      interval: 15s
+      timeout: 10s
+      retries: 6
+      start_period: 30s
+
+  worker:
+    <<: *backend-common
+    container_name: autojobs_worker
+    environment:
+      RUNNING_IN_DOCKER: "true"
+      RUN_DB_MIGRATIONS: "0"
+    volumes:
+      - autojobs_forge_data:/srv/autojobs/data/forge
+    mem_limit: 320m
+    depends_on:
+      api:
+        condition: service_healthy
+    command:
+      - celery
+      - -A
+      - app.workers.celery_app
+      - worker
+      - -Q
+      - monitor,process,notify,forge
+      - --loglevel=info
+      - --concurrency=1
+      - --max-tasks-per-child=50
+
+  beat:
+    <<: *backend-common
+    container_name: autojobs_beat
+    environment:
+      RUNNING_IN_DOCKER: "true"
+      RUN_DB_MIGRATIONS: "0"
+    mem_limit: 128m
+    depends_on:
+      api:
+        condition: service_healthy
+    command:
+      - celery
+      - -A
+      - app.workers.celery_app
+      - beat
+      - --loglevel=info
+      - --schedule=/tmp/celerybeat-schedule
+
+  nginx:
+    <<: *default-logging
+    image: nginx:1.27-alpine
+    container_name: autojobs_nginx
+    environment:
+      API_DOMAIN: "${API_DOMAIN:?Set API_DOMAIN in backend/.env}"
+      NGINX_ENVSUBST_FILTER: "^API_DOMAIN$"
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./nginx/api.conf:/etc/nginx/templates/default.conf.template:ro
+      - /etc/letsencrypt:/etc/letsencrypt:ro
+      - /var/www/certbot:/var/www/certbot:ro
+    mem_limit: 64m
+    depends_on:
+      api:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  autojobs_pg_data:
+  autojobs_redis_data:
+  autojobs_forge_data:
