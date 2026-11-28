@@ -373,6 +373,7 @@ async def test_auto_pause_hard_and_transient_errors(db_session):
     c_trans1 = await create_company(
         db_session, name="Trans1Co", careers_url="https://trans1.example.com/careers", source_type="generic_html"
     )
+    c_trans1.sources[0].last_success_at = utcnow()
     c_trans1.sources[0].consecutive_failures = 1
     c_trans1.sources[0].last_error = "ReadTimeout: timed out"
 
