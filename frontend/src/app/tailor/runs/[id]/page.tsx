@@ -12,11 +12,13 @@ import {
   RotateCcw,
   Save,
 } from "lucide-react";
+import { toast } from "sonner";
 import { AppShell } from "@/components/shell/AppShell";
 import { GitHistoryDrawer } from "@/components/forge/GitHistoryDrawer";
 import { ResumeSheetPreview } from "@/components/forge/ResumeSheetPreview";
-import { ForgeScoreBar } from "@/components/forge/ScoreBar";
 import { ScoreRing } from "@/components/forge/ScoreRing";
+import { ScoreBar } from "@/components/ui/ScoreBar";
+import { ConfirmDialog, SegmentedTabs } from "@/components/ui/overlays";
 import {
   Button,
   Card,
@@ -45,9 +47,14 @@ function WorkbenchInner() {
   const [structuredDraft, setStructuredDraft] = useState<TailoredResume | null>(null);
   const [latexDraft, setLatexDraft] = useState("");
   const [rawLatexDirty, setRawLatexDirty] = useState(false);
+  const [structuredDirty, setStructuredDirty] = useState(false);
   const [showDiffHighlights, setShowDiffHighlights] = useState(true);
   const [previewMode, setPreviewMode] = useState<"sheet" | "pdf">("sheet");
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [pendingOverwrite, setPendingOverwrite] = useState<{
+    resume: TailoredResume;
+    message?: string;
+  } | null>(null);
 
   const [loading, setLoading] = useState(true);
   const [syncing, setSyncing] = useState(false);
@@ -64,6 +71,7 @@ function WorkbenchInner() {
       setStructuredDraft(data.result.tailored_resume);
       setLatexDraft(data.review_tex);
       setRawLatexDirty(false);
+      setStructuredDirty(false);
       setPdfNonce((n) => n + 1);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load tailoring run");
@@ -79,35 +87,46 @@ function WorkbenchInner() {
   function switchTab(nextTab: LeftTab) {
     const sp = new URLSearchParams(searchParams.toString());
     sp.set("tab", nextTab);
-    router.replace(`/tailor/runs/${encodeURIComponent(runId)}?${sp.toString()}`);
+    router.replace(`/tailor/runs/${encodeURIComponent(runId)}?${sp.toString()}`, {
+      scroll: false,
+    });
   }
 
-  async function commitStructured(nextResume: TailoredResume, message?: string) {
-    if (
-      rawLatexDirty &&
-      !window.confirm(
-        "You edited raw LaTeX manually. Syncing structured fields will regenerate the .tex file and create a new Git commit. Continue?"
-      )
-    ) {
-      return;
-    }
-    setSyncing(true);
-    setError(null);
-    try {
-      const updated = await forgeApi.syncStructured(runId, nextResume, message);
-      setDetail(updated);
-      setStructuredDraft(updated.result.tailored_resume);
-      setLatexDraft(updated.review_tex);
-      setRawLatexDirty(false);
-      setPdfNonce((n) => n + 1);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Structured sync failed");
-    } finally {
-      setSyncing(false);
-    }
-  }
+  const executeCommitStructured = useCallback(
+    async (nextResume: TailoredResume, message?: string) => {
+      setSyncing(true);
+      setError(null);
+      try {
+        const updated = await forgeApi.syncStructured(runId, nextResume, message);
+        setDetail(updated);
+        setStructuredDraft(updated.result.tailored_resume);
+        setLatexDraft(updated.review_tex);
+        setRawLatexDirty(false);
+        setStructuredDirty(false);
+        setPendingOverwrite(null);
+        setPdfNonce((n) => n + 1);
+        toast.success("Synced structured edits and committed to Git history.");
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : "Structured sync failed");
+      } finally {
+        setSyncing(false);
+      }
+    },
+    [runId]
+  );
 
-  async function commitLatex() {
+  const commitStructured = useCallback(
+    (nextResume: TailoredResume, message?: string) => {
+      if (rawLatexDirty) {
+        setPendingOverwrite({ resume: nextResume, message });
+        return;
+      }
+      void executeCommitStructured(nextResume, message);
+    },
+    [rawLatexDirty, executeCommitStructured]
+  );
+
+  const commitLatex = useCallback(async () => {
     setSyncing(true);
     setError(null);
     try {
@@ -116,12 +135,30 @@ function WorkbenchInner() {
       setLatexDraft(updated.review_tex);
       setRawLatexDirty(false);
       setPdfNonce((n) => n + 1);
+      toast.success("Saved and re-scored LaTeX.");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "LaTeX sync failed");
+      toast.error(err instanceof Error ? err.message : "LaTeX sync failed");
     } finally {
       setSyncing(false);
     }
-  }
+  }, [runId, latexDraft]);
+
+  // Cmd/Ctrl+S saves active editor tab
+  useEffect(() => {
+    function onKeyDown(e: KeyboardEvent) {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s") {
+        if (activeTab === "latex" && rawLatexDirty) {
+          e.preventDefault();
+          void commitLatex();
+        } else if (activeTab === "structured" && structuredDirty && structuredDraft) {
+          e.preventDefault();
+          commitStructured(structuredDraft);
+        }
+      }
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [activeTab, rawLatexDirty, structuredDirty, structuredDraft, commitLatex, commitStructured]);
 
   async function handleCompile(mode: "review" | "clean") {
     setCompiling(true);
@@ -129,8 +166,9 @@ function WorkbenchInner() {
     try {
       await forgeApi.compilePDF(runId, mode);
       await loadRun();
+      toast.success(`Compiled ${mode} PDF.`);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "LaTeX compilation failed");
+      toast.error(err instanceof Error ? err.message : "LaTeX compilation failed");
     } finally {
       setCompiling(false);
     }
@@ -143,7 +181,7 @@ function WorkbenchInner() {
     b.tailored_text = b.original_text;
     b.change_type = "unchanged";
     setStructuredDraft(copy);
-    void commitStructured(copy, `revert bullet ${b.source_bullet_id} to original`);
+    commitStructured(copy, `revert bullet ${b.source_bullet_id} to original`);
   }
 
   const finalScore = detail?.result.final_score;
@@ -162,6 +200,11 @@ function WorkbenchInner() {
       actions={
         detail && (
           <>
+            {(rawLatexDirty || structuredDirty) && (
+              <span className="px-2.5 py-1 rounded-full bg-[var(--status-warn-bg)] text-[var(--status-warn)] border border-[var(--status-warn-border)] text-xs font-medium">
+                Unsaved edits
+              </span>
+            )}
             <Link href="/tailor/history" className={buttonClasses("secondary", "sm")}>
               <ArrowLeft className="w-3.5 h-3.5" />
               All runs
@@ -216,12 +259,12 @@ function WorkbenchInner() {
                 <ScoreRing value={finalScore.requirement_coverage.overall} label="Coverage" />
                 <ScoreRing value={finalScore.resume_quality.score} label="Quality" />
               </div>
-              <div className="space-y-2 md:col-span-2">
-                <ForgeScoreBar
+              <div className="space-y-2.5 md:col-span-2">
+                <ScoreBar
                   label="Keyword match"
                   value={finalScore.requirement_coverage.keyword_match}
                 />
-                <ForgeScoreBar
+                <ScoreBar
                   label="Mandatory skills coverage"
                   value={finalScore.requirement_coverage.skills_coverage}
                 />
@@ -239,7 +282,7 @@ function WorkbenchInner() {
                 >
                   {finalScore.factual_confidence.status}
                 </span>
-                <div className="text-[var(--ink-muted)]">
+                <div className="text-[var(--ink-muted)] tabular-nums">
                   {finalScore.factual_confidence.violations.length} violation(s) •{" "}
                   {finalScore.resume_quality.issues.length} quality note(s)
                 </div>
@@ -251,27 +294,17 @@ function WorkbenchInner() {
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
             {/* Left Pane: Diff / Structured / Raw LaTeX */}
             <Card>
-              <div className="px-5 pt-4 border-b border-[var(--border)] flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-1">
-                  {(["diff", "structured", "latex"] as LeftTab[]).map((tab) => (
-                    <button
-                      key={tab}
-                      type="button"
-                      onClick={() => switchTab(tab)}
-                      className={`px-3 py-2 text-xs font-semibold border-b-2 transition-colors cursor-pointer capitalize ${
-                        activeTab === tab
-                          ? "border-[var(--signal)] text-[var(--signal)]"
-                          : "border-transparent text-[var(--ink-muted)] hover:text-[var(--ink)]"
-                      }`}
-                    >
-                      {tab === "diff"
-                        ? "Diff review"
-                        : tab === "structured"
-                          ? "Structured editor"
-                          : "Raw LaTeX"}
-                    </button>
-                  ))}
-                </div>
+              <div className="px-5 py-3.5 border-b border-[var(--border)] flex flex-wrap items-center justify-between gap-2">
+                <SegmentedTabs
+                  ariaLabel="Workbench editor mode"
+                  value={activeTab}
+                  onChange={switchTab}
+                  options={[
+                    { value: "diff", label: "Diff review" },
+                    { value: "structured", label: "Structured editor" },
+                    { value: "latex", label: "Raw LaTeX" },
+                  ]}
+                />
               </div>
 
               <div className="p-5 space-y-4">
@@ -301,10 +334,10 @@ function WorkbenchInner() {
                           >
                             {b.change_type === "reworded" ? (
                               <>
-                                <div className="bg-[#FCF55F]/70 line-through px-1.5 py-0.5 rounded text-[#111315]">
+                                <div className="bg-[var(--diff-remove-bg)]/75 line-through px-1.5 py-0.5 rounded text-[var(--diff-ink)]">
                                   {b.original_text}
                                 </div>
-                                <div className="bg-[#93C572]/70 px-1.5 py-0.5 rounded text-[#111315]">
+                                <div className="bg-[var(--diff-add-bg)]/75 px-1.5 py-0.5 rounded text-[var(--diff-ink)]">
                                   {b.tailored_text}
                                 </div>
                                 <div className="flex justify-end pt-1">
@@ -334,11 +367,13 @@ function WorkbenchInner() {
                     <div>
                       <div className="text-xs font-semibold text-[var(--ink)] mb-1">Summary</div>
                       <Textarea
+                        aria-label="Tailored summary"
                         rows={3}
                         value={structuredDraft.summary}
-                        onChange={(e) =>
-                          setStructuredDraft({ ...structuredDraft, summary: e.target.value })
-                        }
+                        onChange={(e) => {
+                          setStructuredDraft({ ...structuredDraft, summary: e.target.value });
+                          setStructuredDirty(true);
+                        }}
                       />
                     </div>
                     {structuredDraft.work.map((w, wi) => (
@@ -352,6 +387,7 @@ function WorkbenchInner() {
                         {w.bullets.map((b, bi) => (
                           <Textarea
                             key={b.source_bullet_id}
+                            aria-label={`Tailored bullet ${bi + 1} for ${w.company}`}
                             rows={2}
                             value={b.tailored_text}
                             onChange={(e) => {
@@ -362,6 +398,7 @@ function WorkbenchInner() {
                                   ? "unchanged"
                                   : "reworded";
                               setStructuredDraft(copy);
+                              setStructuredDirty(true);
                             }}
                           />
                         ))}
@@ -381,6 +418,7 @@ function WorkbenchInner() {
                 {activeTab === "latex" && (
                   <div className="space-y-3">
                     <Textarea
+                      aria-label="Raw LaTeX source"
                       rows={24}
                       value={latexDraft}
                       onChange={(e) => {
@@ -390,7 +428,7 @@ function WorkbenchInner() {
                       className="font-mono text-xs"
                     />
                     <div className="flex flex-wrap items-center gap-2">
-                      <Button variant="primary" disabled={syncing} onClick={commitLatex}>
+                      <Button variant="primary" disabled={syncing} onClick={() => void commitLatex()}>
                         <Save className="w-4 h-4" />
                         {syncing ? "Syncing LaTeX..." : "Save & re-score LaTeX"}
                       </Button>
@@ -399,7 +437,7 @@ function WorkbenchInner() {
                         disabled={compiling}
                         onClick={() => handleCompile(pdfMode)}
                       >
-                        <RefreshCw className="w-4 h-4" />
+                        <RefreshCw className={`w-4 h-4 ${compiling ? "animate-spin" : ""}`} />
                         {compiling ? "Compiling..." : `Compile ${pdfMode} PDF`}
                       </Button>
                     </div>
@@ -419,11 +457,12 @@ function WorkbenchInner() {
                 }
                 action={
                   <div className="flex flex-wrap items-center gap-2">
-                    <label className="flex items-center gap-1.5 text-xs text-[var(--ink-secondary)] cursor-pointer">
+                    <label className="flex items-center gap-1.5 text-xs text-[var(--ink-secondary)] cursor-pointer select-none">
                       <input
                         type="checkbox"
                         checked={showDiffHighlights}
                         onChange={(e) => setShowDiffHighlights(e.target.checked)}
+                        className="accent-[var(--signal)] w-4 h-4"
                       />
                       Review highlights
                     </label>
@@ -471,9 +510,25 @@ function WorkbenchInner() {
           setStructuredDraft(updated.result.tailored_resume);
           setLatexDraft(updated.review_tex);
           setRawLatexDirty(false);
+          setStructuredDirty(false);
           setPdfNonce((n) => n + 1);
           setHistoryOpen(false);
         }}
+      />
+
+      <ConfirmDialog
+        open={Boolean(pendingOverwrite)}
+        onClose={() => setPendingOverwrite(null)}
+        onConfirm={() => {
+          if (pendingOverwrite) {
+            return executeCommitStructured(pendingOverwrite.resume, pendingOverwrite.message);
+          }
+        }}
+        title="Overwrite manual LaTeX edits?"
+        description="You modified the raw LaTeX source. Syncing structured fields will regenerate the .tex file and create a new Git commit (previous LaTeX remains recoverable in Git history)."
+        confirmLabel="Sync & overwrite"
+        tone="primary"
+        busy={syncing}
       />
     </AppShell>
   );

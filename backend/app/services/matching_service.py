@@ -10,60 +10,91 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.job import JobPosting
 from app.models.matching import JobMatch, ResumeProfile
-
-# Canonical skill -> accepted aliases/synonyms
-SKILL_SYNONYMS: dict[str, set[str]] = {
-    "python": {"python", "python3", "py"},
-    "fastapi": {"fastapi", "fast api"},
-    "django": {"django"},
-    "flask": {"flask"},
-    "go": {"go", "golang"},
-    "java": {"java", "jvm", "spring boot", "spring"},
-    "typescript": {"typescript", "ts"},
-    "javascript": {"javascript", "js", "ecmascript"},
-    "node.js": {"node.js", "nodejs", "node"},
-    "react": {"react", "reactjs", "react.js"},
-    "next.js": {"next.js", "nextjs"},
-    "c++": {"c++", "cpp"},
-    "c": {"c language", "embedded c"},
-    "rust": {"rust", "rustlang"},
-    "cuda": {"cuda", "tensorrt", "gpu programming"},
-    "postgresql": {"postgresql", "postgres", "psql"},
-    "mysql": {"mysql"},
-    "mongodb": {"mongodb", "mongo"},
-    "redis": {"redis"},
-    "sql": {"sql", "rdbms"},
-    "rest apis": {"rest", "rest api", "rest apis", "restful", "http apis"},
-    "graphql": {"graphql", "apollo"},
-    "grpc": {"grpc", "protobuf"},
-    "docker": {"docker", "containers", "containerization"},
-    "kubernetes": {"kubernetes", "k8s"},
-    "aws": {"aws", "amazon web services", "ec2", "s3", "eks", "lambda"},
-    "gcp": {"gcp", "google cloud", "google cloud platform"},
-    "azure": {"azure", "microsoft azure"},
-    "terraform": {"terraform", "iac"},
-    "linux": {"linux", "unix"},
-    "ci/cd": {"ci/cd", "cicd", "github actions", "gitlab ci", "jenkins"},
-    "microservices": {"microservices", "microservice", "service-oriented"},
-    "distributed systems": {"distributed systems", "distributed architecture", "high availability"},
-    "kafka": {"kafka", "apache kafka"},
-    "celery": {"celery"},
-    "sqlalchemy": {"sqlalchemy"},
-    "llm integration": {"llm", "llms", "llm integration", "generative ai", "genai", "openai", "langchain"},
-    "rag": {"rag", "retrieval augmented generation", "vector database"},
-    "pytorch": {"pytorch"},
-    "machine learning": {"machine learning", "ml"},
-    "system design": {"system design", "backend architecture"},
-}
+from app.services.skill_taxonomy import (
+    ALIAS_TO_CANON,
+    SKILL_SYNONYMS,
+    canonical_skill,
+    expand_resume_skills,
+)
 
 CRITICAL_SPECIALIZED_SKILLS = {"cuda", "rust", "c++", "security clearance", "embedded"}
 
-_STOPWORDS = {
+_STOPWORDS = frozenset({
     "the", "and", "for", "with", "that", "this", "from", "your", "will", "have", "are",
     "our", "you", "their", "into", "about", "using", "across", "within", "including",
     "work", "working", "team", "teams", "role", "position", "company", "experience",
     "years", "ability", "strong", "skills", "knowledge", "preferred", "required",
+})
+
+_TOKEN_RE = re.compile(r"[a-z][a-z0-9+#.-]{2,}")
+_PREF_SPLIT_RE = re.compile(
+    r"(?:preferred qualifications|nice to have|bonus points|good to have|desired skills)",
+    re.IGNORECASE,
+)
+
+# Split skill aliases into O(1) single-token set intersection + tiny multi-word/short-token regex
+_SPECIAL_SUBSTRING_ALIASES = {"c++", "c#"}
+_ALL_NON_SPECIAL_ALIASES = {
+    a.lower() for aliases in SKILL_SYNONYMS.values() for a in aliases if a.lower() not in _SPECIAL_SUBSTRING_ALIASES
 }
+_SINGLE_TOKEN_ALIASES: frozenset[str] = frozenset(
+    a for a in _ALL_NON_SPECIAL_ALIASES if " " not in a and "/" not in a and len(a) >= 3 and _TOKEN_RE.fullmatch(a)
+)
+_OTHER_ALIASES = sorted(_ALL_NON_SPECIAL_ALIASES - _SINGLE_TOKEN_ALIASES, key=len, reverse=True)
+_SKILL_OTHER_RE = (
+    re.compile(r"(?<!\w)(?:" + "|".join(re.escape(a) for a in _OTHER_ALIASES) + r")(?!\w)")
+    if _OTHER_ALIASES
+    else None
+)
+
+
+@dataclass(frozen=True)
+class PreparedResume:
+    """Pre-tokenized resume data reused across bulk job scoring to avoid O(N) re-tokenization."""
+
+    canon_skills: frozenset[str]
+    supported_skills: frozenset[str]
+    unpossessed_gaps: frozenset[str]
+    corpus_tokens: frozenset[str]
+    target_titles: tuple[tuple[str, frozenset[str]], ...]
+    years_of_experience: float
+
+
+def prepare_resume(
+    *,
+    skills: list[str],
+    responsibilities: list[str],
+    target_titles: list[str],
+    years_of_experience: float,
+    raw_text: str = "",
+    unpossessed_gaps: list[str] | None = None,
+) -> PreparedResume:
+    locked_gaps = frozenset(
+        _canonical_skill(g) for g in (unpossessed_gaps or []) if g and g.strip()
+    )
+    canon_skills = expand_resume_skills(skills) - locked_gaps
+    corpus = " ".join(responsibilities or []) + " " + (raw_text or "")
+    corpus_lower = corpus.lower()
+    corpus_tokens = frozenset(_tokenize(corpus_lower))
+
+    # ResumeForge 3-bucket support: extract canonical skills evidenced in verified bullets/raw text
+    evidenced: set[str] = set()
+    _scan_skills_in_text(corpus_lower, evidenced, set(_TOKEN_RE.findall(corpus_lower)))
+    supported_skills = frozenset(evidenced - canon_skills - locked_gaps)
+
+    prep_titles = tuple(
+        (t.strip().lower(), frozenset(_tokenize(t.strip().lower())))
+        for t in (target_titles or [])
+        if t and t.strip()
+    )
+    return PreparedResume(
+        canon_skills=canon_skills,
+        supported_skills=supported_skills,
+        unpossessed_gaps=locked_gaps,
+        corpus_tokens=corpus_tokens,
+        target_titles=prep_titles,
+        years_of_experience=years_of_experience,
+    )
 
 
 @dataclass
@@ -80,17 +111,54 @@ class MatchBreakdown:
 
 
 def _canonical_skill(raw: str) -> str:
-    low = raw.strip().lower()
-    for canon, aliases in SKILL_SYNONYMS.items():
-        if low == canon or low in aliases:
-            return canon
-    return low
+    return canonical_skill(raw)
 
 
-def _contains_alias(text_lower: str, alias: str) -> bool:
-    if alias in {"c++", "c#"}:
-        return alias in text_lower
-    return bool(re.search(rf"(?<!\w){re.escape(alias)}(?!\w)", text_lower))
+def _scan_skills_in_text(text_lower: str, dest: set[str], tokens: set[str] | None = None) -> None:
+    if not text_lower:
+        return
+    if "c++" in text_lower:
+        dest.add(ALIAS_TO_CANON["c++"])
+    if "c#" in text_lower and "c#" in ALIAS_TO_CANON:
+        dest.add(ALIAS_TO_CANON["c#"])
+    tok_set = tokens if tokens is not None else set(_TOKEN_RE.findall(text_lower))
+    for hit in tok_set & _SINGLE_TOKEN_ALIASES:
+        dest.add(ALIAS_TO_CANON[hit])
+    if _SKILL_OTHER_RE is not None:
+        for match in _SKILL_OTHER_RE.findall(text_lower):
+            canon = ALIAS_TO_CANON.get(match)
+            if canon:
+                dest.add(canon)
+
+
+def _extract_job_skills_with_tokens(
+    title: str,
+    description: str | None,
+    explicit_required: list[str],
+    explicit_preferred: list[str],
+) -> tuple[set[str], set[str], set[str]]:
+    """Return (required_skills, preferred_skills, desc_tokens) in a single tokenization pass."""
+    req: set[str] = {_canonical_skill(s) for s in explicit_required if s.strip()}
+    pref: set[str] = {_canonical_skill(s) for s in explicit_preferred if s.strip()}
+
+    title_lower = (title or "").lower()
+    desc_lower = (description or "").lower()
+    title_tokens = set(_TOKEN_RE.findall(title_lower))
+
+    pref_split = _PREF_SPLIT_RE.split(desc_lower, maxsplit=1) if desc_lower else [""]
+    main_desc = pref_split[0]
+    pref_desc = pref_split[1] if len(pref_split) > 1 else ""
+
+    main_desc_tokens = set(_TOKEN_RE.findall(main_desc)) if main_desc else set()
+    pref_desc_tokens = set(_TOKEN_RE.findall(pref_desc)) if pref_desc else set()
+
+    _scan_skills_in_text(f"{title_lower}\n{main_desc}", req, title_tokens | main_desc_tokens)
+    if pref_desc:
+        _scan_skills_in_text(pref_desc, pref, pref_desc_tokens)
+
+    pref -= req
+    all_desc_tokens = (main_desc_tokens | pref_desc_tokens) - _STOPWORDS
+    return req, pref, all_desc_tokens
 
 
 def _extract_job_skills(
@@ -100,86 +168,109 @@ def _extract_job_skills(
     explicit_preferred: list[str],
 ) -> tuple[set[str], set[str]]:
     """Return (required_skills, preferred_skills) as canonical keys."""
-    req: set[str] = {_canonical_skill(s) for s in explicit_required if s.strip()}
-    pref: set[str] = {_canonical_skill(s) for s in explicit_preferred if s.strip()}
-
-    full_text = f"{title}\n{description or ''}".lower()
-    # Split preferred/nice-to-have section if present
-    pref_split = re.split(
-        r"(?:preferred qualifications|nice to have|bonus points|good to have|desired skills)",
-        full_text,
-        maxsplit=1,
-        flags=re.IGNORECASE,
+    req, pref, _ = _extract_job_skills_with_tokens(
+        title, description, explicit_required, explicit_preferred
     )
-    main_part = pref_split[0]
-    pref_part = pref_split[1] if len(pref_split) > 1 else ""
-
-    for canon, aliases in SKILL_SYNONYMS.items():
-        if any(_contains_alias(main_part, a) for a in aliases):
-            req.add(canon)
-        elif pref_part and any(_contains_alias(pref_part, a) for a in aliases):
-            pref.add(canon)
-
-    pref -= req
     return req, pref
 
 
 def _score_skills(
-    resume_skills: set[str],
+    resume_skills: set[str] | frozenset[str],
     job_required: set[str],
     job_preferred: set[str],
-) -> tuple[float, list[str], list[str], list[str]]:
+    supported_skills: set[str] | frozenset[str] = frozenset(),
+    unpossessed_gaps: set[str] | frozenset[str] = frozenset(),
+) -> tuple[float, list[str], list[str], list[str], dict[str, list[str]]]:
+    """Score skills using ResumeForge's 3-bucket classification: existing, supported_by_profile, gaps."""
+    empty_report: dict[str, list[str]] = {
+        "existing": [],
+        "supported_by_profile": [],
+        "gaps": [],
+    }
     if not job_required and not job_preferred:
-        return 60.0, [], [], []
+        return 25.0, [], [], [], empty_report
 
     total_weight = 0.0
     earned_weight = 0.0
     matched: list[str] = []
     missing: list[str] = []
     blockers: list[str] = []
+    existing_bucket: list[str] = []
+    supported_bucket: list[str] = []
+    gaps_bucket: list[str] = []
 
     for skill in sorted(job_required):
         w = 2.0
         total_weight += w
-        if skill in resume_skills:
+        if skill not in unpossessed_gaps and skill in resume_skills:
             earned_weight += w
             matched.append(skill)
+            existing_bucket.append(skill)
+        elif skill not in unpossessed_gaps and skill in supported_skills:
+            # Evidenced in verified work/project bullets (ResumeForge supported_by_profile bucket)
+            earned_weight += w * 0.85
+            matched.append(skill)
+            supported_bucket.append(skill)
         else:
             missing.append(skill)
+            gaps_bucket.append(skill)
             if skill in CRITICAL_SPECIALIZED_SKILLS:
                 blockers.append(f"Missing specialized required skill: {skill.upper()}")
+            elif skill in unpossessed_gaps:
+                blockers.append(f"Confirmed unpossessed required skill: {skill.upper()}")
 
     for skill in sorted(job_preferred):
         w = 1.0
         total_weight += w
-        if skill in resume_skills:
+        if skill not in unpossessed_gaps and skill in resume_skills:
             earned_weight += w
             matched.append(skill)
+            existing_bucket.append(skill)
+        elif skill not in unpossessed_gaps and skill in supported_skills:
+            earned_weight += w * 0.85
+            matched.append(skill)
+            supported_bucket.append(skill)
         else:
             missing.append(skill)
+            gaps_bucket.append(skill)
 
     score = round((earned_weight / total_weight) * 100.0, 2) if total_weight > 0 else 50.0
-    return score, matched, missing, blockers
+    report = {
+        "existing": existing_bucket,
+        "supported_by_profile": supported_bucket,
+        "gaps": gaps_bucket,
+    }
+    return score, matched, missing, blockers, report
 
 
 def _tokenize(text: str) -> set[str]:
-    tokens = re.findall(r"[a-z][a-z0-9+#.-]{2,}", text.lower())
+    tokens = _TOKEN_RE.findall(text.lower())
     return {t for t in tokens if t not in _STOPWORDS}
 
 
-def _score_responsibilities(resume_responsibilities: list[str], resume_raw: str, job_desc: str | None) -> float:
-    if not job_desc or len(job_desc.strip()) < 20:
-        return 55.0
-    resume_corpus = " ".join(resume_responsibilities) + " " + (resume_raw or "")
-    res_tokens = _tokenize(resume_corpus)
-    job_tokens = _tokenize(job_desc)
+def _score_responsibilities_from_tokens(
+    res_tokens: frozenset[str] | set[str],
+    job_tokens: set[str],
+) -> float:
     if not res_tokens or not job_tokens:
         return 50.0
-
     overlap = res_tokens & job_tokens
     # Coverage of job tokens weighted gently so long JDs don't unfairly zero out strong matches
     recall = len(overlap) / max(1, min(len(job_tokens), 60))
     return round(min(100.0, recall * 135.0), 2)
+
+
+def _score_responsibilities_tokens(res_tokens: frozenset[str] | set[str], job_desc: str | None) -> float:
+    if not job_desc or len(job_desc.strip()) < 50:
+        return 20.0
+    return _score_responsibilities_from_tokens(res_tokens, _tokenize(job_desc))
+
+
+def _score_responsibilities(resume_responsibilities: list[str], resume_raw: str, job_desc: str | None) -> float:
+    if not job_desc or len(job_desc.strip()) < 50:
+        return 20.0
+    resume_corpus = " ".join(resume_responsibilities) + " " + (resume_raw or "")
+    return _score_responsibilities_tokens(_tokenize(resume_corpus), job_desc)
 
 
 def _score_experience(
@@ -221,28 +312,43 @@ def _score_experience(
     return max(10.0, round(40.0 - (gap - 3.5) * 10.0, 2)), blockers
 
 
-def _score_title(target_titles: list[str], job_title: str) -> float:
-    if not target_titles or not job_title:
+def _score_title_prepared(
+    prepared_titles: tuple[tuple[str, frozenset[str]], ...],
+    job_title: str,
+) -> float:
+    if not prepared_titles or not job_title:
         return 50.0
     norm_job = job_title.strip().lower()
     job_tokens = _tokenize(norm_job)
     best = 0.0
-    for target in target_titles:
-        t_low = target.strip().lower()
+    for t_low, t_tokens in prepared_titles:
         if t_low == norm_job or t_low in norm_job or norm_job in t_low:
             return 100.0
-        t_tokens = _tokenize(t_low)
         if not t_tokens or not job_tokens:
             continue
-        jaccard = len(t_tokens & job_tokens) / len(t_tokens | job_tokens)
-        coverage = len(t_tokens & job_tokens) / len(t_tokens)
+        common = len(t_tokens & job_tokens)
+        if not common:
+            continue
+        jaccard = common / len(t_tokens | job_tokens)
+        coverage = common / len(t_tokens)
         sim = max(jaccard, coverage * 0.9) * 100.0
         if sim > best:
             best = sim
     return round(min(100.0, best), 2)
 
 
-def calculate_match_score(
+def _score_title(target_titles: list[str], job_title: str) -> float:
+    if not target_titles or not job_title:
+        return 50.0
+    prep = tuple(
+        (t.strip().lower(), frozenset(_tokenize(t.strip().lower())))
+        for t in target_titles
+        if t and t.strip()
+    )
+    return _score_title_prepared(prep, job_title)
+
+
+def calculate_match_score_prepared(
     *,
     job_title: str,
     job_description: str | None,
@@ -250,14 +356,10 @@ def calculate_match_score(
     job_preferred_skills: list[str],
     job_min_years: float | None,
     job_max_years: float | None,
-    resume_skills: list[str],
-    resume_responsibilities: list[str],
-    resume_target_titles: list[str],
-    resume_years_of_experience: float,
-    resume_raw_text: str = "",
+    prepared_resume: PreparedResume,
     weights: dict[str, float] | None = None,
 ) -> MatchBreakdown:
-    """Compute explainable weighted match score (0-100). Location is intentionally excluded."""
+    """Fast path using pre-tokenized PreparedResume (for batch rescoring of thousands of jobs)."""
     w = weights or {
         "skills": 0.35,
         "responsibilities": 0.30,
@@ -269,19 +371,25 @@ def calculate_match_score(
     w_exp = float(w.get("experience", 0.20))
     w_title = float(w.get("title", 0.15))
 
-    canon_resume_skills = {_canonical_skill(s) for s in resume_skills if s.strip()}
-    job_req, job_pref = _extract_job_skills(
+    job_req, job_pref, desc_tokens = _extract_job_skills_with_tokens(
         job_title, job_description, job_required_skills, job_preferred_skills
     )
 
-    skills_score, matched, missing, skill_blockers = _score_skills(
-        canon_resume_skills, job_req, job_pref
+    skills_score, matched, missing, skill_blockers, skill_gap_report = _score_skills(
+        prepared_resume.canon_skills,
+        job_req,
+        job_pref,
+        supported_skills=prepared_resume.supported_skills,
+        unpossessed_gaps=prepared_resume.unpossessed_gaps,
     )
-    resp_score = _score_responsibilities(resume_responsibilities, resume_raw_text, job_description)
+    if not job_description or len(job_description.strip()) < 50:
+        resp_score = 20.0
+    else:
+        resp_score = _score_responsibilities_from_tokens(prepared_resume.corpus_tokens, desc_tokens)
     exp_score, exp_blockers = _score_experience(
-        resume_years_of_experience, job_min_years, job_max_years, job_title, job_description
+        prepared_resume.years_of_experience, job_min_years, job_max_years, job_title, job_description
     )
-    title_score = _score_title(resume_target_titles, job_title)
+    title_score = _score_title_prepared(prepared_resume.target_titles, job_title)
 
     total = round(
         w_skills * skills_score
@@ -299,6 +407,7 @@ def calculate_match_score(
             "experience": round(w_exp * exp_score, 2),
             "title": round(w_title * title_score, 2),
         },
+        "skill_gap_report": skill_gap_report,
         "priority_tier": (
             "excellent" if total >= 80.0 else ("good" if total >= 65.0 else "low")
         ),
@@ -317,11 +426,49 @@ def calculate_match_score(
     )
 
 
+def calculate_match_score(
+    *,
+    job_title: str,
+    job_description: str | None,
+    job_required_skills: list[str],
+    job_preferred_skills: list[str],
+    job_min_years: float | None,
+    job_max_years: float | None,
+    resume_skills: list[str],
+    resume_responsibilities: list[str],
+    resume_target_titles: list[str],
+    resume_years_of_experience: float,
+    resume_raw_text: str = "",
+    unpossessed_gaps: list[str] | None = None,
+    weights: dict[str, float] | None = None,
+) -> MatchBreakdown:
+    """Compute explainable weighted match score (0-100). Location is intentionally excluded."""
+    prep = prepare_resume(
+        skills=resume_skills,
+        responsibilities=resume_responsibilities,
+        target_titles=resume_target_titles,
+        years_of_experience=resume_years_of_experience,
+        raw_text=resume_raw_text,
+        unpossessed_gaps=unpossessed_gaps,
+    )
+    return calculate_match_score_prepared(
+        job_title=job_title,
+        job_description=job_description,
+        job_required_skills=job_required_skills,
+        job_preferred_skills=job_preferred_skills,
+        job_min_years=job_min_years,
+        job_max_years=job_max_years,
+        prepared_resume=prep,
+        weights=weights,
+    )
+
+
 async def score_and_persist_job(
     db: AsyncSession,
     *,
     job: JobPosting,
     resume: ResumeProfile,
+    unpossessed_gaps: list[str] | None = None,
     weights: dict[str, float] | None = None,
     threshold: float = 65.0,
 ) -> JobMatch:
@@ -337,6 +484,7 @@ async def score_and_persist_job(
         resume_target_titles=resume.target_titles_json,
         resume_years_of_experience=resume.years_of_experience,
         resume_raw_text=resume.raw_text,
+        unpossessed_gaps=unpossessed_gaps,
         weights=weights,
     )
     is_eligible = job.location_eligibility == "eligible" and breakdown.total_score >= threshold

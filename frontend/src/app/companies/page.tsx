@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { Download, Pause, Play, Plus, RefreshCw, Search, Upload } from "lucide-react";
+import { toast } from "sonner";
 import { AppShell } from "@/components/shell/AppShell";
 import {
   IndeterminateCheckbox,
@@ -10,10 +11,10 @@ import {
   SelectionActionBar,
   SortableTh,
 } from "@/components/ui/DataTable";
+import { Drawer, ErrorDetailButton, SegmentedTabs } from "@/components/ui/overlays";
 import {
   Button,
   Card,
-  CardHeader,
   EmptyState,
   FieldLabel,
   Input,
@@ -43,6 +44,7 @@ type CompanySortKey = "name" | "adapter" | "status" | "last_success_at" | "last_
 export default function CompaniesPage() {
   const [companies, setCompanies] = useState<Company[]>([]);
   const [loading, setLoading] = useState(true);
+  const [fetchErr, setFetchErr] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<"active" | "paused" | "error" | "all">("active");
   const [adapterFilter, setAdapterFilter] = useState("");
@@ -50,6 +52,7 @@ export default function CompaniesPage() {
   const [sort, setSort] = useState<SortState<CompanySortKey> | null>(null);
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
   const [bulkBusy, setBulkBusy] = useState(false);
+  const [rowBusyId, setRowBusyId] = useState<number | null>(null);
 
   const [showAdd, setShowAdd] = useState(false);
   const [name, setName] = useState("");
@@ -58,21 +61,24 @@ export default function CompaniesPage() {
   const [configText, setConfigText] = useState("{}");
   const [notes, setNotes] = useState("");
   const [formError, setFormError] = useState<string | null>(null);
+  const [savingNew, setSavingNew] = useState(false);
   const [importReport, setImportReport] = useState<ImportReport | null>(null);
-  const [statusMsg, setStatusMsg] = useState<string | null>(null);
 
   async function load() {
     setLoading(true);
+    setFetchErr(null);
     try {
       const data = await apiFetch<Company[]>("/api/v1/companies");
       setCompanies(data);
+    } catch (err) {
+      setFetchErr(err instanceof ApiError ? err.message : "Failed to load monitored companies.");
     } finally {
       setLoading(false);
     }
   }
 
   useEffect(() => {
-    load();
+    void load();
   }, []);
 
   const hasError = (c: Company) =>
@@ -152,6 +158,7 @@ export default function CompaniesPage() {
         return;
       }
     }
+    setSavingNew(true);
     try {
       await apiFetch("/api/v1/companies", {
         method: "POST",
@@ -170,24 +177,41 @@ export default function CompaniesPage() {
       setConfigText("{}");
       setNotes("");
       setShowAdd(false);
-      setStatusMsg(`Added ${addedName} to monitoring sources.`);
+      toast.success(`Added ${addedName} to monitoring sources.`);
       await load();
     } catch (err) {
       setFormError(err instanceof ApiError ? err.message : "Failed to add company");
+    } finally {
+      setSavingNew(false);
     }
   }
 
   async function handleToggle(company: Company) {
-    await apiFetch(`/api/v1/companies/${company.id}`, {
-      method: "PATCH",
-      body: JSON.stringify({ is_enabled: !company.is_enabled }),
-    });
-    await load();
+    setRowBusyId(company.id);
+    try {
+      await apiFetch(`/api/v1/companies/${company.id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ is_enabled: !company.is_enabled }),
+      });
+      toast.success(`${company.is_enabled ? "Paused" : "Resumed"} ${company.name}.`);
+      await load();
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.message : `Failed to update ${company.name}.`);
+    } finally {
+      setRowBusyId(null);
+    }
   }
 
   async function handleCheckNow(company: Company) {
-    await apiFetch(`/api/v1/companies/${company.id}/check-now`, { method: "POST" });
-    setStatusMsg(`Queued immediate monitoring check for ${company.name}.`);
+    setRowBusyId(company.id);
+    try {
+      await apiFetch(`/api/v1/companies/${company.id}/check-now`, { method: "POST" });
+      toast.success(`Queued immediate monitoring check for ${company.name}.`);
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.message : `Failed to queue check for ${company.name}.`);
+    } finally {
+      setRowBusyId(null);
+    }
   }
 
   async function handleBulkCheckNow() {
@@ -199,10 +223,14 @@ export default function CompaniesPage() {
           apiFetch(`/api/v1/companies/${c.id}/check-now`, { method: "POST" })
         )
       );
-      setStatusMsg(
-        `Queued immediate monitoring check for ${selectedCompanies.length} selected companies.`
+      toast.success(
+        `Queued immediate monitoring check for ${selectedCompanies.length} selected ${
+          selectedCompanies.length === 1 ? "company" : "companies"
+        }.`
       );
       setSelectedIds(new Set());
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.message : "Failed to queue bulk checks.");
     } finally {
       setBulkBusy(false);
     }
@@ -220,11 +248,15 @@ export default function CompaniesPage() {
           })
         )
       );
-      setStatusMsg(
-        `${enabled ? "Resumed" : "Paused"} ${selectedCompanies.length} selected companies.`
+      toast.success(
+        `${enabled ? "Resumed" : "Paused"} ${selectedCompanies.length} selected ${
+          selectedCompanies.length === 1 ? "company" : "companies"
+        }.`
       );
       setSelectedIds(new Set());
       await load();
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.message : "Failed to update selected companies.");
     } finally {
       setBulkBusy(false);
     }
@@ -247,6 +279,19 @@ export default function CompaniesPage() {
         ];
       })
     );
+    toast.success(`Exported ${selectedCompanies.length} companies to CSV.`);
+  }
+
+  function handleDownloadSampleCsv() {
+    downloadCsv(
+      "sample.csv",
+      ["name", "careers_url", "source_type", "is_enabled", "notes", "config_json"],
+      [
+        ["Stripe", "https://boards.greenhouse.io/stripe", "greenhouse", true, "Payments infrastructure", "{}"],
+        ["Netflix", "https://jobs.lever.co/netflix", "lever", true, "Streaming engineering roles", "{}"],
+        ["Linear", "https://jobs.ashbyhq.com/linear", "", true, "Leave source_type blank to auto-detect from URL", "{}"],
+      ]
+    );
   }
 
   async function handleImport(e: React.ChangeEvent<HTMLInputElement>) {
@@ -261,9 +306,10 @@ export default function CompaniesPage() {
         body: fd,
       });
       setImportReport(report);
+      toast.success(`Imported ${report.imported_count} company sources.`);
       await load();
     } catch (err) {
-      setStatusMsg(err instanceof ApiError ? err.message : "Import failed");
+      toast.error(err instanceof ApiError ? err.message : "Import failed");
     } finally {
       e.target.value = "";
     }
@@ -275,21 +321,31 @@ export default function CompaniesPage() {
       subtitle="Manage monitored career-page sources manually or via CSV / JSON bulk import"
       actions={
         <>
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            onClick={handleDownloadSampleCsv}
+            title="Download sample.csv template for bulk import"
+          >
+            <Download className="w-3.5 h-3.5" />
+            Sample CSV
+          </Button>
           <label className={buttonClasses("secondary", "sm")}>
             <Upload className="w-3.5 h-3.5" />
             Import CSV/JSON
             <input type="file" accept=".csv,.json" className="hidden" onChange={handleImport} />
           </label>
-          <Button variant="primary" size="sm" onClick={() => setShowAdd((s) => !s)}>
+          <Button variant="primary" size="sm" onClick={() => setShowAdd(true)}>
             <Plus className="w-3.5 h-3.5" />
-            {showAdd ? "Close form" : "Add company"}
+            Add company
           </Button>
         </>
       }
     >
-      {statusMsg && (
-        <StatusBanner tone="info" className="mb-5">
-          {statusMsg}
+      {fetchErr && (
+        <StatusBanner tone="danger" className="mb-5">
+          {fetchErr}
         </StatusBanner>
       )}
 
@@ -311,128 +367,19 @@ export default function CompaniesPage() {
         </Card>
       )}
 
-      {showAdd && (
-        <Card className="mb-6">
-          <CardHeader
-            title="Add company source"
-            description="AutoJobs detects common ATS adapters automatically from the careers URL"
-          />
-          <form onSubmit={handleCreate} className="p-5 space-y-4">
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              <div>
-                <FieldLabel htmlFor="co-name">Company name</FieldLabel>
-                <Input
-                  id="co-name"
-                  required
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  placeholder="e.g. NVIDIA"
-                />
-              </div>
-              <div>
-                <FieldLabel htmlFor="co-url">Careers URL</FieldLabel>
-                <Input
-                  id="co-url"
-                  required
-                  type="url"
-                  value={careersUrl}
-                  onChange={(e) => setCareersUrl(e.target.value)}
-                  placeholder="https://..."
-                />
-              </div>
-              <div>
-                <FieldLabel htmlFor="co-adapter">Adapter type</FieldLabel>
-                <Select
-                  id="co-adapter"
-                  value={sourceType}
-                  onChange={(e) => setSourceType(e.target.value)}
-                >
-                  <option value="">Auto-detect from URL</option>
-                  <option value="nvidia">nvidia (Workday JSON)</option>
-                  <option value="google">google (Google Careers)</option>
-                  <option value="workday">workday (Workday CXS)</option>
-                  <option value="eightfold">eightfold (Eightfold PCSX API)</option>
-                  <option value="greenhouse">greenhouse (Board API)</option>
-                  <option value="lever">lever (Postings API)</option>
-                  <option value="ashby">ashby (Posting API)</option>
-                  <option value="smartrecruiters">smartrecruiters (API)</option>
-                  <option value="generic_json">generic_json</option>
-                  <option value="generic_html">generic_html</option>
-                  <option value="playwright">playwright (JS render)</option>
-                </Select>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div>
-                <FieldLabel htmlFor="co-notes">Notes</FieldLabel>
-                <Input
-                  id="co-notes"
-                  value={notes}
-                  onChange={(e) => setNotes(e.target.value)}
-                  placeholder="Optional notes"
-                />
-              </div>
-              <div>
-                <FieldLabel htmlFor="co-config">Adapter config JSON (optional)</FieldLabel>
-                <Input
-                  id="co-config"
-                  value={configText}
-                  onChange={(e) => setConfigText(e.target.value)}
-                  placeholder='{"max_pages": 5}'
-                  className="font-mono text-xs"
-                />
-              </div>
-            </div>
-
-            {formError && <StatusBanner tone="danger">{formError}</StatusBanner>}
-
-            <div className="flex justify-end gap-2 pt-1">
-              <Button type="button" variant="secondary" size="sm" onClick={() => setShowAdd(false)}>
-                Cancel
-              </Button>
-              <Button type="submit" variant="primary" size="sm">
-                Save company
-              </Button>
-            </div>
-          </form>
-        </Card>
-      )}
-
       {/* Filter Bar */}
       <div className="mb-4 flex flex-wrap items-center gap-3">
-        <div
-          role="tablist"
-          aria-label="Company status filter"
-          className="inline-flex rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] p-0.5 text-xs font-medium"
-        >
-          {(
-            [
-              ["active", `Active (${activeCount})`],
-              ["paused", `Paused (${pausedCount})`],
-              ["error", `Errors (${errorCount})`],
-              ["all", `All (${companies.length})`],
-            ] as const
-          ).map(([val, label]) => (
-            <button
-              key={val}
-              role="tab"
-              aria-selected={statusFilter === val}
-              type="button"
-              onClick={() => setStatusFilter(val)}
-              className={`px-3 py-1.5 rounded-[var(--radius-sm)] cursor-pointer tabular-nums transition-colors duration-150 ${statusFilter === val
-                  ? val === "error"
-                    ? "bg-[var(--status-danger)] text-white"
-                    : "bg-[var(--signal)] text-white"
-                  : val === "error" && errorCount > 0
-                    ? "text-[var(--status-danger)] hover:bg-[var(--status-danger-bg)]"
-                    : "text-[var(--ink-secondary)] hover:bg-[var(--surface-subtle)]"
-                }`}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
+        <SegmentedTabs
+          ariaLabel="Company status filter"
+          value={statusFilter}
+          onChange={setStatusFilter}
+          options={[
+            { value: "active", label: `Active (${activeCount})` },
+            { value: "paused", label: `Paused (${pausedCount})` },
+            { value: "error", label: `Errors (${errorCount})`, tone: errorCount > 0 ? "danger" : "default" },
+            { value: "all", label: `All (${companies.length})` },
+          ]}
+        />
 
         <div className="relative flex-1 min-w-[220px]">
           <Search
@@ -476,12 +423,7 @@ export default function CompaniesPage() {
           onSelectAllTotal={() => setSelectedIds(new Set(filtered.map((c) => c.id)))}
           onClear={() => setSelectedIds(new Set())}
         >
-          <Button
-            variant="secondary"
-            size="sm"
-            disabled={bulkBusy}
-            onClick={handleBulkCheckNow}
-          >
+          <Button variant="secondary" size="sm" disabled={bulkBusy} onClick={handleBulkCheckNow}>
             <RefreshCw className={`w-3.5 h-3.5 ${bulkBusy ? "animate-spin" : ""}`} />
             Check now
           </Button>
@@ -563,6 +505,12 @@ export default function CompaniesPage() {
                     <EmptyState
                       title="No companies match this filter"
                       description="Switch status tabs, clear search text, or add a new company source."
+                      action={
+                        <Button variant="primary" size="sm" onClick={() => setShowAdd(true)}>
+                          <Plus className="w-3.5 h-3.5" />
+                          Add company
+                        </Button>
+                      }
                     />
                   </td>
                 </tr>
@@ -570,13 +518,15 @@ export default function CompaniesPage() {
                 paged.map((c) => {
                   const src = c.sources[0];
                   const isSelected = selectedIds.has(c.id);
+                  const isBusy = rowBusyId === c.id;
                   return (
                     <tr
                       key={c.id}
-                      className={`transition-colors duration-100 ${isSelected
+                      className={`transition-colors duration-100 ${
+                        isSelected
                           ? "bg-[var(--signal-soft)]/55 hover:bg-[var(--signal-soft)]/75"
                           : "hover:bg-[var(--surface-subtle)]/60"
-                        }`}
+                      }`}
                     >
                       <td className="px-4 py-3.5">
                         <IndeterminateCheckbox
@@ -585,14 +535,18 @@ export default function CompaniesPage() {
                           ariaLabel={`Select ${c.name}`}
                         />
                       </td>
-                      <td className="px-4 py-3.5">
+                      <td className="px-4 py-3.5 max-w-[280px]">
                         <Link
                           href={`/companies/${c.id}`}
-                          className="font-medium text-[var(--ink)] hover:text-[var(--signal)] hover:underline"
+                          className="font-medium text-[var(--ink)] hover:text-[var(--signal)] hover:underline block truncate"
+                          title={c.name}
                         >
                           {c.name}
                         </Link>
-                        <div className="text-xs text-[var(--ink-muted)] truncate max-w-xs mt-0.5">
+                        <div
+                          className="text-xs text-[var(--ink-muted)] truncate mt-0.5"
+                          title={c.careers_url}
+                        >
                           {c.careers_url}
                         </div>
                       </td>
@@ -605,8 +559,11 @@ export default function CompaniesPage() {
                       <td className="px-4 py-3.5 font-mono text-xs text-[var(--ink-muted)] tabular-nums whitespace-nowrap">
                         {formatIST(src?.last_success_at)}
                       </td>
-                      <td className="px-4 py-3.5 text-xs text-[var(--status-danger)] max-w-xs truncate">
-                        {src?.last_error || "—"}
+                      <td className="px-4 py-3.5">
+                        <ErrorDetailButton
+                          error={src?.last_error}
+                          title={`Last error — ${c.name}`}
+                        />
                       </td>
                       <td className="px-4 py-3.5 text-right">
                         <div className="inline-flex items-center gap-1.5">
@@ -614,21 +571,23 @@ export default function CompaniesPage() {
                             type="button"
                             variant="secondary"
                             size="sm"
+                            disabled={isBusy}
                             onClick={() => handleCheckNow(c)}
                             title="Run check now"
                             aria-label={`Run check now for ${c.name}`}
-                            className="px-2 py-1.5"
+                            className="px-2"
                           >
-                            <RefreshCw className="w-3.5 h-3.5" />
+                            <RefreshCw className={`w-3.5 h-3.5 ${isBusy ? "animate-spin" : ""}`} />
                           </Button>
                           <Button
                             type="button"
                             variant="secondary"
                             size="sm"
+                            disabled={isBusy}
                             onClick={() => handleToggle(c)}
                             title={c.is_enabled ? "Pause monitoring" : "Resume monitoring"}
                             aria-label={c.is_enabled ? `Pause ${c.name}` : `Resume ${c.name}`}
-                            className="px-2 py-1.5"
+                            className="px-2"
                           >
                             {c.is_enabled ? (
                               <Pause className="w-3.5 h-3.5" />
@@ -650,9 +609,96 @@ export default function CompaniesPage() {
       <Pagination
         page={page}
         totalPages={totalPages}
-        summary={`Showing ${page * PAGE_SIZE + 1}–${Math.min((page + 1) * PAGE_SIZE, filtered.length)} of ${filtered.length} companies`}
+        summary={`Showing ${filtered.length === 0 ? 0 : page * PAGE_SIZE + 1}–${Math.min(
+          (page + 1) * PAGE_SIZE,
+          filtered.length
+        )} of ${filtered.length} companies`}
         onPageChange={setPage}
       />
+
+      {/* Add Company Drawer */}
+      <Drawer
+        open={showAdd}
+        onClose={() => setShowAdd(false)}
+        title="Add company source"
+        description="AutoJobs detects common ATS adapters automatically from the careers URL"
+        maxWidth="max-w-lg"
+      >
+        <form onSubmit={handleCreate} className="p-5 space-y-4">
+          <div>
+            <FieldLabel htmlFor="co-name">Company name</FieldLabel>
+            <Input
+              id="co-name"
+              required
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="e.g. NVIDIA"
+            />
+          </div>
+          <div>
+            <FieldLabel htmlFor="co-url">Careers URL</FieldLabel>
+            <Input
+              id="co-url"
+              required
+              type="url"
+              value={careersUrl}
+              onChange={(e) => setCareersUrl(e.target.value)}
+              placeholder="https://..."
+            />
+          </div>
+          <div>
+            <FieldLabel htmlFor="co-adapter">Adapter type</FieldLabel>
+            <Select
+              id="co-adapter"
+              value={sourceType}
+              onChange={(e) => setSourceType(e.target.value)}
+            >
+              <option value="">Auto-detect from URL</option>
+              <option value="nvidia">nvidia (Workday JSON)</option>
+              <option value="google">google (Google Careers)</option>
+              <option value="workday">workday (Workday CXS)</option>
+              <option value="eightfold">eightfold (Eightfold PCSX API)</option>
+              <option value="greenhouse">greenhouse (Board API)</option>
+              <option value="lever">lever (Postings API)</option>
+              <option value="ashby">ashby (Posting API)</option>
+              <option value="smartrecruiters">smartrecruiters (API)</option>
+              <option value="generic_json">generic_json</option>
+              <option value="generic_html">generic_html</option>
+              <option value="playwright">playwright (JS render)</option>
+            </Select>
+          </div>
+          <div>
+            <FieldLabel htmlFor="co-notes">Notes</FieldLabel>
+            <Input
+              id="co-notes"
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+              placeholder="Optional notes"
+            />
+          </div>
+          <div>
+            <FieldLabel htmlFor="co-config">Adapter config JSON (optional)</FieldLabel>
+            <Input
+              id="co-config"
+              value={configText}
+              onChange={(e) => setConfigText(e.target.value)}
+              placeholder='{"max_pages": 5}'
+              className="font-mono text-xs"
+            />
+          </div>
+
+          {formError && <StatusBanner tone="danger">{formError}</StatusBanner>}
+
+          <div className="flex justify-end gap-2 pt-2 border-t border-[var(--border)]">
+            <Button type="button" variant="secondary" size="sm" onClick={() => setShowAdd(false)}>
+              Cancel
+            </Button>
+            <Button type="submit" variant="primary" size="sm" disabled={savingNew}>
+              {savingNew ? "Saving..." : "Save company"}
+            </Button>
+          </div>
+        </form>
+      </Drawer>
     </AppShell>
   );
 }

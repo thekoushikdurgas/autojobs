@@ -4,8 +4,10 @@ import type {
   ClarificationAnswer,
   ForgeHealthResponse,
   ForgeSettingsResponse,
+  LLMTestResponse,
   RunDetailResponse,
   RunListItem,
+  RunListSummary,
   RunMeta,
   RunProgress,
   TailoredResume,
@@ -39,10 +41,23 @@ export const forgeApi = {
     temperature?: number;
     max_tokens?: number;
     set_as_default?: boolean;
+    auto_fetch_models?: boolean;
   }) =>
     apiFetch<ForgeSettingsResponse>(`${BASE}/settings/providers`, {
       method: "POST",
       body: JSON.stringify(payload),
+    }),
+
+  refreshProviderModels: (provider: string) =>
+    apiFetch<ForgeSettingsResponse>(
+      `${BASE}/settings/providers/${encodeURIComponent(provider)}/refresh-models`,
+      { method: "POST" }
+    ),
+
+  testLLM: (model?: string) =>
+    apiFetch<LLMTestResponse>(`${BASE}/settings/test-llm`, {
+      method: "POST",
+      body: JSON.stringify({ model: model || null }),
     }),
 
   clearProviderKey: (provider: string) =>
@@ -102,6 +117,17 @@ export const forgeApi = {
       method: "DELETE",
     }),
 
+  activateProfile: (id: string) =>
+    apiFetch<{
+      activated: boolean;
+      profile_id: string;
+      autojobs_resume_id: number;
+      autojobs_resume_version: number;
+      skills_count: number;
+    }>(`${BASE}/profiles/${encodeURIComponent(id)}/activate`, {
+      method: "POST",
+    }),
+
   syncProfileToAutojobs: (id: string) =>
     apiFetch<{
       synced: boolean;
@@ -114,21 +140,73 @@ export const forgeApi = {
 
   listRuns: async (params?: {
     status?: string;
+    run_status?: string;
+    trigger_source?: string;
+    min_match_score?: number;
     q?: string;
     job_posting_id?: number;
   }): Promise<RunListItem[]> => {
+    const res = await forgeApi.listRunsWithSummary(params);
+    return res.runs;
+  },
+
+  listRunsWithSummary: async (params?: {
+    status?: string;
+    run_status?: string;
+    trigger_source?: string;
+    min_match_score?: number;
+    q?: string;
+    job_posting_id?: number;
+  }): Promise<{ runs: RunListItem[]; summary: RunListSummary }> => {
     const sp = new URLSearchParams();
     if (params?.status) sp.set("status", params.status);
+    if (params?.run_status) sp.set("run_status", params.run_status);
+    if (params?.trigger_source) sp.set("trigger_source", params.trigger_source);
+    if (params?.min_match_score !== undefined) {
+      sp.set("min_match_score", String(params.min_match_score));
+    }
     if (params?.q) sp.set("q", params.q);
     if (params?.job_posting_id !== undefined) {
       sp.set("job_posting_id", String(params.job_posting_id));
     }
     const qs = sp.toString();
-    const data = await apiFetch<{ runs: RunListItem[] | null }>(
+    const data = await apiFetch<{ runs: RunListItem[] | null; summary?: RunListSummary }>(
       `${BASE}/runs${qs ? `?${qs}` : ""}`
     );
-    return data.runs ?? [];
+    return {
+      runs: data.runs ?? [],
+      summary: data.summary ?? {
+        total_runs: (data.runs ?? []).length,
+        completed_count: 0,
+        running_count: 0,
+        failed_count: 0,
+        pdf_ready_count: 0,
+        applied_count: 0,
+        pending_65_jobs_count: 0,
+      },
+    };
   },
+
+  tailorMatchedJobs: (payload: {
+    job_posting_ids?: number[];
+    limit?: number;
+    min_score?: number;
+    profile_id?: string;
+    use_mock?: boolean;
+  }) =>
+    apiFetch<{ queued: boolean; count: number; job_posting_ids: number[] }>(
+      `${BASE}/runs/tailor-matched`,
+      {
+        method: "POST",
+        body: JSON.stringify(payload),
+      }
+    ),
+
+  retryRun: (runId: string) =>
+    apiFetch<{ run_id: string; status: string; model_used: string }>(
+      `${BASE}/runs/${encodeURIComponent(runId)}/retry`,
+      { method: "POST" }
+    ),
 
   previewEval: (payload: {
     profile_id?: string;

@@ -12,21 +12,7 @@ from app.forge.schemas import (
     VerifiedBullet,
     VerifiedCareerProfile,
 )
-
-SYNONYM_GROUPS: list[list[str]] = [
-    ["javascript", "js"],
-    ["typescript", "ts"],
-    ["kubernetes", "k8s"],
-    ["postgresql", "postgres"],
-    ["golang", "go"],
-    ["machine learning", "ml"],
-    ["ci/cd", "cicd"],
-    ["infrastructure as code", "iac"],
-    ["large language model", "large language models", "llm", "llms"],
-    ["amazon web services", "aws"],
-    ["google cloud platform", "gcp"],
-    ["distributed systems", "distributed architecture"],
-]
+from app.services.skill_taxonomy import SYNONYM_GROUPS
 
 
 def expand_term_variants(term: str) -> list[str]:

@@ -19,17 +19,19 @@ export function ResumeSheetPreview({
   ].filter((v): v is string => Boolean(v && v.trim()));
 
   return (
-    <article className="bg-white text-[#111315] rounded-[var(--radius-md)] border border-[var(--border)] shadow-sm p-6 sm:p-8 text-[13px] leading-relaxed font-serif">
+    <article className="bg-white text-[var(--diff-ink)] rounded-[var(--radius-md)] border border-[var(--border)] shadow-[var(--shadow-xs)] p-6 sm:p-8 text-[13px] leading-relaxed font-serif">
       {/* Header */}
       <header className="text-center pb-3 mb-4 border-b border-neutral-300">
-        <h2 className="text-xl font-bold tracking-tight text-[#111315]">
+        <h2 className="text-xl font-bold tracking-tight text-[var(--diff-ink)]">
           {resume.basics.name || "Candidate"}
         </h2>
         {resume.basics.headline && (
           <p className="text-xs italic text-neutral-600 mt-0.5">{resume.basics.headline}</p>
         )}
         {contacts.length > 0 && (
-          <p className="text-[11px] text-neutral-600 mt-1">{contacts.join("  •  ")}</p>
+          <p className="text-[11px] text-neutral-600 mt-1 [overflow-wrap:anywhere]">
+            {contacts.join("  •  ")}
+          </p>
         )}
       </header>
 
@@ -43,7 +45,7 @@ export function ResumeSheetPreview({
             resume.original_summary?.trim() &&
             resume.original_summary.trim() !== resume.summary.trim() && (
               <p className="mb-1.5">
-                <span className="bg-[#FCF55F] line-through px-1 rounded-sm">
+                <span className="bg-[var(--diff-remove-bg)] line-through px-1 rounded-sm">
                   {resume.original_summary}
                 </span>
               </p>
@@ -52,7 +54,7 @@ export function ResumeSheetPreview({
             {showDiffHighlights &&
             resume.original_summary?.trim() &&
             resume.original_summary.trim() !== resume.summary.trim() ? (
-              <span className="bg-[#93C572] px-1 rounded-sm">{resume.summary}</span>
+              <span className="bg-[var(--diff-add-bg)] px-1 rounded-sm">{resume.summary}</span>
             ) : (
               resume.summary
             )}
@@ -76,7 +78,7 @@ export function ResumeSheetPreview({
                       <span className="font-normal text-neutral-600">, {w.location}</span>
                     ) : null}
                   </div>
-                  <div className="text-xs italic text-neutral-600">
+                  <div className="text-xs italic text-neutral-600 tabular-nums">
                     {[w.start_date, w.end_date].filter(Boolean).join(" – ")}
                   </div>
                 </div>
@@ -90,14 +92,14 @@ export function ResumeSheetPreview({
                       <li key={b.source_bullet_id} className="space-y-0.5">
                         {isReworded && b.original_text.trim() && (
                           <div>
-                            <span className="bg-[#FCF55F] line-through px-1 rounded-sm">
+                            <span className="bg-[var(--diff-remove-bg)] line-through px-1 rounded-sm">
                               {b.original_text}
                             </span>
                           </div>
                         )}
                         <div>
                           {isReworded ? (
-                            <span className="bg-[#93C572] px-1 rounded-sm">
+                            <span className="bg-[var(--diff-add-bg)] px-1 rounded-sm">
                               {b.tailored_text}
                             </span>
                           ) : (
@@ -110,7 +112,7 @@ export function ResumeSheetPreview({
                   {showDiffHighlights &&
                     (w.removed_bullets ?? []).map((rb) => (
                       <li key={`rm-${rb.source_bullet_id}`}>
-                        <span className="bg-[#FCF55F] line-through px-1 rounded-sm">
+                        <span className="bg-[var(--diff-remove-bg)] line-through px-1 rounded-sm">
                           {rb.original_text}
                         </span>
                       </li>
@@ -137,7 +139,7 @@ export function ResumeSheetPreview({
                     {pr.role ? <span className="font-normal"> — {pr.role}</span> : null}
                   </div>
                   {(pr.start_date || pr.end_date) && (
-                    <div className="text-xs italic text-neutral-600">
+                    <div className="text-xs italic text-neutral-600 tabular-nums">
                       {[pr.start_date, pr.end_date].filter(Boolean).join(" – ")}
                     </div>
                   )}
@@ -152,14 +154,14 @@ export function ResumeSheetPreview({
                       <li key={b.source_bullet_id} className="space-y-0.5">
                         {isReworded && b.original_text.trim() && (
                           <div>
-                            <span className="bg-[#FCF55F] line-through px-1 rounded-sm">
+                            <span className="bg-[var(--diff-remove-bg)] line-through px-1 rounded-sm">
                               {b.original_text}
                             </span>
                           </div>
                         )}
                         <div>
                           {isReworded ? (
-                            <span className="bg-[#93C572] px-1 rounded-sm">
+                            <span className="bg-[var(--diff-add-bg)] px-1 rounded-sm">
                               {b.tailored_text}
                             </span>
                           ) : (
@@ -210,7 +212,7 @@ export function ResumeSheetPreview({
                   {ed.score ? <span className="text-neutral-600"> ({ed.score})</span> : null}
                 </div>
                 {(ed.start_date || ed.end_date) && (
-                  <span className="text-xs italic text-neutral-600">
+                  <span className="text-xs italic text-neutral-600 tabular-nums">
                     {[ed.start_date, ed.end_date].filter(Boolean).join(" – ")}
                   </span>
                 )}

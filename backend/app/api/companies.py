@@ -26,9 +26,23 @@ from app.services.company_service import (
     list_companies,
     update_company,
 )
+from app.services.settings_service import get_all_settings
 from app.services.url_safety import UnsafeURLError
 
 router = APIRouter(prefix="/api/v1/companies", tags=["companies"])
+
+
+def _company_to_response(company: Any, global_interval_sec: int) -> CompanyResponse:
+    """Serialize Company while injecting global default base interval for sources without one."""
+    for src in getattr(company, "sources", []) or []:
+        cfg = dict(src.config_json or {})
+        backoff = dict(cfg.get("_adaptive_backoff") or {}) if isinstance(cfg.get("_adaptive_backoff"), dict) else {}
+        if "poll_interval_seconds" not in cfg and "base_interval_seconds" not in backoff:
+            backoff["base_interval_seconds"] = global_interval_sec
+            cfg["_adaptive_backoff"] = backoff
+            # Attach transient copy on instance only for response serialization (no DB mutation)
+            src.__dict__["config_json"] = cfg
+    return CompanyResponse.model_validate(company)
 
 
 @router.get("", response_model=list[CompanyResponse])
@@ -36,8 +50,10 @@ async def api_list_companies(
     _admin: AdminUser = Depends(get_current_admin),
     db: AsyncSession = Depends(get_db),
 ) -> list[CompanyResponse]:
+    app_cfg = await get_all_settings(db)
+    global_interval = int(app_cfg.get("monitoring_interval_seconds", 300))
     companies = await list_companies(db)
-    return [CompanyResponse.model_validate(c) for c in companies]
+    return [_company_to_response(c, global_interval) for c in companies]
 
 
 @router.post("", response_model=CompanyResponse, status_code=status.HTTP_201_CREATED)
@@ -53,13 +69,17 @@ async def api_create_company(
             careers_url=body.careers_url,
             source_type=body.source_type,
             config_json=body.config_json,
+            poll_interval_seconds=body.poll_interval_seconds,
             is_enabled=body.is_enabled,
             notes=body.notes,
             owner_id=admin.id,
         )
     except (ValueError, UnsafeURLError) as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
-    return CompanyResponse.model_validate(company)
+    app_cfg = await get_all_settings(db)
+    global_interval = int(app_cfg.get("monitoring_interval_seconds", 300))
+    await db.commit()
+    return _company_to_response(company, global_interval)
 
 
 @router.post("/import")
@@ -75,7 +95,7 @@ async def api_import_companies(
             detail="Import file exceeds 10 MB limit",
         )
     try:
-        return await import_companies_payload(
+        result = await import_companies_payload(
             db,
             filename=file.filename or "companies.csv",
             raw_bytes=raw,
@@ -83,6 +103,8 @@ async def api_import_companies(
         )
     except (ValueError, UnsafeURLError) as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+    await db.commit()
+    return result
 
 
 @router.get("/{company_id}", response_model=CompanyResponse)
@@ -94,7 +116,9 @@ async def api_get_company(
     company = await get_company(db, company_id)
     if company is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Company not found")
-    return CompanyResponse.model_validate(company)
+    app_cfg = await get_all_settings(db)
+    global_interval = int(app_cfg.get("monitoring_interval_seconds", 300))
+    return _company_to_response(company, global_interval)
 
 
 @router.patch("/{company_id}", response_model=CompanyResponse)
@@ -117,10 +141,14 @@ async def api_update_company(
             notes=body.notes,
             source_type=body.source_type,
             config_json=body.config_json,
+            poll_interval_seconds=body.poll_interval_seconds,
         )
     except (ValueError, UnsafeURLError) as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
-    return CompanyResponse.model_validate(updated)
+    app_cfg = await get_all_settings(db)
+    global_interval = int(app_cfg.get("monitoring_interval_seconds", 300))
+    await db.commit()
+    return _company_to_response(updated, global_interval)
 
 
 @router.delete(
@@ -137,6 +165,7 @@ async def api_delete_company(
     if company is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Company not found")
     await db.delete(company)
+    await db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 

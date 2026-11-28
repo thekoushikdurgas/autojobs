@@ -19,6 +19,13 @@ export interface CompanySource {
   consecutive_failures: number;
   last_raw_html_hash: string | null;
   last_listing_hash: string | null;
+  poll_interval_seconds?: number | null;
+  base_interval_seconds?: number;
+  effective_interval_seconds?: number;
+  backoff_multiplier?: number;
+  unproductive_streak?: number;
+  backoff_reason?: string | null;
+  next_run_at?: string | null;
 }
 
 export interface Company {
@@ -81,6 +88,15 @@ export interface JobEvent {
   created_at: string;
 }
 
+export interface LatestTailoringRunSummary {
+  run_id: string;
+  run_status: string;
+  coverage_score: number;
+  quality_score: number;
+  factual_status: string;
+  pdf_ready: boolean;
+}
+
 export interface JobListItem {
   id: number;
   company_id: number;
@@ -101,6 +117,7 @@ export interface JobListItem {
   last_seen_at: string;
   latest_score: number | null;
   is_eligible_for_alert: boolean;
+  latest_tailoring_run?: LatestTailoringRunSummary | null;
 }
 
 export interface JobDetail extends JobListItem {
@@ -112,20 +129,6 @@ export interface JobDetail extends JobListItem {
   latest_match: JobMatch | null;
   snapshots: JobSnapshot[];
   events: JobEvent[];
-}
-
-export interface ResumeProfile {
-  id: number;
-  version: number;
-  is_active: boolean;
-  filename: string | null;
-  raw_text: string;
-  skills_json: string[];
-  responsibilities_json: string[];
-  target_titles_json: string[];
-  years_of_experience: number;
-  education_json: string[];
-  created_at: string;
 }
 
 export interface WorkerBeat {
@@ -223,6 +226,7 @@ export interface AppSettings {
   };
   closure_confirmation_runs: number;
   notify_on_material_update: boolean;
+  notify_on_tailoring_complete?: boolean;
   display_timezone: string;
   telegram?: TelegramConfigStatus;
 }

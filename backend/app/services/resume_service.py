@@ -104,18 +104,29 @@ DEFAULT_INITIAL_RESUME = {
 
 
 def extract_text_from_upload(filename: str, raw_bytes: bytes) -> str:
-    """Extract plain text from PDF, DOCX, or TXT/MD resume files."""
+    """Extract plain text (and embedded hyperlinks) from PDF, DOCX, or TXT/MD resume files."""
     lower = (filename or "").lower()
     if lower.endswith(".pdf"):
         import pdfplumber
 
         chunks: list[str] = []
+        links: list[str] = []
+        seen_links: set[str] = set()
         with pdfplumber.open(io.BytesIO(raw_bytes)) as pdf:
             for page in pdf.pages:
-                txt = page.extract_text() or ""
+                txt = page.extract_text(x_tolerance=1.5, y_tolerance=3) or ""
                 if txt.strip():
                     chunks.append(txt.strip())
-        return "\n".join(chunks)
+                for hl in page.hyperlinks or []:
+                    uri = str((hl or {}).get("uri") or "").strip()
+                    if uri.lower().startswith(("http://", "https://")) and uri not in seen_links:
+                        seen_links.add(uri)
+                        links.append(uri)
+        combined = "\n".join(chunks)
+        missing_links = [u for u in links if u not in combined]
+        if missing_links:
+            combined = f"{combined}\n\nExtracted Links: {', '.join(missing_links)}"
+        return combined
 
     if lower.endswith(".docx"):
         from docx import Document

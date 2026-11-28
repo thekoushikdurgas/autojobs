@@ -96,6 +96,7 @@ async def test_auth_login_cookie_and_company_csv_import(api_client):
 async def test_smartrecruiters_detail_fetch_and_skill_extraction():
     import httpx
     import respx
+
     from app.adapters.ats import SmartRecruitersAdapter
 
     adapter = SmartRecruitersAdapter("https://careers.smartrecruiters.com/ServiceNow")
@@ -191,6 +192,7 @@ def test_generic_html_filters_junk_and_extracts_jsonld_and_url_location():
 async def test_eightfold_adapter_search_and_position_details():
     import httpx
     import respx
+
     from app.adapters.eightfold import EightfoldCareerAdapter
 
     adapter = EightfoldCareerAdapter(

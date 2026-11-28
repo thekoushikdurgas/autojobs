@@ -55,6 +55,7 @@ async def api_create_resume_version(
         education=body.education,
         owner_id=admin.id,
     )
+    await db.commit()
     return ResumeProfileResponse.model_validate(profile)
 
 
@@ -94,6 +95,7 @@ async def api_upload_resume(
         filename=file.filename,
         owner_id=admin.id,
     )
+    await db.commit()
     return ResumeProfileResponse.model_validate(profile)
 
 
@@ -106,7 +108,43 @@ async def api_activate_resume_version(
     profile = await activate_resume_version(db, profile_id)
     if profile is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Resume version not found")
+    await db.commit()
     return ResumeProfileResponse.model_validate(profile)
+
+
+@router.post("/sync-from-forge", response_model=ResumeProfileResponse)
+async def api_sync_resume_from_forge(
+    admin: AdminUser = Depends(get_current_admin),
+    db: AsyncSession = Depends(get_db),
+) -> ResumeProfileResponse:
+    """Sync the active ResumeForge VerifiedCareerProfile into AutoJobs's active ResumeProfile and queue rescore."""
+    from sqlalchemy import desc, select
+
+    from app.api.forge import sync_verified_profile_to_autojobs
+    from app.forge.schemas import VerifiedCareerProfile
+    from app.models.forge import VerifiedCareerProfileModel
+    from app.workers.process_tasks import rescore_all_open_jobs
+
+    row = (
+        await db.execute(
+            select(VerifiedCareerProfileModel)
+            .order_by(
+                desc(VerifiedCareerProfileModel.is_active),
+                desc(VerifiedCareerProfileModel.updated_at),
+            )
+            .limit(1)
+        )
+    ).scalar_one_or_none()
+    if row is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="No verified ResumeForge profile found to sync",
+        )
+    prof = VerifiedCareerProfile.model_validate(row.profile_json)
+    synced = await sync_verified_profile_to_autojobs(db, prof, owner_id=admin.id)
+    await db.commit()
+    rescore_all_open_jobs.delay()
+    return ResumeProfileResponse.model_validate(synced)
 
 
 @router.post("/rescore")

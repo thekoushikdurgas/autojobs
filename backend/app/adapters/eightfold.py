@@ -10,8 +10,6 @@ from datetime import datetime, timezone
 from typing import Any
 from urllib.parse import parse_qs, urlencode, urljoin, urlparse
 
-from bs4 import BeautifulSoup
-
 from app.adapters.base import BaseCareerAdapter, FetchResult, NormalizedJob
 from app.services.http_client import create_safe_client, safe_request
 
@@ -19,11 +17,9 @@ logger = logging.getLogger(__name__)
 
 
 def _strip_html(raw: str | None) -> str | None:
-    if not raw:
-        return None
-    if "<" in raw and ">" in raw:
-        return BeautifulSoup(raw, "lxml").get_text("\n", strip=True)
-    return raw.strip()
+    from app.adapters.base import clean_html_text
+
+    return clean_html_text(raw)
 
 
 def _parse_unix_ts(val: Any) -> datetime | None:

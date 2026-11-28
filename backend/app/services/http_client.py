@@ -57,11 +57,11 @@ def create_safe_client(timeout: float | None = None) -> httpx.AsyncClient:
     """Create a configured AsyncClient enforcing SSRF checks on every request/redirect."""
     return httpx.AsyncClient(
         follow_redirects=True,
-        max_redirects=5,
+        max_redirects=10,
         timeout=httpx.Timeout(timeout or settings.HTTP_TIMEOUT_SECONDS),
         headers={
             "User-Agent": settings.SCRAPER_USER_AGENT,
-            "Accept": "application/json, text/html;q=0.9, */*;q=0.8",
+            "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,application/json;q=0.8,*/*;q=0.7",
             "Accept-Language": "en-US,en;q=0.9",
         },
         event_hooks={"request": [_validate_redirect]},

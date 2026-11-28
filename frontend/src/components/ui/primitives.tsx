@@ -1,13 +1,19 @@
-import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode, SelectHTMLAttributes, TextareaHTMLAttributes } from "react";
+import type {
+  ButtonHTMLAttributes,
+  InputHTMLAttributes,
+  ReactNode,
+  SelectHTMLAttributes,
+  TextareaHTMLAttributes,
+} from "react";
 
 type ButtonVariant = "primary" | "secondary" | "ghost" | "danger";
 type ButtonSize = "sm" | "md";
 
 const BUTTON_VARIANTS: Record<ButtonVariant, string> = {
   primary:
-    "bg-[var(--signal)] hover:bg-[var(--signal-hover)] text-white border border-transparent shadow-xs",
+    "bg-[var(--signal)] hover:bg-[var(--signal-hover)] text-white border border-transparent shadow-[var(--shadow-xs)]",
   secondary:
-    "bg-[var(--surface)] hover:bg-[var(--surface-subtle)] text-[var(--ink)] border border-[var(--border-strong)]",
+    "bg-[var(--surface)] hover:bg-[var(--surface-subtle)] text-[var(--ink)] border border-[var(--border-strong)] shadow-[var(--shadow-xs)]",
   ghost:
     "bg-transparent hover:bg-[var(--surface-subtle)] text-[var(--ink-secondary)] hover:text-[var(--ink)] border border-transparent",
   danger:
@@ -15,15 +21,18 @@ const BUTTON_VARIANTS: Record<ButtonVariant, string> = {
 };
 
 const BUTTON_SIZES: Record<ButtonSize, string> = {
-  sm: "px-3 py-1.5 text-xs rounded-[var(--radius-sm)] gap-1.5",
-  md: "px-3.5 py-2 text-sm rounded-[var(--radius-md)] gap-2",
+  sm: "min-h-[34px] px-3 py-1.5 text-xs rounded-[var(--radius-sm)] gap-1.5",
+  md: "min-h-[38px] px-3.5 py-2 text-sm rounded-[var(--radius-md)] gap-2",
 };
 
-export function buttonClasses(variant: ButtonVariant = "secondary", size: ButtonSize = "md"): string {
+export function buttonClasses(
+  variant: ButtonVariant = "secondary",
+  size: ButtonSize = "md"
+): string {
   return [
-    "inline-flex items-center justify-center font-medium cursor-pointer select-none",
+    "inline-flex items-center justify-center font-medium cursor-pointer select-none whitespace-nowrap",
     "transition-[background-color,border-color,color,transform] duration-150 ease-[var(--ease-out)]",
-    "active:scale-[0.98] disabled:opacity-50 disabled:pointer-events-none",
+    "active:scale-[0.97] disabled:opacity-50 disabled:pointer-events-none",
     BUTTON_VARIANTS[variant],
     BUTTON_SIZES[size],
   ].join(" ");
@@ -55,7 +64,7 @@ export function Card({
 }) {
   return (
     <section
-      className={`bg-[var(--surface)] rounded-[var(--radius-lg)] border border-[var(--border)] shadow-[0_1px_2px_rgba(20,22,25,0.03)] ${className}`}
+      className={`bg-[var(--surface)] rounded-[var(--radius-lg)] shadow-[var(--shadow-card)] ${className}`}
     >
       {children}
     </section>
@@ -108,27 +117,34 @@ export function FieldLabel({
 }
 
 const CONTROL_BASE =
-  "w-full rounded-[var(--radius-md)] border border-[var(--border-strong)] bg-[var(--surface)] text-sm text-[var(--ink)] placeholder:text-[var(--ink-muted)] transition-[border-color,box-shadow] duration-150 focus:border-[var(--signal)] focus:outline-none focus:ring-2 focus:ring-[var(--signal)]/15";
+  "rounded-[var(--radius-md)] border border-[var(--border-strong)] bg-[var(--control-bg)] text-sm text-[var(--ink)] placeholder:text-[var(--ink-muted)] transition-[border-color,box-shadow,background-color] duration-150 focus:bg-[var(--surface)] focus:border-[var(--signal)] focus:outline-none focus:ring-2 focus:ring-[var(--signal)]/15";
+
+function controlClasses(className: string) {
+  const width = /\bw-/.test(className) ? "" : "w-full";
+  const padX = /\bpx-/.test(className) ? "" : "px-3";
+  const padY = /\bpy-/.test(className) ? "" : "py-2";
+  return `${width} ${CONTROL_BASE} ${padX} ${padY} ${className}`.trim();
+}
 
 export function Input({
   className = "",
   ...props
 }: InputHTMLAttributes<HTMLInputElement>) {
-  return <input {...props} className={`${CONTROL_BASE} px-3 py-2 ${className}`} />;
+  return <input {...props} className={controlClasses(className)} />;
 }
 
 export function Select({
   className = "",
   ...props
 }: SelectHTMLAttributes<HTMLSelectElement>) {
-  return <select {...props} className={`${CONTROL_BASE} px-3 py-2 ${className}`} />;
+  return <select {...props} className={controlClasses(className)} />;
 }
 
 export function Textarea({
   className = "",
   ...props
 }: TextareaHTMLAttributes<HTMLTextAreaElement>) {
-  return <textarea {...props} className={`${CONTROL_BASE} px-3 py-2 ${className}`} />;
+  return <textarea {...props} className={controlClasses(className)} />;
 }
 
 type BannerTone = "ok" | "warn" | "danger" | "info";
@@ -145,13 +161,16 @@ export function StatusBanner({
   tone = "info",
   children,
   className = "",
+  id,
 }: {
   tone?: BannerTone;
   children: ReactNode;
   className?: string;
+  id?: string;
 }) {
   return (
     <div
+      id={id}
       role={tone === "danger" ? "alert" : "status"}
       aria-live="polite"
       className={`rounded-[var(--radius-md)] border px-4 py-3 text-sm ${BANNER_TONES[tone]} ${className}`}
@@ -193,7 +212,7 @@ export function StatusPill({
 
   return (
     <span
-      className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-xs font-medium capitalize whitespace-nowrap ${tone}`}
+      className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-xs font-medium capitalize whitespace-nowrap shrink-0 ${tone}`}
     >
       <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${dot}`} aria-hidden="true" />
       {label || status}

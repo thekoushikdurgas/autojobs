@@ -26,8 +26,35 @@ logger = logging.getLogger(__name__)
 PROCESS_HEARTBEAT_REDIS_KEY = "autojobs:worker:heartbeat:process"
 
 
+async def _get_active_forge_unpossessed_gaps(db) -> list[str]:
+    """Read locked unpossessed_gaps from the active ResumeForge VerifiedCareerProfile."""
+    from app.models.forge import VerifiedCareerProfileModel
+
+    row = (
+        await db.execute(
+            select(VerifiedCareerProfileModel.profile_json)
+            .order_by(
+                desc(VerifiedCareerProfileModel.is_active),
+                desc(VerifiedCareerProfileModel.updated_at),
+            )
+            .limit(1)
+        )
+    ).scalar_one_or_none()
+    if not isinstance(row, dict):
+        return []
+    gaps = row.get("unpossessed_gaps") or []
+    out: list[str] = []
+    for g in gaps:
+        if isinstance(g, dict) and g.get("requirement"):
+            out.append(str(g["requirement"]).strip())
+        elif isinstance(g, str) and g.strip():
+            out.append(g.strip())
+    return out
+
+
 async def _process_job_event_async(job_event_id: int) -> dict[str, object]:
     outbox_id: int | None = None
+    auto_tailor_job_id: int | None = None
 
     async with AsyncSessionLocal() as db:
         ev_res = await db.execute(
@@ -59,10 +86,12 @@ async def _process_job_event_async(job_event_id: int) -> dict[str, object]:
         if eligibility == "eligible":
             resume = await get_active_resume(db)
             if resume is not None:
+                unpossessed_gaps = await _get_active_forge_unpossessed_gaps(db)
                 match = await score_and_persist_job(
                     db,
                     job=job,
                     resume=resume,
+                    unpossessed_gaps=unpossessed_gaps,
                     weights=app_cfg["score_weights"],
                     threshold=float(app_cfg["match_threshold"]),
                 )
@@ -79,50 +108,182 @@ async def _process_job_event_async(job_event_id: int) -> dict[str, object]:
                 if outbox is not None:
                     outbox_id = outbox.id
 
+                # Step 4: Auto-tailor >= min_score eligible jobs if enabled
+                auto_tailor_enabled = bool(app_cfg.get("auto_tailor_enabled", False))
+                auto_tailor_min_score = float(
+                    app_cfg.get("auto_tailor_min_score", app_cfg.get("match_threshold", 65.0))
+                )
+                skip_on_blockers = bool(app_cfg.get("auto_tailor_skip_on_blockers", True))
+                has_blockers = bool(match.mandatory_blockers_json)
+                if (
+                    auto_tailor_enabled
+                    and event.event_type in ("new", "repost")
+                    and match.total_score >= auto_tailor_min_score
+                    and (not skip_on_blockers or not has_blockers)
+                    and len((job.description or "").strip()) >= 150
+                ):
+                    auto_tailor_job_id = job.id
+
         await db.commit()
 
     if outbox_id is not None:
         deliver_notification.delay(outbox_id)
 
+    if auto_tailor_job_id is not None:
+        from app.workers.forge_tasks import tailor_job_posting
+
+        tailor_job_posting.delay(auto_tailor_job_id)
+
     return {
         "status": "processed",
         "location_eligibility": eligibility,
         "outbox_id": outbox_id,
+        "auto_tailor_queued": auto_tailor_job_id is not None,
     }
 
 
 async def _rescore_all_open_jobs_async() -> int:
+    import time
+
+    from sqlalchemy import case, delete, func, insert, update
+
+    from app.models.matching import JobMatch
+    from app.services.matching_service import calculate_match_score_prepared, prepare_resume
+
+    t0 = time.perf_counter()
     async with AsyncSessionLocal() as db:
         app_cfg = await get_all_settings(db)
         resume = await get_active_resume(db)
         if resume is None:
             return 0
-        res = await db.execute(
-            select(JobPosting).where(JobPosting.status == "open")
+
+        unpossessed_gaps = await _get_active_forge_unpossessed_gaps(db)
+        prepared_resume = prepare_resume(
+            skills=resume.skills_json,
+            responsibilities=resume.responsibilities_json,
+            target_titles=resume.target_titles_json,
+            years_of_experience=resume.years_of_experience,
+            raw_text=resume.raw_text,
+            unpossessed_gaps=unpossessed_gaps,
         )
-        jobs = list(res.scalars().all())
-        count = 0
-        for job in jobs:
+        location_policy = app_cfg["location_policy"]
+        score_weights = app_cfg["score_weights"]
+        threshold = float(app_cfg["match_threshold"])
+        now = utcnow()
+
+        # Phase 1: Lightweight metadata-only query (avoids reading ~37MB+ of TOASTed descriptions
+        # for the ~90% of jobs that are non-remote / non-India ineligible).
+        meta_res = await db.execute(
+            select(
+                JobPosting.id,
+                JobPosting.title,
+                JobPosting.locations_json,
+                JobPosting.work_mode,
+                JobPosting.location_eligibility,
+                JobPosting.location_reason,
+                case(
+                    (JobPosting.work_mode == "remote", func.left(JobPosting.description, 1500)),
+                    else_=None,
+                ).label("remote_desc_prefix"),
+            ).where(JobPosting.status == "open")
+        )
+        meta_rows = meta_res.all()
+
+        loc_updates: list[dict[str, object]] = []
+        eligible_ids: list[int] = []
+
+        for row in meta_rows:
             eligibility, reason = evaluate_location(
-                locations=job.locations_json,
-                work_mode=job.work_mode,
-                title=job.title,
-                description=job.description,
-                policy=app_cfg["location_policy"],
+                locations=row.locations_json,
+                work_mode=row.work_mode,
+                title=row.title,
+                description=row.remote_desc_prefix,
+                policy=location_policy,
             )
-            job.location_eligibility = eligibility
-            job.location_reason = reason
-            if eligibility == "eligible":
-                await score_and_persist_job(
-                    db,
-                    job=job,
-                    resume=resume,
-                    weights=app_cfg["score_weights"],
-                    threshold=float(app_cfg["match_threshold"]),
+            if eligibility != row.location_eligibility or reason != row.location_reason:
+                loc_updates.append(
+                    {
+                        "id": row.id,
+                        "location_eligibility": eligibility,
+                        "location_reason": reason,
+                        "updated_at": now,
+                    }
                 )
-                count += 1
+            if eligibility == "eligible":
+                eligible_ids.append(row.id)
+
+        # Phase 2: Fetch full descriptions ONLY for location-eligible jobs (~10% of table)
+        match_inserts: list[dict[str, object]] = []
+        chunk_size = 1000
+        for i in range(0, len(eligible_ids), chunk_size):
+            batch_ids = eligible_ids[i : i + chunk_size]
+            elig_res = await db.execute(
+                select(
+                    JobPosting.id,
+                    JobPosting.title,
+                    JobPosting.description,
+                    JobPosting.required_skills_json,
+                    JobPosting.preferred_skills_json,
+                    JobPosting.experience_min_years,
+                    JobPosting.experience_max_years,
+                ).where(JobPosting.id.in_(batch_ids))
+            )
+            for row in elig_res.all():
+                breakdown = calculate_match_score_prepared(
+                    job_title=row.title,
+                    job_description=row.description,
+                    job_required_skills=row.required_skills_json or [],
+                    job_preferred_skills=row.preferred_skills_json or [],
+                    job_min_years=row.experience_min_years,
+                    job_max_years=row.experience_max_years,
+                    prepared_resume=prepared_resume,
+                    weights=score_weights,
+                )
+                match_inserts.append(
+                    {
+                        "job_posting_id": row.id,
+                        "resume_profile_id": resume.id,
+                        "profile_version": resume.version,
+                        "total_score": breakdown.total_score,
+                        "skills_score": breakdown.skills_score,
+                        "responsibilities_score": breakdown.responsibilities_score,
+                        "experience_score": breakdown.experience_score,
+                        "title_score": breakdown.title_score,
+                        "matched_skills_json": breakdown.matched_skills,
+                        "missing_skills_json": breakdown.missing_skills,
+                        "mandatory_blockers_json": breakdown.mandatory_blockers,
+                        "explanation_json": breakdown.explanation,
+                        "is_eligible_for_alert": breakdown.total_score >= threshold,
+                        "scored_at": now,
+                    }
+                )
+
+        # Batched bulk UPDATE only for jobs whose location_eligibility/reason changed
+        if loc_updates:
+            upd_stmt = update(JobPosting)
+            for i in range(0, len(loc_updates), chunk_size):
+                await db.execute(upd_stmt, loc_updates[i : i + chunk_size])
+
+        # Replace stale/duplicate JobMatch rows for this resume profile before bulk inserting fresh scores
+        await db.execute(delete(JobMatch).where(JobMatch.resume_profile_id == resume.id))
+
+        # Batched bulk INSERT for all eligible JobMatch rows (1 round-trip per 1,000 rows)
+        if match_inserts:
+            ins_stmt = insert(JobMatch)
+            for i in range(0, len(match_inserts), chunk_size):
+                await db.execute(ins_stmt, match_inserts[i : i + chunk_size])
+
         await db.commit()
-    return count
+
+    elapsed_ms = (time.perf_counter() - t0) * 1000
+    logger.info(
+        "[Rescore] Scored %d/%d open jobs (loc_updates=%d) in %.1fms",
+        len(match_inserts),
+        len(meta_rows),
+        len(loc_updates),
+        elapsed_ms,
+    )
+    return len(match_inserts)
 
 
 @celery_app.task(

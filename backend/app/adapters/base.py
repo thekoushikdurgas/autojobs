@@ -3,13 +3,52 @@
 from __future__ import annotations
 
 import hashlib
+import html
 import re
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
 
+from bs4 import BeautifulSoup
+
 from app.services.url_safety import canonicalize_url
+
+_HTML_TAG_RE = re.compile(r"<[a-zA-Z/][^>]*>")
+_MULTI_SPACE_RE = re.compile(r"[ \t]+")
+_MULTI_NEWLINE_RE = re.compile(r"\n{3,}")
+
+
+def clean_html_text(val: str | None) -> str | None:
+    """Decode single/double-escaped HTML entities and convert HTML to clean readable text."""
+    if not val:
+        return None
+    text = str(val)
+    # Unescape iteratively to handle double-encoded ATS payloads (e.g. Greenhouse &lt;p&gt;, &amp;nbsp;)
+    for _ in range(3):
+        unescaped = html.unescape(text)
+        if unescaped == text:
+            break
+        text = unescaped
+
+    if _HTML_TAG_RE.search(text):
+        soup = BeautifulSoup(text, "lxml")
+        for noisy in soup(["script", "style", "noscript"]):
+            noisy.decompose()
+        for br in soup.find_all("br"):
+            br.replace_with("\n")
+        for li in soup.find_all("li"):
+            li.insert_before("\n- ")
+            li.append("\n")
+        for block in soup.find_all(["p", "div", "section", "h1", "h2", "h3", "h4", "h5", "h6", "ul", "ol", "tr"]):
+            block.insert_before("\n")
+            block.append("\n")
+        text = html.unescape(soup.get_text())
+
+    text = text.replace("\xa0", " ").replace("\r\n", "\n").replace("\r", "\n")
+    lines = [_MULTI_SPACE_RE.sub(" ", line).strip() for line in text.split("\n")]
+    cleaned = _MULTI_NEWLINE_RE.sub("\n\n", "\n".join(lines)).strip()
+    return cleaned or None
 
 _EXP_RANGE_RE = re.compile(
     r"(\d+(?:\.\d+)?)\s*(?:-|to|–|—)\s*(\d+(?:\.\d+)?)\s*\+?\s*(?:years?|yrs?)",

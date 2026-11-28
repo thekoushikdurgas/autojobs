@@ -10,10 +10,8 @@ from datetime import datetime
 from typing import Any
 from urllib.parse import urljoin, urlparse
 
-from bs4 import BeautifulSoup
-
 from app.adapters.base import BaseCareerAdapter, FetchResult, NormalizedJob
-from app.services.http_client import create_safe_client, safe_request
+from app.services.http_client import TransientHTTPError, create_safe_client, safe_request
 
 logger = logging.getLogger(__name__)
 
@@ -29,24 +27,31 @@ def _derive_workday_urls(source_url: str, config: dict[str, Any]) -> tuple[str, 
 
     parsed = urlparse(source_url.strip())
     host = parsed.netloc
-    tenant = host.split(".")[0] if host else ""
     parts = [p for p in parsed.path.split("/") if p]
     # Strip optional locale prefix like en-US
     if parts and len(parts[0]) in (2, 5) and ("-" in parts[0] or parts[0].isalpha()):
         if parts[0].lower() in ("en-us", "en", "en-gb", "en-in"):
             parts = parts[1:]
-    site = parts[0] if parts else "External"
+    # Support *.myworkdaysite.com/recruiting/<tenant>/<site> URLs (e.g. Wells Fargo)
+    if (
+        "myworkdaysite.com" in host.lower()
+        and len(parts) >= 3
+        and parts[0].lower() == "recruiting"
+    ):
+        tenant = parts[1]
+        site = parts[2]
+    else:
+        tenant = host.split(".")[0] if host else ""
+        site = parts[0] if parts else "External"
     detail_base = f"https://{host}/wday/cxs/{tenant}/{site}"
     jobs_api = f"{detail_base}/jobs"
     return jobs_api, detail_base, portal_base or source_url.rstrip("/")
 
 
 def _strip_html(raw: str | None) -> str | None:
-    if not raw:
-        return None
-    if "<" in raw and ">" in raw:
-        return BeautifulSoup(raw, "lxml").get_text("\n", strip=True)
-    return raw.strip()
+    from app.adapters.base import clean_html_text
+
+    return clean_html_text(raw)
 
 
 def _parse_iso_dt(value: str | None) -> datetime | None:
@@ -137,7 +142,36 @@ class WorkdayCareerAdapter(BaseCareerAdapter):
                     headers=req_headers,
                     client=client,
                 )
-                data = resp.json()
+                try:
+                    data = resp.json() if resp.content and resp.content.strip() else None
+                except ValueError:
+                    data = None
+                if not isinstance(data, dict):
+                    if postings:
+                        logger.warning(
+                            "[Workday] Empty/non-JSON response on page %d for %s (keeping %d jobs)",
+                            page,
+                            api_url,
+                            len(postings),
+                        )
+                        break
+                    # Retry once after polite pause when Workday returns transient empty 200
+                    await asyncio.sleep(1.5)
+                    resp = await safe_request(
+                        "POST",
+                        api_url,
+                        json_body=payload,
+                        headers=req_headers,
+                        client=client,
+                    )
+                    try:
+                        data = resp.json() if resp.content and resp.content.strip() else None
+                    except ValueError:
+                        data = None
+                    if not isinstance(data, dict):
+                        raise TransientHTTPError(
+                            f"Workday returned empty or non-JSON response (HTTP {resp.status_code}) from {api_url}"
+                        )
                 batch = data.get("jobPostings") or []
                 if not batch:
                     break

@@ -15,6 +15,7 @@ from app.services.company_catalog import (
     activate_all_inactive_companies,
     import_from_job_scraper_sqlite,
     probe_ats_for_targets,
+    remediate_failing_sources,
 )
 from app.services.company_service import create_company
 from app.services.maintenance_service import auto_pause_failing_companies, purge_expired_jobs
@@ -81,6 +82,7 @@ async def _seed_all(
 async def _import_job_scraper(sqlite_path: str | None, include_paused: bool) -> None:
     async with AsyncSessionLocal() as db:
         from sqlalchemy import select
+
         from app.models.auth import AdminUser
 
         admin = (await db.execute(select(AdminUser).limit(1))).scalar_one_or_none()
@@ -97,6 +99,7 @@ async def _import_job_scraper(sqlite_path: str | None, include_paused: bool) -> 
 
 async def _activate_all(probe_ats: bool) -> None:
     from sqlalchemy import select
+
     from app.models.company import Company
 
     pre_discovered = {}
@@ -145,6 +148,46 @@ async def _purge_old_jobs(days: int) -> None:
         deleted = await purge_expired_jobs(db, retention_days=days)
         await db.commit()
         logger.info("[CLI] purge-old-jobs complete: deleted=%s (retention_days=%s)", deleted, days)
+    await engine.dispose()
+
+
+async def _remediate_sources(dry_run: bool, delete_defunct: bool, probe_ats: bool) -> None:
+    from sqlalchemy import select
+
+    from app.models.company import Company, CompanySource
+
+    pre_discovered: dict[int, tuple[str, str, dict]] | None = None
+    if probe_ats:
+        async with AsyncSessionLocal() as db:
+            targets = [
+                (r[0], r[1], r[2])
+                for r in (
+                    await db.execute(
+                        select(Company.id, Company.name, Company.careers_url)
+                        .join(CompanySource, CompanySource.company_id == Company.id)
+                        .where(
+                            CompanySource.source_type == "generic_html",
+                            CompanySource.last_error.is_not(None),
+                            CompanySource.last_error != "",
+                        )
+                        .order_by(Company.id)
+                    )
+                ).all()
+            ]
+        logger.info("[CLI] Probing public ATS APIs for %s failing generic_html sources...", len(targets))
+        pre_discovered = await probe_ats_for_targets(targets, concurrency=40)
+        logger.info("[CLI] Auto-discovered %s live public ATS boards for failing sources", len(pre_discovered))
+
+    async with AsyncSessionLocal() as db:
+        report = await remediate_failing_sources(
+            db,
+            dry_run=dry_run,
+            delete_defunct=delete_defunct,
+            pre_discovered=pre_discovered,
+        )
+        if not dry_run:
+            await db.commit()
+        logger.info("[CLI] remediate-sources (dry_run=%s) complete: %s", dry_run, report)
     await engine.dispose()
 
 
@@ -198,6 +241,14 @@ def main() -> None:
     )
     purge_cmd.add_argument("--days", type=int, default=30, help="Retention window in days (default: 30)")
 
+    rem_cmd = sub.add_parser(
+        "remediate-sources",
+        help="Migrate curated ATS sources, probe failing generic_html boards, disable/delete defunct domains, and auto-pause hard failures",
+    )
+    rem_cmd.add_argument("--dry-run", action="store_true", default=False, help="Report actions without writing to DB")
+    rem_cmd.add_argument("--delete-defunct", action="store_true", default=False, help="Delete confirmed acquired/defunct companies instead of disabling")
+    rem_cmd.add_argument("--no-probe", action="store_true", default=False, help="Skip live public ATS probing")
+
     args = parser.parse_args()
     if args.command == "seed-admin":
         if not args.password or len(args.password) < 8:
@@ -223,6 +274,14 @@ def main() -> None:
         asyncio.run(_pause_errored())
     elif args.command == "purge-old-jobs":
         asyncio.run(_purge_old_jobs(args.days))
+    elif args.command == "remediate-sources":
+        asyncio.run(
+            _remediate_sources(
+                dry_run=args.dry_run,
+                delete_defunct=args.delete_defunct,
+                probe_ats=not args.no_probe,
+            )
+        )
 
 
 if __name__ == "__main__":

@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import JSON, DateTime, Float, ForeignKey, Integer, String, Text
+from sqlalchemy import JSON, Boolean, DateTime, Float, ForeignKey, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.base import Base, TimestampMixin, utcnow
@@ -19,6 +19,7 @@ class VerifiedCareerProfileModel(Base, TimestampMixin):
         Integer, ForeignKey("admin_users.id", ondelete="SET NULL"), nullable=True, index=True
     )
     version: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False, index=True)
     candidate_name: Mapped[str] = mapped_column(String(255), default="", nullable=False)
     profile_json: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
 
@@ -64,6 +65,15 @@ class TailoringRunModel(Base, TimestampMixin):
     quality_score: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
     factual_status: Mapped[str] = mapped_column(String(32), default="PASS", nullable=False)
     passes_used: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+
+    # Auto-link & PDF metadata
+    trigger_source: Mapped[str] = mapped_column(
+        String(32), default="manual", nullable=False, index=True
+    )
+    match_score_snapshot: Mapped[float | None] = mapped_column(Float, nullable=True)
+    pdf_ready: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    pdf_page_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    compile_error: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     result_json: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
     events_json: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list, nullable=False)

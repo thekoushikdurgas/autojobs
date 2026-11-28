@@ -216,12 +216,18 @@ async def execute_pipeline(
     review_path.write_text(review_tex, encoding="utf-8")
     clean_path.write_text(clean_tex, encoding="utf-8")
 
+    pdf_ready = False
+    pdf_page_count: int | None = None
+    compile_error: str | None = None
     if opts.compile_pdf:
         for mode_name, tex_src in (("review", review_tex), ("clean", clean_tex)):
             try:
-                compile_to_pdf(tex_src, f"resume.{mode_name}", opts.run_dir)
-            except (NoLatexCompilerError, RuntimeError):
-                pass
+                comp = compile_to_pdf(tex_src, f"resume.{mode_name}", opts.run_dir)
+                if mode_name == "clean":
+                    pdf_ready = True
+                    pdf_page_count = comp.page_count
+            except (NoLatexCompilerError, RuntimeError) as exc:
+                compile_error = str(exc)
 
     await emit_trace(
         trace_hook,
@@ -233,6 +239,11 @@ async def execute_pipeline(
             detail=(
                 f"Coverage {final_score.requirement_coverage.overall:.1f}% | "
                 f"Quality {final_score.resume_quality.score:.1f}"
+                + (
+                    f" | PDF ready ({pdf_page_count}p)"
+                    if pdf_ready and pdf_page_count
+                    else (" | PDF ready" if pdf_ready else "")
+                )
             ),
         ),
     )
@@ -251,5 +262,8 @@ async def execute_pipeline(
         passes_used=passes_used,
         review_tex_path=str(review_path),
         clean_tex_path=str(clean_path),
+        pdf_ready=pdf_ready,
+        pdf_page_count=pdf_page_count,
+        compile_error=compile_error,
         commit_hashes=commit_hashes,
     )

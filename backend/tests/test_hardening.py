@@ -320,6 +320,7 @@ async def test_ensure_admin_user_reset_password(db_session):
 @pytest.mark.asyncio
 async def test_import_from_job_scraper_sqlite(db_session, tmp_path):
     import sqlite3
+
     from app.services.company_catalog import VERIFIED_ATS_CATALOG, import_from_job_scraper_sqlite
 
     sqlite_file = tmp_path / "jobs_history.db"
@@ -397,10 +398,11 @@ async def test_auto_pause_hard_and_transient_errors(db_session):
 @pytest.mark.asyncio
 async def test_purge_expired_jobs_and_ingestion_retention_guard(db_session):
     from datetime import timedelta
+
     from sqlalchemy import select
+
     from app.models.base import utcnow
     from app.models.job import JobPosting
-    from app.models.notification import NotificationLog
     from app.services.maintenance_service import purge_expired_jobs
 
     company = await create_company(
@@ -460,3 +462,58 @@ async def test_purge_expired_jobs_and_ingestion_retention_guard(db_session):
     # Audit log row is preserved
     refreshed_log = await db_session.get(NotificationLog, log.id)
     assert refreshed_log is not None
+
+
+def test_hard_source_error_covers_406_redirects_and_cloudflare_52x():
+    from app.services.maintenance_service import is_hard_source_error
+
+    assert is_hard_source_error("HTTPStatusError: Client error '406 Not Acceptable'") is True
+    assert is_hard_source_error("TooManyRedirects: Exceeded maximum redirects") is True
+    assert is_hard_source_error("TransientHTTPError: HTTP 522 from https://baxter.com/careers") is True
+    assert is_hard_source_error("TransientHTTPError: HTTP 526 from https://maximintegrated.com/careers") is True
+    assert is_hard_source_error("HTTP 429 Too Many Requests") is False
+
+
+@pytest.mark.asyncio
+async def test_remediate_failing_sources_dry_run_and_apply(db_session):
+    from app.models.company import Company, CompanySource
+    from app.services.company_catalog import remediate_failing_sources
+
+    intel = Company(name="Intel", slug="intel", careers_url="https://intel.com/careers", is_enabled=False)
+    fox = Company(name="21CF", slug="21cf", careers_url="https://21cf.com/careers", is_enabled=True)
+    db_session.add_all([intel, fox])
+    await db_session.flush()
+
+    intel_src = CompanySource(
+        company_id=intel.id,
+        source_type="generic_html",
+        source_url="https://intel.com/careers",
+        is_enabled=False,
+        last_error="ConnectTimeout",
+        consecutive_failures=3,
+    )
+    fox_src = CompanySource(
+        company_id=fox.id,
+        source_type="generic_html",
+        source_url="https://21cf.com/careers",
+        is_enabled=True,
+        last_error="Errno -2 Name or service not known",
+        consecutive_failures=2,
+    )
+    db_session.add_all([intel_src, fox_src])
+    await db_session.flush()
+
+    dry = await remediate_failing_sources(db_session, dry_run=True)
+    assert dry["migrated_curated"] == 1
+    assert dry["defunct_handled"] == 1
+    assert intel_src.source_type == "generic_html"
+    assert fox.is_enabled is True
+
+    applied = await remediate_failing_sources(db_session, dry_run=False)
+    assert applied["migrated_curated"] == 1
+    assert applied["defunct_handled"] == 1
+    assert intel_src.source_type == "workday"
+    assert intel_src.last_error is None
+    assert intel.is_enabled is True
+    assert fox.is_enabled is False
+    assert fox_src.is_enabled is False

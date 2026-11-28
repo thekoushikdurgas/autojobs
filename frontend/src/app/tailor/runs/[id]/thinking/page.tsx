@@ -2,8 +2,8 @@
 
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
-import { ArrowRight, BrainCircuit, CheckCircle2, Clock, XCircle } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { ArrowRight, BrainCircuit, CheckCircle2, Clock, Loader2, XCircle } from "lucide-react";
 import { AppShell } from "@/components/shell/AppShell";
 import { Card, CardHeader, StatusBanner, buttonClasses } from "@/components/ui/primitives";
 import { forgeApi } from "@/lib/forge-api";
@@ -25,14 +25,21 @@ export default function ThinkingPage() {
   const [error, setError] = useState<string | null>(null);
   const [stayOnPage, setStayOnPage] = useState(false);
   const [elapsedSec, setElapsedSec] = useState(0);
+  const traceEndRef = useRef<HTMLDivElement>(null);
+
+  const isCompleted = progress?.status === "completed";
+  const isFailed = progress?.status === "failed";
+  const isTerminal = isCompleted || isFailed;
 
   useEffect(() => {
-    const startMs = Date.now();
+    if (isTerminal) return;
+    const startMs = Date.now() - elapsedSec * 1000;
     const timer = window.setInterval(() => {
       setElapsedSec(Math.floor((Date.now() - startMs) / 1000));
     }, 1000);
     return () => window.clearInterval(timer);
-  }, []);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isTerminal]);
 
   useEffect(() => {
     let cancelled = false;
@@ -79,12 +86,16 @@ export default function ThinkingPage() {
 
   const events = progress?.events ?? [];
   const currentStage = progress?.current_stage ?? 1;
-  const isCompleted = progress?.status === "completed";
-  const isFailed = progress?.status === "failed";
+
+  useEffect(() => {
+    if (events.length > 0 && typeof traceEndRef.current?.scrollIntoView === "function") {
+      traceEndRef.current.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    }
+  }, [events.length]);
 
   return (
     <AppShell
-      title="Tailoring in progress"
+      title={isCompleted ? "Tailoring complete" : isFailed ? "Tailoring failed" : "Tailoring in progress"}
       subtitle={`Live LLM reasoning and 4-stage pipeline trace for ${progress?.title || runId}`}
       actions={
         <>
@@ -125,16 +136,20 @@ export default function ThinkingPage() {
               key={label}
               className={`p-4 flex items-center gap-2.5 text-xs font-medium ${
                 done
-                  ? "border-[var(--status-ok-border)] bg-[var(--status-ok-bg)] text-[var(--status-ok)]"
+                  ? "bg-[var(--status-ok-bg)] text-[var(--status-ok)] ring-1 ring-[var(--status-ok-border)]"
                   : active
-                    ? "border-[var(--signal-border)] bg-[var(--signal-soft)] text-[var(--signal)]"
-                    : "text-[var(--ink-muted)]"
+                    ? "bg-[var(--signal-soft)] text-[var(--signal)] ring-1 ring-[var(--signal-border)]"
+                    : isFailed && currentStage === stageNum
+                      ? "bg-[var(--status-danger-bg)] text-[var(--status-danger)] ring-1 ring-[var(--status-danger-border)]"
+                      : "text-[var(--ink-muted)]"
               }`}
             >
               {done ? (
                 <CheckCircle2 className="w-4 h-4 shrink-0" />
               ) : isFailed && currentStage === stageNum ? (
                 <XCircle className="w-4 h-4 shrink-0 text-[var(--status-danger)]" />
+              ) : active ? (
+                <Loader2 className="w-4 h-4 shrink-0 animate-spin" />
               ) : (
                 <BrainCircuit className="w-4 h-4 shrink-0" />
               )}
@@ -152,11 +167,12 @@ export default function ThinkingPage() {
             progress?.model_used ? `Model: ${progress.model_used}` : "Connecting to pipeline..."
           }
           action={
-            <label className="flex items-center gap-2 text-xs text-[var(--ink-secondary)] cursor-pointer">
+            <label className="flex items-center gap-2 text-xs text-[var(--ink-secondary)] cursor-pointer select-none">
               <input
                 type="checkbox"
                 checked={stayOnPage}
                 onChange={(e) => setStayOnPage(e.target.checked)}
+                className="accent-[var(--signal)] w-4 h-4"
               />
               Stay on trace page after completion
             </label>
@@ -173,7 +189,7 @@ export default function ThinkingPage() {
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="font-semibold text-[var(--ink)]">{ev.title}</div>
-                  <div className="flex items-center gap-2 font-mono text-[11px] text-[var(--ink-muted)]">
+                  <div className="flex items-center gap-2 font-mono text-[11px] text-[var(--ink-muted)] tabular-nums">
                     {ev.duration_ms ? <span>{ev.duration_ms}ms</span> : null}
                     <span className="uppercase">{ev.status}</span>
                   </div>
@@ -184,7 +200,7 @@ export default function ThinkingPage() {
                     <summary className="cursor-pointer text-[var(--signal)] font-medium">
                       View model reasoning
                     </summary>
-                    <pre className="mt-2 p-2.5 rounded bg-[var(--surface-subtle)] border border-[var(--border)] whitespace-pre-wrap text-[11px] font-mono">
+                    <pre className="mt-2 p-2.5 rounded bg-[var(--surface-subtle)] border border-[var(--border)] whitespace-pre-wrap [overflow-wrap:anywhere] text-[11px] font-mono">
                       {ev.thinking}
                     </pre>
                   </details>
@@ -192,6 +208,7 @@ export default function ThinkingPage() {
               </div>
             ))
           )}
+          <div ref={traceEndRef} />
         </div>
       </Card>
     </AppShell>

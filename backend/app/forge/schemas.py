@@ -88,7 +88,10 @@ class VerifiedCareerProfile(BaseModel):
     id: str
     user_id: str = "admin"
     version: int = 1
+    is_active: bool = False
     updated_at: str = Field(default_factory=utc_iso)
+    years_of_experience: float | None = None
+    target_titles: list[str] = Field(default_factory=list)
     basics: Basics = Field(default_factory=Basics)
     work: list[WorkEntry] = Field(default_factory=list)
     projects: list[ProjectEntry] = Field(default_factory=list)
@@ -339,6 +342,9 @@ class TailoringRunResult(BaseModel):
     passes_used: int = 1
     review_tex_path: str = ""
     clean_tex_path: str = ""
+    pdf_ready: bool = False
+    pdf_page_count: int | None = None
+    compile_error: str | None = None
     commit_hashes: list[str] = Field(default_factory=list)
 
 

@@ -11,7 +11,7 @@ from app.config import assert_secure_secret_key, settings
 
 logger = logging.getLogger(__name__)
 
-PIPELINE_QUEUES = ("monitor", "process", "notify")
+PIPELINE_QUEUES = ("monitor", "process", "notify", "forge")
 
 celery_app = Celery(
     "autojobs",
@@ -22,6 +22,7 @@ celery_app = Celery(
         "app.workers.monitor_tasks",
         "app.workers.process_tasks",
         "app.workers.notify_tasks",
+        "app.workers.forge_tasks",
     ],
 )
 
@@ -44,6 +45,7 @@ celery_app.conf.update(
         "app.workers.monitor_tasks.*": {"queue": "monitor"},
         "app.workers.process_tasks.*": {"queue": "process"},
         "app.workers.notify_tasks.*": {"queue": "notify"},
+        "app.workers.forge_tasks.*": {"queue": "forge"},
     },
     broker_connection_retry_on_startup=True,
     beat_schedule={

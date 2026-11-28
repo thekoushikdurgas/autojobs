@@ -47,6 +47,7 @@ services:
 
   api:
     <<: *default-logging
+    image: autojobs-backend:latest
     build:
       context: ./backend
       dockerfile: Dockerfile
@@ -84,9 +85,8 @@ services:
 
   worker-monitor:
     <<: *default-logging
-    build:
-      context: ./backend
-      dockerfile: Dockerfile
+    image: autojobs-backend:latest
+    pull_policy: never
     container_name: autojobs_worker_monitor
     env_file:
       - ./backend/.env
@@ -106,9 +106,8 @@ services:
 
   worker-process:
     <<: *default-logging
-    build:
-      context: ./backend
-      dockerfile: Dockerfile
+    image: autojobs-backend:latest
+    pull_policy: never
     container_name: autojobs_worker_process
     env_file:
       - ./backend/.env
@@ -120,17 +119,41 @@ services:
       REDIS_URL: redis://redis:6379/0
       CELERY_BROKER_URL: redis://redis:6379/1
       CELERY_RESULT_BACKEND: redis://redis:6379/2
+    volumes:
+      - autojobs_forge_data:/srv/autojobs/data/forge
     depends_on:
       api:
         condition: service_healthy
     command: celery -A app.workers.celery_app worker -Q process,notify --loglevel=info --concurrency=4
     restart: unless-stopped
 
+  worker-forge:
+    <<: *default-logging
+    image: autojobs-backend:latest
+    pull_policy: never
+    container_name: autojobs_worker_forge
+    env_file:
+      - ./backend/.env
+    environment:
+      RUNNING_IN_DOCKER: "true"
+      RUN_DB_MIGRATIONS: "0"
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-autojobs_dev_pass}@db:5432/${POSTGRES_DB:-autojobs}
+      SYNC_DATABASE_URL: postgresql+psycopg2://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-autojobs_dev_pass}@db:5432/${POSTGRES_DB:-autojobs}
+      REDIS_URL: redis://redis:6379/0
+      CELERY_BROKER_URL: redis://redis:6379/1
+      CELERY_RESULT_BACKEND: redis://redis:6379/2
+    volumes:
+      - autojobs_forge_data:/srv/autojobs/data/forge
+    depends_on:
+      api:
+        condition: service_healthy
+    command: celery -A app.workers.celery_app worker -Q forge --loglevel=info --concurrency=1
+    restart: unless-stopped
+
   beat:
     <<: *default-logging
-    build:
-      context: ./backend
-      dockerfile: Dockerfile
+    image: autojobs-backend:latest
+    pull_policy: never
     container_name: autojobs_beat
     env_file:
       - ./backend/.env

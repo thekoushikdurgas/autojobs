@@ -9,7 +9,6 @@ from sqlalchemy import asc, desc, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_admin
-from app.config import settings
 from app.database import get_db
 from app.models.auth import AdminUser
 from app.models.base import utcnow

@@ -51,8 +51,10 @@ class GenericJsonAdapter(BaseCareerAdapter):
         title = str(_dig(raw_job, fields.get("title", "title")) or "Untitled Role").strip()
         job_id = _dig(raw_job, fields.get("id", "id"))
         desc = _dig(raw_job, fields.get("description", "description")) or _dig(raw_job, "content")
-        if isinstance(desc, str) and "<" in desc and ">" in desc:
-            desc = BeautifulSoup(desc, "lxml").get_text(" ", strip=True)
+        if isinstance(desc, str):
+            from app.adapters.base import clean_html_text
+
+            desc = clean_html_text(desc)
 
         raw_loc = _dig(raw_job, fields.get("location", "location"))
         locations: list[str] = []
@@ -135,8 +137,10 @@ def _extract_jsonld_jobs(soup: BeautifulSoup, source_url: str) -> list[dict[str,
             if not title:
                 continue
             desc = item.get("description")
-            if isinstance(desc, str) and "<" in desc and ">" in desc:
-                desc = BeautifulSoup(desc, "lxml").get_text(" ", strip=True)
+            if isinstance(desc, str):
+                from app.adapters.base import clean_html_text
+
+                desc = clean_html_text(desc)
             locs: list[str] = []
             raw_jl = item.get("jobLocation")
             jl_list = raw_jl if isinstance(raw_jl, list) else ([raw_jl] if isinstance(raw_jl, dict) else [])

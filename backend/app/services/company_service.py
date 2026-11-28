@@ -13,6 +13,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.models.company import Company, CompanySource
+from app.services.maintenance_service import (
+    compute_effective_interval_seconds,
+    get_source_base_interval_seconds,
+    reset_adaptive_backoff,
+)
 from app.services.url_safety import UnsafeURLError, canonicalize_url, validate_public_url
 
 VALID_SOURCE_TYPES = {
@@ -74,6 +79,7 @@ async def create_company(
     careers_url: str,
     source_type: str | None = None,
     config_json: dict[str, Any] | None = None,
+    poll_interval_seconds: int | None = None,
     is_enabled: bool = True,
     notes: str | None = None,
     owner_id: int | None = None,
@@ -102,11 +108,21 @@ async def create_company(
     db.add(company)
     await db.flush()
 
+    source_cfg = dict(config_json or {})
+    if poll_interval_seconds is not None:
+        source_cfg["poll_interval_seconds"] = int(poll_interval_seconds)
+    if "_adaptive_backoff" not in source_cfg:
+        source_cfg = reset_adaptive_backoff(
+            source_cfg,
+            base_interval_sec=get_source_base_interval_seconds(source_cfg, 300),
+            reason="init",
+        )
+
     source = CompanySource(
         company_id=company.id,
         source_type=resolved_type,
         source_url=valid_url,
-        config_json=config_json or {},
+        config_json=source_cfg,
         is_enabled=is_enabled,
     )
     db.add(source)
@@ -124,6 +140,7 @@ async def update_company(
     notes: str | None = None,
     source_type: str | None = None,
     config_json: dict[str, Any] | None = None,
+    poll_interval_seconds: int | None = None,
 ) -> Company:
     if name is not None:
         clean_name = name.strip()
@@ -135,13 +152,6 @@ async def update_company(
         company.careers_url = valid_url
         if company.sources:
             company.sources[0].source_url = valid_url
-    if is_enabled is not None:
-        company.is_enabled = is_enabled
-        for src in company.sources:
-            src.is_enabled = is_enabled
-            if is_enabled:
-                src.consecutive_failures = 0
-                src.last_error = None
     if notes is not None:
         company.notes = notes
     if source_type is not None and company.sources:
@@ -150,7 +160,56 @@ async def update_company(
             raise ValueError(f"Invalid source_type: {source_type}")
         company.sources[0].source_type = st
     if config_json is not None and company.sources:
-        company.sources[0].config_json = config_json
+        prev_cfg = dict(company.sources[0].config_json or {})
+        merged_cfg = dict(config_json)
+        # Preserve internal adaptive backoff state and individual interval unless explicitly overwritten
+        if "_adaptive_backoff" not in merged_cfg and "_adaptive_backoff" in prev_cfg:
+            merged_cfg["_adaptive_backoff"] = prev_cfg["_adaptive_backoff"]
+        if (
+            "poll_interval_seconds" not in merged_cfg
+            and poll_interval_seconds is None
+            and "poll_interval_seconds" in prev_cfg
+        ):
+            merged_cfg["poll_interval_seconds"] = prev_cfg["poll_interval_seconds"]
+        company.sources[0].config_json = merged_cfg
+    if poll_interval_seconds is not None:
+        for src in company.sources:
+            cfg = dict(src.config_json or {})
+            cfg["poll_interval_seconds"] = int(poll_interval_seconds)
+            prev_backoff = cfg.get("_adaptive_backoff")
+            streak = (
+                int(prev_backoff.get("unproductive_streak", 0))
+                if isinstance(prev_backoff, dict)
+                else 0
+            )
+            eff = compute_effective_interval_seconds(
+                int(poll_interval_seconds), cfg, src.consecutive_failures or 0
+            )
+            mult = (
+                int(prev_backoff.get("multiplier", 1))
+                if isinstance(prev_backoff, dict)
+                else 1
+            )
+            cfg["_adaptive_backoff"] = {
+                "unproductive_streak": streak,
+                "multiplier": mult,
+                "base_interval_seconds": int(poll_interval_seconds),
+                "effective_interval_seconds": eff,
+                "reason": "interval_updated",
+            }
+            src.config_json = cfg
+    if is_enabled is not None:
+        company.is_enabled = is_enabled
+        for src in company.sources:
+            src.is_enabled = is_enabled
+            if is_enabled:
+                src.consecutive_failures = 0
+                src.last_error = None
+                src.config_json = reset_adaptive_backoff(
+                    src.config_json,
+                    base_interval_sec=get_source_base_interval_seconds(src.config_json, 300),
+                    reason="reset_reenabled",
+                )
 
     await db.flush()
     return await get_company(db, company.id)  # type: ignore[return-value]

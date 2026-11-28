@@ -7,18 +7,12 @@ from datetime import datetime, timezone
 from typing import Any
 from urllib.parse import urlparse
 
-from bs4 import BeautifulSoup
-
-from app.adapters.base import BaseCareerAdapter, FetchResult, NormalizedJob
+from app.adapters.base import BaseCareerAdapter, FetchResult, NormalizedJob, clean_html_text
 from app.services.http_client import safe_request
 
 
 def _strip_html(val: str | None) -> str | None:
-    if not val:
-        return None
-    if "<" in val and ">" in val:
-        return BeautifulSoup(val, "lxml").get_text("\n", strip=True)
-    return val.strip()
+    return clean_html_text(val)
 
 
 def _parse_iso(val: str | None) -> datetime | None:
@@ -249,6 +243,7 @@ class SmartRecruitersAdapter(BaseCareerAdapter):
 
     async def fetch_jobs(self) -> FetchResult:
         import asyncio as _asyncio
+
         from app.services.http_client import create_safe_client
 
         fetch_details = bool(self.config.get("fetch_details", True))

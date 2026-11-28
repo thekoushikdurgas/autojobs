@@ -74,16 +74,18 @@ export function SortableTh({
     <th
       scope="col"
       aria-sort={ariaSort}
-      className={`px-4 py-3 font-medium whitespace-nowrap ${align === "right" ? "text-right" : "text-left"
-        } ${className}`}
+      className={`px-4 py-3 font-medium whitespace-nowrap ${
+        align === "right" ? "text-right" : "text-left"
+      } ${className}`}
     >
       <button
         type="button"
         onClick={onSort}
-        className={`group inline-flex items-center gap-1.5 cursor-pointer select-none rounded-[var(--radius-sm)] py-0.5 -my-0.5 transition-colors duration-150 ${direction
+        className={`group inline-flex items-center gap-1.5 cursor-pointer select-none rounded-[var(--radius-sm)] py-0.5 -my-0.5 transition-colors duration-150 ${
+          direction
             ? "text-[var(--ink)] font-semibold"
             : "text-[var(--ink-secondary)] hover:text-[var(--ink)]"
-          } ${align === "right" ? "flex-row-reverse" : ""}`}
+        } ${align === "right" ? "flex-row-reverse" : ""}`}
       >
         <span>{label}</span>
         <SortIcon direction={direction} />
@@ -190,10 +192,11 @@ export function Pagination({
                 aria-label={`Page ${item + 1}`}
                 aria-current={item === page ? "page" : undefined}
                 onClick={() => onPageChange(item)}
-                className={`min-w-[30px] h-[30px] px-2 rounded-[var(--radius-sm)] text-xs font-medium tabular-nums transition-colors duration-150 cursor-pointer ${item === page
+                className={`min-w-[34px] h-[34px] px-2 rounded-[var(--radius-sm)] text-xs font-medium tabular-nums transition-[background-color,color,border-color] duration-150 cursor-pointer ${
+                  item === page
                     ? "bg-[var(--signal)] text-white border border-[var(--signal)] shadow-[var(--shadow-xs)]"
                     : "bg-[var(--surface)] text-[var(--ink-secondary)] border border-[var(--border)] hover:bg-[var(--surface-subtle)] hover:text-[var(--ink)]"
-                  }`}
+                }`}
               >
                 {item + 1}
               </button>

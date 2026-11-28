@@ -1,0 +1,632 @@
+import type {
+  AppSettings,
+  Company,
+  JobDetail,
+  JobListItem,
+  MonitoringOverview,
+  MonitoringRun,
+  NotificationLog,
+  NotificationOutbox,
+} from "@/lib/types";
+import type {
+  ForgeHealthResponse,
+  ForgeSettingsResponse,
+  RunDetailResponse,
+  RunListItem,
+  RunListSummary,
+  RunProgress,
+  VerifiedCareerProfile,
+} from "@/lib/forge-types";
+
+export const LONG_UNBREAKABLE_URL =
+  "https://careers.hyper-global-enterprise-systems-international-holdings.example.com/departments/distributed-platform-infrastructure/requisitions/REQ-2026-99887766554433221100AABBCCDDEEFF?utm_source=autojobs_monitor&utm_campaign=very_long_tracking_token_without_spaces_1234567890abcdef";
+
+export const LONG_ERROR_MESSAGE =
+  "HTTP 502 Bad Gateway while fetching https://boards-api.greenhouse.io/v1/boards/extremely-long-company-slug-with-no-natural-breakpoints/jobs?content=true — upstream TLS handshake timed out after 30000ms (retry 4/5, request_id=req_0192837465abcdef9876543210fedcba)";
+
+export const WORST_CASE_OVERVIEW: MonitoringOverview = {
+  total_companies: 128,
+  active_companies: 121,
+  total_jobs: 4892,
+  open_jobs: 1347,
+  eligible_jobs: 412,
+  high_match_jobs: 39,
+  alerts_sent_24h: 14,
+  failing_sources: 3,
+  worker_heartbeat: {
+    alive: true,
+    last_heartbeat: "2026-11-28T03:45:00Z",
+    workers: {
+      monitor: { alive: true, last_heartbeat: "2026-11-28T03:45:00Z" },
+      process: { alive: true, last_heartbeat: "2026-11-28T03:44:50Z" },
+    },
+  },
+};
+
+export const WORST_CASE_FORGE_HEALTH: ForgeHealthResponse = {
+  status: "ok",
+  default_model: "openai/gpt-5.4-mini",
+  default_provider: "openai",
+  available_models: ["openai/gpt-5.4-mini", "ollama/qwen2.5:14b"],
+  models: [
+    { model: "openai/gpt-5.4-mini", provider: "openai", has_api_key: true },
+    { model: "ollama/qwen2.5:14b", provider: "ollama", has_api_key: true },
+  ],
+  latex_compiler: "tectonic",
+};
+
+export const WORST_CASE_JOBS: JobListItem[] = [
+  {
+    id: 101,
+    company_id: 1,
+    company_name:
+      "Vandenberghe-Żółć Quantum Distributed Cloud Infrastructure & Applied AI Systems Pvt. Ltd.",
+    source_job_id: "REQ-2026-ULTRA-LONG-IDENTIFIER-99887766554433221100",
+    title:
+      "Principal Staff Senior Founding Full-Stack & Distributed Platform Systems Architect (Real-Time Telemetry, Multi-Region Kubernetes, LLM Inference Pipelines, High-Throughput Event Streaming)",
+    locations: [
+      "Bengaluru, Karnataka, India",
+      "Hyderabad, Telangana, India",
+      "Remote — Worldwide (APAC / EMEA / Americas Overlap)",
+      "München, Bavaria, Germany",
+    ],
+    work_mode: "remote",
+    employment_type: "Full-time",
+    experience_text: "8+ years",
+    job_url: LONG_UNBREAKABLE_URL,
+    apply_url: LONG_UNBREAKABLE_URL,
+    status: "open",
+    repost_of_job_id: null,
+    location_eligibility: "eligible",
+    location_reason: "Matches India + Worldwide Remote policy",
+    first_seen_at: "2026-11-27T10:00:00Z",
+    last_seen_at: "2026-11-28T03:30:00Z",
+    latest_score: 91.4,
+    is_eligible_for_alert: true,
+    latest_tailoring_run: {
+      run_id: "run_ultra_long_id_01",
+      run_status: "completed",
+      coverage_score: 88,
+      quality_score: 94,
+      factual_status: "PASS",
+      pdf_ready: true,
+    },
+  },
+  {
+    id: 102,
+    company_id: 2,
+    company_name: "Éclair Labs",
+    source_job_id: null,
+    title: "Backend Engineer — Sparse Optional Fields Case",
+    locations: [],
+    work_mode: "unknown",
+    employment_type: null,
+    experience_text: null,
+    job_url: null,
+    apply_url: null,
+    status: "open",
+    repost_of_job_id: null,
+    location_eligibility: "needs_review",
+    location_reason: null,
+    first_seen_at: "2026-11-28T01:00:00Z",
+    last_seen_at: "2026-11-28T03:00:00Z",
+    latest_score: null,
+    is_eligible_for_alert: false,
+    latest_tailoring_run: null,
+  },
+];
+
+export const WORST_CASE_JOB_DETAIL: JobDetail = {
+  ...WORST_CASE_JOBS[0],
+  description: `We are seeking a Principal Architect to own multi-region reliability.\nReference spec: ${LONG_UNBREAKABLE_URL}\nRequirements: Python, TypeScript, PostgreSQL, Kubernetes, OpenTelemetry.`,
+  required_skills: [
+    "Python",
+    "TypeScript",
+    "PostgreSQL",
+    "Kubernetes",
+    "Distributed Systems",
+    "OpenTelemetry",
+  ],
+  preferred_skills: ["Rust", "ClickHouse", "eBPF"],
+  source_published_at: "2026-11-26T08:00:00Z",
+  closed_at: null,
+  latest_match: {
+    id: 501,
+    profile_version: 7,
+    total_score: 91.4,
+    skills_score: 95,
+    responsibilities_score: 88,
+    experience_score: 90,
+    title_score: 86,
+    matched_skills_json: ["Python", "TypeScript", "PostgreSQL", "Kubernetes"],
+    missing_skills_json: ["eBPF"],
+    mandatory_blockers_json: [],
+    explanation_json: {
+      formula: "0.45*skills + 0.25*responsibilities + 0.15*experience + 0.15*title",
+      priority_tier: "high",
+    },
+    is_eligible_for_alert: true,
+    scored_at: "2026-11-28T03:00:00Z",
+  },
+  snapshots: [
+    {
+      id: 1,
+      title: WORST_CASE_JOBS[0].title,
+      description: "Initial captured snapshot",
+      locations_json: WORST_CASE_JOBS[0].locations,
+      work_mode: "remote",
+      apply_url: LONG_UNBREAKABLE_URL,
+      content_hash: "sha256_99887766554433221100aabbccddeeff00112233445566778899aabbccddeeff",
+      captured_at: "2026-11-27T10:00:00Z",
+    },
+  ],
+  events: [
+    {
+      id: 1,
+      event_type: "discovered",
+      details_json: { source: "greenhouse" },
+      created_at: "2026-11-27T10:00:00Z",
+    },
+  ],
+};
+
+export const WORST_CASE_COMPANIES: Company[] = [
+  {
+    id: 1,
+    name: "Vandenberghe-Żółć Quantum Distributed Cloud Infrastructure Pvt. Ltd.",
+    slug: "vandenberghe-zolc-quantum",
+    careers_url: LONG_UNBREAKABLE_URL,
+    is_enabled: true,
+    notes: "Watchlist flagship employer with very long careers URL.",
+    created_at: "2026-10-01T00:00:00Z",
+    updated_at: "2026-11-28T02:00:00Z",
+    sources: [
+      {
+        id: 11,
+        company_id: 1,
+        source_type: "greenhouse",
+        source_url: LONG_UNBREAKABLE_URL,
+        config_json: {},
+        is_enabled: true,
+        last_attempt_at: "2026-11-28T03:00:00Z",
+        last_success_at: "2026-11-27T21:00:00Z",
+        last_error: LONG_ERROR_MESSAGE,
+        consecutive_failures: 4,
+        last_raw_html_hash: "abc123",
+        last_listing_hash: "def456",
+      },
+    ],
+  },
+  {
+    id: 2,
+    name: "Éclair Labs",
+    slug: "eclair-labs",
+    careers_url: "https://eclair.example.com/careers",
+    is_enabled: false,
+    notes: null,
+    created_at: "2026-11-01T00:00:00Z",
+    updated_at: "2026-11-20T00:00:00Z",
+    sources: [],
+  },
+];
+
+export const WORST_CASE_MONITORING_RUNS: MonitoringRun[] = [
+  {
+    id: 901,
+    company_source_id: 11,
+    company_name: WORST_CASE_COMPANIES[0].name,
+    source_type: "greenhouse",
+    status: "failed",
+    started_at: "2026-11-28T03:00:00Z",
+    finished_at: "2026-11-28T03:00:31Z",
+    duration_ms: 31042,
+    jobs_discovered: 0,
+    jobs_inserted: 0,
+    jobs_updated: 0,
+    jobs_closed: 0,
+    jobs_reposted: 0,
+    error_message: LONG_ERROR_MESSAGE,
+  },
+  {
+    id: 902,
+    company_source_id: 12,
+    company_name: "Éclair Labs",
+    source_type: "lever",
+    status: "success",
+    started_at: "2026-11-28T02:55:00Z",
+    finished_at: "2026-11-28T02:55:03Z",
+    duration_ms: 2840,
+    jobs_discovered: 18,
+    jobs_inserted: 3,
+    jobs_updated: 2,
+    jobs_closed: 1,
+    jobs_reposted: 0,
+    error_message: null,
+  },
+];
+
+export const WORST_CASE_OUTBOX: NotificationOutbox[] = [
+  {
+    id: 301,
+    job_event_id: 1,
+    job_posting_id: 101,
+    channel: "telegram",
+    idempotency_key: "telegram:101:discovered:20261128",
+    payload_json: { title: WORST_CASE_JOBS[0].title },
+    status: "failed",
+    attempt_count: 3,
+    next_retry_at: "2026-11-28T04:15:00Z",
+    last_error: LONG_ERROR_MESSAGE,
+    created_at: "2026-11-28T03:05:00Z",
+    updated_at: "2026-11-28T03:15:00Z",
+  },
+];
+
+export const WORST_CASE_NOTIFICATION_LOGS: NotificationLog[] = [
+  {
+    id: 401,
+    outbox_id: 301,
+    job_posting_id: 101,
+    channel: "telegram",
+    status: "failed",
+    http_status: 502,
+    external_message_id: null,
+    error_message: LONG_ERROR_MESSAGE,
+    sent_at: "2026-11-28T03:15:00Z",
+  },
+];
+
+export const WORST_CASE_SETTINGS: AppSettings = {
+  monitoring_interval_seconds: 900,
+  match_threshold: 65,
+  score_weights: {
+    skills: 0.45,
+    responsibilities: 0.25,
+    experience: 0.15,
+    title: 0.15,
+  },
+  location_policy: {
+    include_india: true,
+    include_worldwide_remote: true,
+    exclude_non_india_onsite_hybrid: true,
+    unknown_location_policy: "needs_review",
+    custom_allowed_locations: ["Singapore", "Dubai"],
+  },
+  closure_confirmation_runs: 2,
+  notify_on_material_update: true,
+  notify_on_tailoring_complete: true,
+  display_timezone: "Asia/Kolkata",
+  telegram: {
+    telegram_token_configured: true,
+    telegram_chat_id_configured: true,
+    telegram_token_source: "ui",
+    telegram_chat_id_source: "ui",
+    telegram_chat_id: "-1001234567890",
+  },
+};
+
+export const WORST_CASE_FORGE_SETTINGS: ForgeSettingsResponse = {
+  default_model: "openai/gpt-5.4-mini",
+  ollama_url: "http://localhost:11434",
+  ollama_num_ctx: 16384,
+  models: [
+    {
+      model: "openai/gpt-5.4-mini",
+      provider: "openai",
+      base_url: "https://api.openai.com/v1",
+      has_api_key: true,
+    },
+  ],
+  providers: [
+    {
+      name: "openai",
+      base_url: "https://api.openai.com/v1",
+      api_key_env: "OPENAI_API_KEY",
+      structured_output: "json_schema",
+      has_api_key: true,
+      masked_api_key: "sk-••••••9a2f",
+      models: ["openai/gpt-5.4-mini", "openai/gpt-5.4"],
+    },
+  ],
+};
+
+export const WORST_CASE_PROFILE: VerifiedCareerProfile = {
+  id: "prof_01",
+  user_id: "default",
+  version: 7,
+  is_active: true,
+  updated_at: "2026-11-28T02:30:00Z",
+  years_of_experience: 6,
+  target_titles: ["Staff Backend Engineer", "Distributed Systems Engineer"],
+  basics: {
+    name: "Łukasz Żółć-Vandenberghe",
+    headline: "Staff Backend & Distributed Platform Engineer",
+    email: "lukasz.extremely.long.address.for.overflow.testing@distributed-systems.example.com",
+    phone: "+91 98765 43210",
+    location: "Bengaluru, India",
+    linkedin: "https://linkedin.com/in/lukasz-zolc-vandenberghe",
+    github: "https://github.com/lukasz-zolc-vandenberghe",
+    summary:
+      "Distributed systems engineer specializing in Python, TypeScript, PostgreSQL, and low-latency Kubernetes data pipelines.",
+  },
+  work: [
+    {
+      id: "work_1",
+      company: "Acme Cloud Infrastructure",
+      title: "Senior Backend Engineer",
+      location: "Bengaluru, India",
+      start_date: "2023-01",
+      end_date: "Present",
+      bullets: [
+        {
+          id: "b_1",
+          entry_id: "work_1",
+          text: "Reduced p99 ingestion latency by 48% across 120k events/sec Kafka pipelines using Go and PostgreSQL partitioning.",
+          technologies: ["Go", "Kafka", "PostgreSQL"],
+          impact_metric: "48% p99 latency reduction",
+          verified: true,
+        },
+        {
+          id: "b_2",
+          entry_id: "work_1",
+          text: "Built OpenTelemetry tracing and SLO alerting across 14 production microservices.",
+          technologies: ["OpenTelemetry", "Kubernetes"],
+          verified: false,
+        },
+      ],
+    },
+  ],
+  projects: [
+    {
+      id: "proj_1",
+      name: "AutoJobs Resume Forge",
+      role: "Creator",
+      url: "https://github.com/example/autojobs",
+      start_date: "2025-01",
+      end_date: "Present",
+      technologies: ["Next.js", "FastAPI", "PostgreSQL"],
+      bullets: [
+        {
+          id: "pb_1",
+          entry_id: "proj_1",
+          text: "Architected factual-guarded resume tailoring workbench with LaTeX compilation and Git revision history.",
+          verified: true,
+        },
+      ],
+    },
+  ],
+  education: [
+    {
+      id: "edu_1",
+      institution: "Indian Institute of Technology",
+      degree: "B.Tech",
+      field: "Computer Science & Engineering",
+      start_date: "2016",
+      end_date: "2020",
+      score: "9.1 CGPA",
+    },
+  ],
+  skills: [
+    { category: "Languages", items: ["Python", "TypeScript", "Go", "SQL"] },
+    { category: "Infrastructure", items: ["Kubernetes", "PostgreSQL", "Kafka", "OpenTelemetry"] },
+  ],
+};
+
+export const WORST_CASE_RUNS: RunListItem[] = [
+  {
+    run_id: "run_ultra_long_id_01",
+    company: WORST_CASE_JOBS[0].company_name,
+    title: WORST_CASE_JOBS[0].title,
+    submitted_at: "2026-11-28T02:10:00Z",
+    status: "Saved",
+    run_status: "completed",
+    current_stage: 7,
+    coverage: 88,
+    quality: 94,
+    factual_status: "PASS",
+    passes_used: 2,
+    remaining_gaps: ["eBPF"],
+    job_posting_id: 101,
+    job_match_score: 91.4,
+    job_status: "open",
+    apply_url: LONG_UNBREAKABLE_URL,
+    locations: WORST_CASE_JOBS[0].locations,
+    trigger_source: "auto_65",
+    pdf_ready: true,
+    pdf_page_count: 1,
+    error_message: null,
+  },
+  {
+    run_id: "run_failed_02",
+    company: "Éclair Labs",
+    title: "Staff Platform Engineer",
+    submitted_at: "2026-11-27T18:00:00Z",
+    status: "Saved",
+    run_status: "failed",
+    current_stage: 3,
+    coverage: 0,
+    quality: 0,
+    factual_status: "REVIEW_REQUIRED",
+    passes_used: 1,
+    remaining_gaps: [],
+    job_posting_id: 102,
+    job_match_score: 68.0,
+    job_status: "open",
+    trigger_source: "manual",
+    pdf_ready: false,
+    error_message: LONG_ERROR_MESSAGE,
+  },
+];
+
+export const WORST_CASE_RUN_SUMMARY: RunListSummary = {
+  total_runs: 2,
+  completed_count: 1,
+  running_count: 0,
+  failed_count: 1,
+  pdf_ready_count: 1,
+  applied_count: 0,
+  pending_65_jobs_count: 1,
+};
+
+export const WORST_CASE_RUN_DETAIL: RunDetailResponse = {
+  result: {
+    run_id: "run_ultra_long_id_01",
+    job: {
+      id: "job_101",
+      user_id: "default",
+      company: WORST_CASE_JOBS[0].company_name,
+      title: WORST_CASE_JOBS[0].title,
+      location: "Bengaluru, India",
+      source_url: LONG_UNBREAKABLE_URL,
+      raw_text: WORST_CASE_JOB_DETAIL.description ?? "",
+      submitted_at: "2026-11-28T02:10:00Z",
+    },
+    analysis: {
+      job_id: "job_101",
+      role_title: "Principal Distributed Platform Architect",
+      seniority: "Staff+",
+      mandatory_skills: ["Python", "TypeScript", "PostgreSQL", "Kubernetes"],
+      preferred_skills: ["eBPF"],
+      responsibilities: ["Own multi-region telemetry and reliability"],
+      keywords: ["Python", "TypeScript", "PostgreSQL", "Kubernetes", "OpenTelemetry"],
+      requirements: [],
+    },
+    match_plan: {
+      skill_gaps: {
+        existing: ["Python", "TypeScript", "PostgreSQL", "Kubernetes"],
+        supported_by_profile: ["OpenTelemetry"],
+        gaps: ["eBPF"],
+      },
+      selected_bullet_ids: ["b_1", "b_2"],
+      prioritized_tech: ["PostgreSQL", "Kubernetes", "OpenTelemetry"],
+    },
+    initial_eval: {
+      stage: "initial",
+      summary: "Strong baseline match with minor telemetry keyword phrasing gap.",
+      strengths: ["Proven Kafka & PostgreSQL scale"],
+      findings: [],
+    },
+    baseline_score: {
+      requirement_coverage: {
+        overall: 74,
+        keyword_match: 72,
+        skills_coverage: 78,
+        title_match: 80,
+        section_completeness: 90,
+        date_consistency: 100,
+        matched_keywords: ["Python", "PostgreSQL"],
+        injectable_keywords: ["OpenTelemetry"],
+        missing_keywords: ["eBPF"],
+      },
+      resume_quality: { score: 86, issues: [] },
+      factual_confidence: { status: "PASS", violations: [] },
+    },
+    tailored_resume: {
+      id: "tr_01",
+      profile_id: "prof_01",
+      job_id: "job_101",
+      pass_number: 2,
+      basics: WORST_CASE_PROFILE.basics,
+      summary:
+        "Staff Distributed Systems Engineer specializing in multi-region Kubernetes, PostgreSQL, and OpenTelemetry pipelines.",
+      original_summary: WORST_CASE_PROFILE.basics.summary,
+      work: [
+        {
+          source_entry_id: "work_1",
+          company: "Acme Cloud Infrastructure",
+          title: "Senior Backend Engineer",
+          location: "Bengaluru, India",
+          start_date: "2023-01",
+          end_date: "Present",
+          bullets: [
+            {
+              source_entry_id: "work_1",
+              source_bullet_id: "b_1",
+              original_text: WORST_CASE_PROFILE.work[0].bullets[0].text,
+              tailored_text:
+                "Cut p99 telemetry ingestion latency by 48% across 120k events/sec Kafka pipelines backed by partitioned PostgreSQL.",
+              change_type: "reworded",
+              selection_reason: "Directly evidences high-throughput event streaming.",
+            },
+          ],
+        },
+      ],
+      projects: [],
+      education: WORST_CASE_PROFILE.education,
+      skills: WORST_CASE_PROFILE.skills,
+      updated_at: "2026-11-28T02:15:00Z",
+    },
+    final_score: {
+      requirement_coverage: {
+        overall: 88,
+        keyword_match: 86,
+        skills_coverage: 90,
+        title_match: 88,
+        section_completeness: 95,
+        date_consistency: 100,
+        matched_keywords: ["Python", "TypeScript", "PostgreSQL", "Kubernetes", "OpenTelemetry"],
+        injectable_keywords: [],
+        missing_keywords: ["eBPF"],
+      },
+      resume_quality: { score: 94, issues: [] },
+      factual_confidence: { status: "PASS", violations: [] },
+    },
+    final_eval: {
+      stage: "final",
+      summary: "All core requirements covered with zero factual violations.",
+      strengths: ["Strong quantified latency impact"],
+      findings: [],
+    },
+    remaining_gaps: ["eBPF"],
+    passes_used: 2,
+    commit_hashes: ["abc1234", "def5678"],
+  },
+  meta: {
+    run_id: "run_ultra_long_id_01",
+    status: "Saved",
+    notes: "Ready for submission",
+    updated_at: "2026-11-28T02:16:00Z",
+    job_posting_id: 101,
+  },
+  review_tex: "% Review LaTeX\n\\documentclass{article}\n\\begin{document}Hello\\end{document}",
+  clean_tex: "% Clean LaTeX\n\\documentclass{article}\n\\begin{document}Hello\\end{document}",
+  revisions: [
+    { hash: "def567890123", message: "Pass 2: refine telemetry phrasing", timestamp: "2026-11-28T02:15:00Z" },
+    { hash: "abc123456789", message: "Pass 1: initial tailoring draft", timestamp: "2026-11-28T02:12:00Z" },
+  ],
+  has_review_pdf: true,
+  has_clean_pdf: true,
+  latex_compiler: "tectonic",
+};
+
+export const WORST_CASE_RUN_PROGRESS_COMPLETED: RunProgress = {
+  run_id: "run_ultra_long_id_01",
+  company: WORST_CASE_JOBS[0].company_name,
+  title: WORST_CASE_JOBS[0].title,
+  model_used: "openai/gpt-5.4-mini",
+  status: "completed",
+  current_stage: 7,
+  started_at: "2026-11-28T02:10:00Z",
+  finished_at: "2026-11-28T02:10:42Z",
+  events: [
+    {
+      timestamp: "2026-11-28T02:10:02Z",
+      phase: "jd_analysis",
+      step: 1,
+      title: "Analyze job description",
+      status: "completed",
+      model: "openai/gpt-5.4-mini",
+      duration_ms: 1850,
+      detail: "Extracted 5 mandatory skills and 1 preferred skill.",
+    },
+    {
+      timestamp: "2026-11-28T02:10:42Z",
+      phase: "latex_compile",
+      step: 7,
+      title: "Compile review & clean PDFs",
+      status: "completed",
+      duration_ms: 2100,
+      detail: "Compiled 1-page PDF cleanly with tectonic.",
+    },
+  ],
+};

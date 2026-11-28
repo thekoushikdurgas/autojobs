@@ -3,9 +3,13 @@
 from __future__ import annotations
 
 import copy
+import json
 import os
+import time
+from pathlib import Path
 from typing import Any
 
+import httpx
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings as env_settings
@@ -15,6 +19,46 @@ from app.services.settings_service import _decrypt_secret, _encrypt_secret
 
 FORGE_LLM_CONFIG_KEY = "forge_llm_config"
 FORGE_LLM_SECRETS_KEY = "forge_llm_secrets_enc"
+
+# Substrings identifying non-chat / non-text-completion models returned by /v1/models
+_NON_CHAT_MODEL_TOKENS = (
+    "embed",
+    "nvclip",
+    "rerank",
+    "nemoretriever",
+    "nemoguard",
+    "safety-guard",
+    "content-safety",
+    "moderation",
+    "video-detector",
+    "gliner",
+    "whisper",
+    "tts-",
+    "dall-e",
+    "imagen",
+    "veo-",
+    "transcribe",
+    "riva-translate",
+    "starcoder2",
+    "ising-calibration",
+    "babbage",
+    "davinci",
+    "aqa",
+)
+
+# region agent log
+_DBG_LOG_PATH = Path(r"e:\durgas\durgas_ai\Autojobs\.cursor\debug-8be64c.log")
+
+
+def _dbg_log(hypothesis_id: str, location: str, message: str, data: dict[str, Any], run_id: str = "run1") -> None:
+    try:
+        if not _DBG_LOG_PATH.parent.exists():
+            return
+        with _DBG_LOG_PATH.open("a", encoding="utf-8") as fh:
+            fh.write(json.dumps({"sessionId": "8be64c", "runId": run_id, "hypothesisId": hypothesis_id, "location": location, "message": message, "data": data, "timestamp": int(time.time() * 1000)}) + "\n")
+    except Exception:
+        pass
+# endregion
 
 DEFAULT_PROVIDERS_CONFIG: dict[str, Any] = {
     "default_model": env_settings.FORGE_DEFAULT_MODEL or "qwen2.5:7b",
@@ -238,6 +282,129 @@ async def update_forge_settings(
     return await build_settings_response(db)
 
 
+def _normalize_model_id(provider: str, raw_id: str) -> str:
+    mid = (raw_id or "").strip()
+    if provider == "gemini" and mid.startswith("models/"):
+        mid = mid[len("models/") :]
+    return mid
+
+
+def _is_chat_capable_model(model_id: str, raw_entry: dict[str, Any] | None = None) -> bool:
+    low = (model_id or "").strip().lower()
+    if not low:
+        return False
+    for tok in _NON_CHAT_MODEL_TOKENS:
+        if tok in low:
+            return False
+    if raw_entry and isinstance(raw_entry, dict):
+        mtype = str(raw_entry.get("model_type") or "").strip().lower()
+        if mtype in ("embedding", "rerank", "audio", "image", "video", "moderation"):
+            return False
+    return True
+
+
+async def fetch_provider_models(
+    provider: str,
+    base_url: str,
+    api_key: str = "",
+    timeout_s: float = 15.0,
+) -> tuple[list[dict[str, Any]], str | None]:
+    """Query an OpenAI-compatible /models endpoint (or Ollama /api/tags) and return chat-capable models."""
+    prov = (provider or "").strip().lower()
+    clean_base = (base_url or "").strip().rstrip("/")
+    if not clean_base:
+        return [], "Provider base_url is empty"
+
+    headers: dict[str, str] = {"Accept": "application/json"}
+    if api_key and api_key.strip():
+        headers["Authorization"] = f"Bearer {api_key.strip()}"
+
+    urls_to_try = [f"{clean_base}/models"]
+    if prov == "ollama":
+        ollama_root = clean_base[:-3] if clean_base.endswith("/v1") else clean_base
+        urls_to_try.append(f"{ollama_root}/api/tags")
+
+    last_err: str | None = None
+    raw_items: list[dict[str, Any]] = []
+
+    async with httpx.AsyncClient(timeout=timeout_s) as client:
+        for url in urls_to_try:
+            try:
+                resp = await client.get(url, headers=headers)
+                if resp.status_code >= 400:
+                    snippet = resp.text[:200].strip()
+                    last_err = f"HTTP {resp.status_code} from {url}: {snippet}"
+                    continue
+                payload = resp.json()
+                if isinstance(payload, dict) and isinstance(payload.get("data"), list):
+                    raw_items = [x for x in payload["data"] if isinstance(x, dict)]
+                    last_err = None
+                    break
+                if isinstance(payload, dict) and isinstance(payload.get("models"), list):
+                    raw_items = [
+                        {"id": x.get("name") or x.get("model") or x.get("id"), **x}
+                        for x in payload["models"]
+                        if isinstance(x, dict)
+                    ]
+                    last_err = None
+                    break
+                if isinstance(payload, list):
+                    raw_items = [x for x in payload if isinstance(x, dict)]
+                    last_err = None
+                    break
+                last_err = f"Unexpected JSON shape from {url}"
+            except Exception as exc:
+                last_err = f"{type(exc).__name__}: {exc}"
+
+    discovered: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    filtered_out: list[str] = []
+    for item in raw_items:
+        raw_id = str(item.get("id") or item.get("name") or "").strip()
+        mid = _normalize_model_id(prov, raw_id)
+        if not mid or mid in seen:
+            continue
+        if not _is_chat_capable_model(mid, item):
+            filtered_out.append(mid)
+            continue
+        seen.add(mid)
+        discovered.append(
+            {
+                "id": mid,
+                "supports_structured_output": bool(item.get("supports_structured_output", False)),
+                "supports_thinking": bool(item.get("supports_thinking", False)),
+                "context_window": item.get("context_window"),
+            }
+        )
+
+    discovered.sort(key=lambda x: x["id"])
+    # region agent log
+    _dbg_log("H1/H2", "settings_store.py:fetch_provider_models", "Fetched provider models", {"provider": prov, "raw_count": len(raw_items), "chat_count": len(discovered), "filtered_out_count": len(filtered_out), "warning": last_err})
+    # endregion
+    return discovered, last_err
+
+
+def _merge_discovered_models(
+    entry: dict[str, Any],
+    discovered: list[dict[str, Any]],
+) -> list[str]:
+    """Merge discovered chat models into provider entry['models'], preserving custom params."""
+    models_map: dict[str, Any] = entry.setdefault("models", {})
+    added: list[str] = []
+    for item in discovered:
+        mid = item["id"]
+        if mid in models_map:
+            continue
+        params: dict[str, Any] = {
+            "temperature": 0.1,
+            "top_p": 0.9,
+            "max_tokens": 16384 if item.get("supports_thinking") else 8192,
+        }
+        models_map[mid] = params
+        added.append(mid)
+    return added
+
+
 async def upsert_provider_endpoint(
     db: AsyncSession,
     *,
@@ -250,6 +417,7 @@ async def upsert_provider_endpoint(
     temperature: float | None = None,
     max_tokens: int | None = None,
     set_as_default: bool = False,
+    auto_fetch_models: bool = True,
 ) -> dict[str, Any]:
     prov_name = (provider or "nvidia").strip().lower()
     cfg = await get_providers_config(db)
@@ -260,7 +428,7 @@ async def upsert_provider_endpoint(
     if prov_name == "nvidia":
         entry.setdefault("base_url", "https://integrate.api.nvidia.com/v1")
         entry.setdefault("api_key_env", "NVIDIA_API_KEY")
-        entry.setdefault("structured_output", "json_object")
+        entry.setdefault("structured_output", "none")
 
     if base_url and base_url.strip():
         entry["base_url"] = base_url.strip().rstrip("/")
@@ -291,9 +459,64 @@ async def upsert_provider_endpoint(
         if set_as_default:
             cfg["default_model"] = model_id
 
+    model_sync: dict[str, Any] | None = None
+    if auto_fetch_models:
+        resolved_key = ""
+        if api_key and api_key.strip():
+            resolved_key = api_key.strip()
+        elif entry.get("api_key_env"):
+            resolved_key = await resolve_api_key(db, str(entry["api_key_env"]))
+        should_fetch = bool(resolved_key) or prov_name == "ollama"
+        if should_fetch:
+            discovered, warn = await fetch_provider_models(
+                prov_name, str(entry.get("base_url") or ""), resolved_key
+            )
+            added = _merge_discovered_models(entry, discovered)
+            model_sync = {
+                "provider": prov_name,
+                "fetched_count": len(discovered),
+                "added_count": len(added),
+                "total_provider_models": len(entry.get("models") or {}),
+                "warning": warn,
+            }
+
     providers[prov_name] = entry
     await save_providers_config(db, cfg)
-    return await build_settings_response(db)
+    resp = await build_settings_response(db)
+    if model_sync is not None:
+        resp["model_sync"] = model_sync
+    return resp
+
+
+async def sync_provider_models(db: AsyncSession, provider: str) -> dict[str, Any]:
+    """Explicitly refresh available chat models from a configured provider's /models endpoint."""
+    prov_name = (provider or "").strip().lower()
+    cfg = await get_providers_config(db)
+    providers = cfg.setdefault("providers", {})
+    entry = copy.deepcopy(providers.get(prov_name) or {})
+    if not entry or not entry.get("base_url"):
+        raise KeyError(f"provider {prov_name!r} is not configured")
+
+    api_key_env = str(entry.get("api_key_env") or "")
+    resolved_key = await resolve_api_key(db, api_key_env) if api_key_env else ""
+    if api_key_env and not resolved_key:
+        raise ValueError(f"Provider {prov_name!r} requires API key ({api_key_env}) before refreshing models")
+
+    discovered, warn = await fetch_provider_models(
+        prov_name, str(entry.get("base_url") or ""), resolved_key
+    )
+    added = _merge_discovered_models(entry, discovered)
+    providers[prov_name] = entry
+    await save_providers_config(db, cfg)
+    resp = await build_settings_response(db)
+    resp["model_sync"] = {
+        "provider": prov_name,
+        "fetched_count": len(discovered),
+        "added_count": len(added),
+        "total_provider_models": len(entry.get("models") or {}),
+        "warning": warn,
+    }
+    return resp
 
 
 async def remove_provider_key(db: AsyncSession, provider: str) -> dict[str, Any]:

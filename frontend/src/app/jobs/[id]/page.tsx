@@ -6,55 +6,21 @@ import { useEffect, useState } from "react";
 import { AlertTriangle, ArrowLeft, ExternalLink, FileCode2 } from "lucide-react";
 import { AppShell } from "@/components/shell/AppShell";
 import { EligibilityBadge, ScoreBadge } from "@/components/ui/ScoreBadge";
+import { ScoreBar } from "@/components/ui/ScoreBar";
 import {
   Card,
   CardHeader,
+  EmptyState,
   Skeleton,
+  StatusBanner,
   StatusPill,
   buttonClasses,
 } from "@/components/ui/primitives";
-import { apiFetch } from "@/lib/api";
+import { ApiError, apiFetch } from "@/lib/api";
 import { forgeApi } from "@/lib/forge-api";
 import type { RunListItem } from "@/lib/forge-types";
 import { formatIST } from "@/lib/format";
 import type { JobDetail, JobMatch } from "@/lib/types";
-
-function ScoreBar({
-  label,
-  weight,
-  value,
-}: {
-  label: string;
-  weight: string;
-  value: number;
-}) {
-  const clamped = Math.min(100, Math.max(0, value));
-  const barTone =
-    clamped >= 80
-      ? "bg-[var(--status-ok)]"
-      : clamped >= 65
-        ? "bg-[var(--signal)]"
-        : "bg-[var(--status-warn)]";
-
-  return (
-    <div>
-      <div className="flex justify-between text-xs mb-1.5">
-        <span className="font-medium text-[var(--ink-secondary)]">
-          {label} <span className="text-[var(--ink-muted)] font-normal">({weight})</span>
-        </span>
-        <span className="font-semibold text-[var(--ink)] tabular-nums">
-          {value.toFixed(1)}%
-        </span>
-      </div>
-      <div className="h-2 rounded-full bg-[var(--surface-subtle)] overflow-hidden">
-        <div
-          className={`h-full rounded-full transition-[width] duration-300 ease-[var(--ease-out)] ${barTone}`}
-          style={{ width: `${clamped}%` }}
-        />
-      </div>
-    </div>
-  );
-}
 
 function parseWeights(match: JobMatch): {
   skills: string;
@@ -82,13 +48,24 @@ export default function JobDetailPage() {
   const [job, setJob] = useState<JobDetail | null>(null);
   const [linkedRuns, setLinkedRuns] = useState<RunListItem[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!params?.id) return;
     setLoading(true);
+    setError(null);
     const jobNum = Number(params.id);
     Promise.all([
-      apiFetch<JobDetail>(`/api/v1/jobs/${params.id}`).then(setJob),
+      apiFetch<JobDetail>(`/api/v1/jobs/${params.id}`)
+        .then(setJob)
+        .catch((err) => {
+          setJob(null);
+          setError(
+            err instanceof ApiError
+              ? err.message
+              : `Could not load job #${params.id}. It may have been removed.`
+          );
+        }),
       Number.isFinite(jobNum)
         ? forgeApi
             .listRuns({ job_posting_id: jobNum })
@@ -109,35 +86,55 @@ export default function JobDetailPage() {
           : undefined
       }
       actions={
-        job && (
-          <>
-            <Link href="/jobs" className={buttonClasses("secondary", "sm")}>
-              <ArrowLeft className="w-3.5 h-3.5" />
-              Back to jobs
-            </Link>
-            <Link
-              href={`/tailor/new?jobId=${job.id}`}
-              className={buttonClasses("secondary", "sm")}
-            >
-              <FileCode2 className="w-3.5 h-3.5" />
-              Tailor resume
-            </Link>
-            {job.apply_url && (
-              <a
-                href={job.apply_url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className={buttonClasses("primary", "sm")}
+        <>
+          <Link href="/jobs" className={buttonClasses("secondary", "sm")}>
+            <ArrowLeft className="w-3.5 h-3.5" />
+            Back to jobs
+          </Link>
+          {job && (
+            <>
+              <Link
+                href={`/tailor/new?jobId=${job.id}`}
+                className={buttonClasses("secondary", "sm")}
               >
-                Apply now
-                <ExternalLink className="w-3.5 h-3.5" />
-              </a>
-            )}
-          </>
-        )
+                <FileCode2 className="w-3.5 h-3.5" />
+                Tailor resume
+              </Link>
+              {job.apply_url && (
+                <a
+                  href={job.apply_url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className={buttonClasses("primary", "sm")}
+                >
+                  Apply now
+                  <ExternalLink className="w-3.5 h-3.5" />
+                </a>
+              )}
+            </>
+          )}
+        </>
       }
     >
-      {loading && !job ? (
+      {error && (
+        <div className="space-y-4">
+          <StatusBanner tone="danger">{error}</StatusBanner>
+          <Card>
+            <EmptyState
+              title="Job listing unavailable"
+              description="Return to the discovered jobs table to browse active openings."
+              action={
+                <Link href="/jobs" className={buttonClasses("primary", "sm")}>
+                  <ArrowLeft className="w-3.5 h-3.5" />
+                  Back to jobs
+                </Link>
+              }
+            />
+          </Card>
+        </div>
+      )}
+
+      {loading && !job && !error ? (
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           <Card className="lg:col-span-2 p-6 space-y-4">
             <Skeleton className="h-6 w-2/3" />
@@ -156,7 +153,7 @@ export default function JobDetailPage() {
         job && (
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
             {/* Left: Description & History */}
-            <div className="lg:col-span-2 space-y-6">
+            <div className="lg:col-span-2 space-y-6 min-w-0">
               <Card className="p-6">
                 <div className="flex flex-wrap items-center gap-2 mb-4">
                   <ScoreBadge score={job.latest_score} />
@@ -188,7 +185,9 @@ export default function JobDetailPage() {
                   {job.source_published_at && (
                     <span>Published {formatIST(job.source_published_at)}</span>
                   )}
-                  {job.source_job_id && <span>ID {job.source_job_id}</span>}
+                  {job.source_job_id && (
+                    <span className="[overflow-wrap:anywhere]">ID {job.source_job_id}</span>
+                  )}
                 </div>
 
                 {job.location_reason && (
@@ -200,7 +199,7 @@ export default function JobDetailPage() {
                 <h2 className="text-sm font-semibold text-[var(--ink)] mb-2.5">
                   Job description
                 </h2>
-                <div className="text-sm text-[var(--ink-secondary)] whitespace-pre-wrap leading-relaxed max-w-[74ch]">
+                <div className="text-sm text-[var(--ink-secondary)] whitespace-pre-wrap [overflow-wrap:anywhere] leading-relaxed max-w-[74ch]">
                   {job.description || "No description extracted from source."}
                 </div>
               </Card>
@@ -215,12 +214,12 @@ export default function JobDetailPage() {
                     {job.events.map((ev) => (
                       <div
                         key={ev.id}
-                        className="flex items-center justify-between border border-[var(--border)] rounded-[var(--radius-md)] px-3.5 py-2.5"
+                        className="flex items-center justify-between gap-3 border border-[var(--border)] rounded-[var(--radius-md)] px-3.5 py-2.5"
                       >
                         <span className="font-medium capitalize text-[var(--ink)]">
                           {ev.event_type.replace("_", " ")}
                         </span>
-                        <span className="font-mono text-[var(--ink-muted)] tabular-nums">
+                        <span className="font-mono text-[var(--ink-muted)] tabular-nums shrink-0">
                           {formatIST(ev.created_at)}
                         </span>
                       </div>
@@ -251,11 +250,11 @@ export default function JobDetailPage() {
                                 Locations: {snap.locations_json.join(", ") || "Unknown"} (
                                 {snap.work_mode})
                               </div>
-                              <div className="font-mono text-[11px] text-[var(--ink-muted)]">
+                              <div className="font-mono text-[11px] text-[var(--ink-muted)] [overflow-wrap:anywhere]">
                                 Hash {snap.content_hash.slice(0, 16)}...
                               </div>
                               {snap.description && (
-                                <p className="whitespace-pre-wrap max-h-44 overflow-y-auto bg-[var(--surface-subtle)] p-2.5 rounded-[var(--radius-sm)] leading-relaxed">
+                                <p className="whitespace-pre-wrap [overflow-wrap:anywhere] max-h-44 overflow-y-auto bg-[var(--surface-subtle)] p-2.5 rounded-[var(--radius-sm)] leading-relaxed">
                                   {snap.description}
                                 </p>
                               )}
@@ -270,7 +269,7 @@ export default function JobDetailPage() {
             </div>
 
             {/* Right: Signature Explainable Match Breakdown */}
-            <div className="space-y-6 lg:sticky lg:top-24">
+            <div className="space-y-6 lg:sticky lg:top-24 min-w-0">
               <Card>
                 <CardHeader
                   title="Explainable match breakdown"
@@ -296,22 +295,22 @@ export default function JobDetailPage() {
                       <div className="space-y-3.5">
                         <ScoreBar
                           label="Technical skills"
-                          weight={weights.skills}
+                          subtitle={weights.skills}
                           value={job.latest_match.skills_score}
                         />
                         <ScoreBar
                           label="Responsibilities"
-                          weight={weights.responsibilities}
+                          subtitle={weights.responsibilities}
                           value={job.latest_match.responsibilities_score}
                         />
                         <ScoreBar
                           label="Experience level"
-                          weight={weights.experience}
+                          subtitle={weights.experience}
                           value={job.latest_match.experience_score}
                         />
                         <ScoreBar
                           label="Title similarity"
-                          weight={weights.title}
+                          subtitle={weights.title}
                           value={job.latest_match.title_score}
                         />
                       </div>
@@ -402,7 +401,7 @@ export default function JobDetailPage() {
                       >
                         <div className="flex items-center justify-between gap-2 font-medium text-[var(--ink)]">
                           <span className="truncate font-mono">{r.run_id}</span>
-                          <span className="font-mono tabular-nums text-[var(--signal)]">
+                          <span className="font-mono tabular-nums text-[var(--signal)] shrink-0">
                             {r.coverage.toFixed(1)}%
                           </span>
                         </div>

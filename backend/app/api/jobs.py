@@ -5,13 +5,16 @@ from __future__ import annotations
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
+from pydantic import BaseModel, Field
 from sqlalchemy import String, asc, cast, desc, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.adapters.base import clean_html_text
 from app.api.deps import get_current_admin
 from app.database import get_db
 from app.models.auth import AdminUser
+from app.models.forge import TailoringRunModel
 from app.models.job import JobPosting
 from app.models.matching import JobMatch
 from app.schemas import (
@@ -20,6 +23,7 @@ from app.schemas import (
     JobListItem,
     JobMatchSummary,
     JobSnapshotResponse,
+    LatestTailoringRunSummary,
 )
 
 router = APIRouter(prefix="/api/v1/jobs", tags=["jobs"])
@@ -33,7 +37,9 @@ async def list_jobs(
     location_eligibility: str | None = None,
     work_mode: str | None = None,
     min_score: float | None = None,
+    unscored_only: bool = False,
     reposted_only: bool = False,
+    tailored: Literal["all", "tailored", "untailored"] = Query(default="all"),
     sort_by: str = Query(default="first_seen_at"),
     sort_dir: Literal["asc", "desc"] = Query(default="desc"),
     limit: int = Query(default=50, ge=1, le=200),
@@ -66,6 +72,39 @@ async def list_jobs(
         .subquery("latest_match")
     )
 
+    ranked_runs = (
+        select(
+            TailoringRunModel.job_posting_id.label("job_posting_id"),
+            TailoringRunModel.id.label("run_id"),
+            TailoringRunModel.run_status.label("run_status"),
+            TailoringRunModel.coverage_score.label("coverage_score"),
+            TailoringRunModel.quality_score.label("quality_score"),
+            TailoringRunModel.factual_status.label("factual_status"),
+            TailoringRunModel.pdf_ready.label("pdf_ready"),
+            func.row_number()
+            .over(
+                partition_by=TailoringRunModel.job_posting_id,
+                order_by=(desc(TailoringRunModel.started_at), desc(TailoringRunModel.id)),
+            )
+            .label("rn"),
+        )
+        .where(TailoringRunModel.job_posting_id.is_not(None))
+        .subquery("ranked_runs")
+    )
+    latest_run_sq = (
+        select(
+            ranked_runs.c.job_posting_id,
+            ranked_runs.c.run_id,
+            ranked_runs.c.run_status,
+            ranked_runs.c.coverage_score,
+            ranked_runs.c.quality_score,
+            ranked_runs.c.factual_status,
+            ranked_runs.c.pdf_ready,
+        )
+        .where(ranked_runs.c.rn == 1)
+        .subquery("latest_run")
+    )
+
     filters = []
     if q and q.strip():
         like = f"%{q.strip()}%"
@@ -80,13 +119,25 @@ async def list_jobs(
         filters.append(JobPosting.work_mode == work_mode)
     if reposted_only:
         filters.append(JobPosting.repost_of_job_id.is_not(None))
-    if min_score is not None:
+    if unscored_only:
+        filters.append(latest_match_sq.c.total_score.is_(None))
+    elif min_score is not None:
         filters.append(latest_match_sq.c.total_score >= min_score)
+    if tailored == "tailored":
+        filters.append(latest_run_sq.c.run_id.is_not(None))
+    elif tailored == "untailored":
+        filters.append(
+            or_(
+                latest_run_sq.c.run_id.is_(None),
+                latest_run_sq.c.run_status == "failed",
+            )
+        )
 
     count_stmt = (
         select(func.count(JobPosting.id))
         .select_from(JobPosting)
         .outerjoin(latest_match_sq, latest_match_sq.c.job_posting_id == JobPosting.id)
+        .outerjoin(latest_run_sq, latest_run_sq.c.job_posting_id == JobPosting.id)
     )
     if filters:
         count_stmt = count_stmt.where(*filters)
@@ -97,9 +148,16 @@ async def list_jobs(
             JobPosting,
             latest_match_sq.c.total_score,
             latest_match_sq.c.is_eligible_for_alert,
+            latest_run_sq.c.run_id,
+            latest_run_sq.c.run_status,
+            latest_run_sq.c.coverage_score,
+            latest_run_sq.c.quality_score,
+            latest_run_sq.c.factual_status,
+            latest_run_sq.c.pdf_ready,
         )
         .options(selectinload(JobPosting.company))
         .outerjoin(latest_match_sq, latest_match_sq.c.job_posting_id == JobPosting.id)
+        .outerjoin(latest_run_sq, latest_run_sq.c.job_posting_id == JobPosting.id)
     )
     if filters:
         data_stmt = data_stmt.where(*filters)
@@ -150,7 +208,29 @@ async def list_jobs(
     rows = (await db.execute(data_stmt)).all()
 
     items: list[JobListItem] = []
-    for job, score, is_eligible_for_alert in rows:
+    for (
+        job,
+        score,
+        is_eligible_for_alert,
+        run_id,
+        run_status,
+        cov_score,
+        qual_score,
+        fact_status,
+        pdf_ready,
+    ) in rows:
+        latest_run = (
+            LatestTailoringRunSummary(
+                run_id=str(run_id),
+                run_status=str(run_status or "completed"),
+                coverage_score=float(cov_score or 0.0),
+                quality_score=float(qual_score or 0.0),
+                factual_status=str(fact_status or "PASS"),
+                pdf_ready=bool(pdf_ready),
+            )
+            if run_id is not None
+            else None
+        )
         items.append(
             JobListItem(
                 id=job.id,
@@ -172,10 +252,215 @@ async def list_jobs(
                 last_seen_at=job.last_seen_at,
                 latest_score=float(score) if score is not None else None,
                 is_eligible_for_alert=bool(is_eligible_for_alert) if is_eligible_for_alert is not None else False,
+                latest_tailoring_run=latest_run,
             )
         )
 
     return {"total": total, "items": [i.model_dump() for i in items]}
+
+
+class BulkJobIdsRequest(BaseModel):
+    job_ids: list[int] = Field(default_factory=list, max_length=200)
+    select_all_matching: bool = False
+    q: str | None = None
+    company_id: int | None = None
+    status: str | None = None
+    location_eligibility: str | None = None
+    work_mode: str | None = None
+    min_score: float | None = None
+    unscored_only: bool = False
+    reposted_only: bool = False
+
+
+async def _resolve_bulk_job_ids(db: AsyncSession, body: BulkJobIdsRequest, *, cap: int = 5000) -> list[int]:
+    if not body.select_all_matching:
+        if not body.job_ids:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="No job_ids provided")
+        return [int(i) for i in body.job_ids]
+
+    ranked_matches = (
+        select(
+            JobMatch.job_posting_id.label("job_posting_id"),
+            JobMatch.total_score.label("total_score"),
+            func.row_number()
+            .over(
+                partition_by=JobMatch.job_posting_id,
+                order_by=(desc(JobMatch.scored_at), desc(JobMatch.id)),
+            )
+            .label("rn"),
+        )
+        .subquery("bulk_ranked_matches")
+    )
+    latest_match_sq = (
+        select(
+            ranked_matches.c.job_posting_id,
+            ranked_matches.c.total_score,
+        )
+        .where(ranked_matches.c.rn == 1)
+        .subquery("bulk_latest_match")
+    )
+
+    filters = []
+    if body.q and body.q.strip():
+        like = f"%{body.q.strip()}%"
+        filters.append(or_(JobPosting.title.ilike(like), JobPosting.description.ilike(like)))
+    if body.company_id is not None:
+        filters.append(JobPosting.company_id == body.company_id)
+    if body.status:
+        filters.append(JobPosting.status == body.status)
+    if body.location_eligibility:
+        filters.append(JobPosting.location_eligibility == body.location_eligibility)
+    if body.work_mode:
+        filters.append(JobPosting.work_mode == body.work_mode)
+    if body.reposted_only:
+        filters.append(JobPosting.repost_of_job_id.is_not(None))
+    if body.unscored_only:
+        filters.append(latest_match_sq.c.total_score.is_(None))
+    elif body.min_score is not None:
+        filters.append(latest_match_sq.c.total_score >= body.min_score)
+
+    stmt = (
+        select(JobPosting.id)
+        .outerjoin(latest_match_sq, latest_match_sq.c.job_posting_id == JobPosting.id)
+        .order_by(desc(JobPosting.id))
+        .limit(cap)
+    )
+    if filters:
+        stmt = stmt.where(*filters)
+    return [int(i) for i in (await db.execute(stmt)).scalars().all()]
+
+
+@router.post("/bulk-rescore")
+async def api_bulk_rescore_jobs(
+    body: BulkJobIdsRequest,
+    _admin: AdminUser = Depends(get_current_admin),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, int]:
+    """Re-evaluate location eligibility and resume match score for selected jobs."""
+    from app.services.location_filter_service import evaluate_location
+    from app.services.matching_service import score_and_persist_job
+    from app.services.resume_service import get_active_resume
+    from app.services.settings_service import get_all_settings
+
+    resume = await get_active_resume(db)
+    if resume is None:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="No active resume profile found")
+
+    target_ids = await _resolve_bulk_job_ids(db, body)
+    app_cfg = await get_all_settings(db)
+    location_policy = app_cfg["location_policy"]
+    weights = app_cfg["score_weights"]
+    threshold = float(app_cfg["match_threshold"])
+
+    rows = (
+        await db.execute(select(JobPosting).where(JobPosting.id.in_(target_ids)))
+    ).scalars().all()
+
+    scored = 0
+    for job in rows:
+        eligibility, reason = evaluate_location(
+            locations=job.locations_json,
+            work_mode=job.work_mode,
+            title=job.title,
+            description=job.description,
+            policy=location_policy,
+        )
+        job.location_eligibility = eligibility
+        job.location_reason = reason
+        await score_and_persist_job(
+            db,
+            job=job,
+            resume=resume,
+            weights=weights,
+            threshold=threshold,
+        )
+        scored += 1
+
+    await db.commit()
+    return {"scored": scored, "requested": len(target_ids)}
+
+
+@router.post("/bulk-tailor", status_code=status.HTTP_202_ACCEPTED)
+async def api_bulk_tailor_jobs(
+    body: BulkJobIdsRequest,
+    _admin: AdminUser = Depends(get_current_admin),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, int]:
+    """Queue ResumeForge tailoring jobs on the Celery forge worker for selected postings."""
+    from app.workers.forge_tasks import tailor_job_posting
+
+    target_ids = await _resolve_bulk_job_ids(db, body, cap=200)
+    rows = (
+        await db.execute(select(JobPosting.id).where(JobPosting.id.in_(target_ids)))
+    ).scalars().all()
+    for jid in rows:
+        tailor_job_posting.delay(int(jid), trigger_source="manual")
+    return {"queued": len(rows), "requested": len(target_ids)}
+
+
+@router.post("/bulk-notify")
+async def api_bulk_notify_jobs(
+    body: BulkJobIdsRequest,
+    _admin: AdminUser = Depends(get_current_admin),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, int]:
+    """Send Telegram alerts immediately for selected jobs."""
+    from app.services.notification_service import (
+        format_display_timestamp,
+        format_telegram_message,
+        send_telegram_message,
+    )
+    from app.services.settings_service import get_all_settings, get_telegram_credentials
+
+    tg_token, tg_chat_id = await get_telegram_credentials(db)
+    if not tg_token or not tg_chat_id:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Telegram bot token or chat ID is not configured",
+        )
+
+    target_ids = await _resolve_bulk_job_ids(db, body, cap=100)
+    app_cfg = await get_all_settings(db)
+    tz_name = str(app_cfg.get("display_timezone", "Asia/Kolkata"))
+
+    rows = (
+        await db.execute(
+            select(JobPosting)
+            .options(selectinload(JobPosting.company), selectinload(JobPosting.matches))
+            .where(JobPosting.id.in_(target_ids))
+        )
+    ).scalars().all()
+
+    sent = 0
+    failed = 0
+    for job in rows:
+        latest_match = job.matches[0] if job.matches else None
+        payload = {
+            "event_type": "manual",
+            "company_name": job.company.name if job.company else f"Company #{job.company_id}",
+            "title": job.title,
+            "locations": job.locations_json or [],
+            "work_mode": job.work_mode,
+            "experience_text": job.experience_text,
+            "match_score": float(latest_match.total_score) if latest_match else 0.0,
+            "matched_skills": (latest_match.matched_skills_json or []) if latest_match else [],
+            "missing_skills": (latest_match.missing_skills_json or []) if latest_match else [],
+            "mandatory_blockers": (latest_match.mandatory_blockers_json or []) if latest_match else [],
+            "apply_url": job.apply_url or job.job_url,
+            "job_url": job.job_url,
+            "context_date": format_display_timestamp(job.first_seen_at, tz_name),
+        }
+        ok, _, _, _ = await send_telegram_message(
+            format_telegram_message(payload),
+            token=tg_token,
+            chat_id=tg_chat_id,
+        )
+        if ok:
+            sent += 1
+        else:
+            failed += 1
+
+    return {"sent": sent, "failed": failed, "requested": len(target_ids)}
 
 
 @router.get("/{job_id}", response_model=JobDetailResponse)
@@ -205,7 +490,7 @@ async def get_job_detail(
         company_name=job.company.name if job.company else f"Company #{job.company_id}",
         source_job_id=job.source_job_id,
         title=job.title,
-        description=job.description,
+        description=clean_html_text(job.description),
         locations=job.locations_json,
         work_mode=job.work_mode,
         employment_type=job.employment_type,

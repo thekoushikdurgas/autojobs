@@ -74,7 +74,10 @@ export interface VerifiedCareerProfile {
   id: string;
   user_id: string;
   version: number;
+  is_active?: boolean;
   updated_at: string;
+  years_of_experience?: number | null;
+  target_titles?: string[];
   basics: Basics;
   work: WorkEntry[];
   projects: ProjectEntry[];
@@ -301,12 +304,37 @@ export interface RunListItem {
   submitted_at: string;
   status: ApplicationStatus;
   run_status?: "running" | "completed" | "failed";
+  current_stage?: number;
   coverage: number;
   quality: number;
   factual_status: FactualStatus;
   passes_used: number;
   remaining_gaps?: string[];
   job_posting_id?: number | null;
+  job_match_score?: number | null;
+  job_status?: string | null;
+  apply_url?: string;
+  locations?: string[];
+  trigger_source?: "manual" | "auto_65" | string;
+  pdf_ready?: boolean;
+  pdf_page_count?: number | null;
+  error_message?: string | null;
+}
+
+export interface RunListSummary {
+  total_runs: number;
+  completed_count: number;
+  running_count: number;
+  failed_count: number;
+  pdf_ready_count: number;
+  applied_count: number;
+  pending_65_jobs_count: number;
+}
+
+export interface ForgeHealthModel {
+  model: string;
+  provider: string;
+  has_api_key: boolean;
 }
 
 export interface ForgeHealthResponse {
@@ -314,6 +342,7 @@ export interface ForgeHealthResponse {
   default_model: string;
   default_provider: string;
   available_models: string[];
+  models?: ForgeHealthModel[];
   latex_compiler: string;
 }
 
@@ -325,6 +354,14 @@ export interface ProviderSummary {
   has_api_key: boolean;
   masked_api_key?: string;
   models: string[];
+}
+
+export interface ModelSyncResult {
+  provider: string;
+  fetched_count: number;
+  added_count: number;
+  total_provider_models: number;
+  warning?: string | null;
 }
 
 export interface ForgeSettingsResponse {
@@ -339,6 +376,18 @@ export interface ForgeSettingsResponse {
     has_api_key?: boolean;
   }>;
   providers: ProviderSummary[];
+  model_sync?: ModelSyncResult | null;
+}
+
+export interface LLMTestResponse {
+  ok: boolean;
+  provider: string;
+  model: string;
+  latency_ms: number;
+  parsed?: Record<string, unknown> | null;
+  response_preview: string;
+  thinking_preview?: string;
+  error?: string | null;
 }
 
 export interface TraceEvent {

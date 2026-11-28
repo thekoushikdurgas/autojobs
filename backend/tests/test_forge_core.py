@@ -271,3 +271,189 @@ async def test_full_mock_pipeline(tmp_path: Path):
     assert Path(res.clean_tex_path).exists()
     assert len(res.commit_hashes) >= 2
     assert len(events) >= 4
+
+
+def test_compile_to_pdf_preserves_dotted_mode_filename(tmp_path: Path, monkeypatch):
+    """compile_to_pdf must write resume.clean.pdf / resume.review.pdf, not strip .clean via Path.stem."""
+    from types import SimpleNamespace
+
+    from app.forge import latex as latex_mod
+
+    monkeypatch.setattr(
+        latex_mod,
+        "detect_compiler",
+        lambda _override="": latex_mod.CompilerInfo(name="pdflatex", binary_path="/usr/bin/pdflatex"),
+    )
+
+    def _fake_run(args, cwd, **_kwargs):
+        tex_file = Path(args[-1])
+        pdf_file = Path(cwd) / f"{tex_file.name[:-4]}.pdf"
+        pdf_file.write_bytes(b"%PDF-1.4\n/Type /Page\n%%EOF\n")
+        return SimpleNamespace(returncode=0, stdout="ok", stderr="")
+
+    monkeypatch.setattr(latex_mod.subprocess, "run", _fake_run)
+
+    for mode in ("review", "clean"):
+        res = latex_mod.compile_to_pdf(r"\documentclass{article}\begin{document}Hi\end{document}", f"resume.{mode}", tmp_path)
+        expected = tmp_path / f"resume.{mode}.pdf"
+        assert Path(res.pdf_path) == expected
+        assert expected.exists()
+
+
+def test_clean_html_text_handles_double_escaped_greenhouse_payload():
+    """Greenhouse and ATS adapters must decode escaped/double-escaped HTML entities and strip tags cleanly."""
+    from app.adapters.ats import GreenhouseAdapter
+    from app.adapters.base import clean_html_text
+
+    escaped_html = (
+        "&lt;div class=&quot;content-intro&quot;&gt;"
+        "&lt;p&gt;GitLab is the intelligent orchestration platform for DevSecOps.&lt;/p&gt;"
+        "&lt;p&gt;Driven by our values&amp;nbsp;and continuous knowledge.&lt;/p&gt;"
+        "&lt;ul&gt;&lt;li&gt;Build &lt;strong&gt;Go&lt;/strong&gt; services&lt;/li&gt;"
+        "&lt;li&gt;Own authentication&lt;/li&gt;&lt;/ul&gt;&lt;/div&gt;"
+    )
+    cleaned = clean_html_text(escaped_html)
+    assert cleaned is not None
+    assert "&lt;" not in cleaned
+    assert "&quot;" not in cleaned
+    assert "&nbsp;" not in cleaned
+    assert "<div" not in cleaned
+    assert "<p>" not in cleaned
+    assert "GitLab is the intelligent orchestration platform for DevSecOps." in cleaned
+    assert "Driven by our values and continuous knowledge." in cleaned
+    assert "- Build Go services" in cleaned
+    assert "- Own authentication" in cleaned
+
+    adapter = GreenhouseAdapter(source_url="https://boards.greenhouse.io/gitlab", config={})
+    norm = adapter.normalize_job(
+        {"id": 5447, "title": "Senior Software Engineer, SSCS : Authentication", "content": escaped_html},
+        company_slug="gitlab",
+    )
+    assert norm.description == cleaned
+
+    jd = normalize_jd_input(
+        job_id="job-5447",
+        user_id="admin",
+        raw_text=escaped_html,
+        company_override="GitLab",
+        title_override="Senior Software Engineer",
+    )
+    assert "&lt;" not in jd.raw_text
+    assert "GitLab is the intelligent orchestration platform" in jd.raw_text
+
+
+def test_generator_blocks_cross_entry_bullet_provenance_and_renders_latex_provenance():
+    from app.forge.generator import (
+        _assemble_tailored,
+        _build_pass1_guidance,
+        _build_pass2_guidance,
+        _needs_refinement,
+    )
+    from app.forge.schemas import (
+        CoverageBreakdown,
+        EvaluatorFinding,
+        EvaluatorReport,
+        FactualConfidenceReport,
+        JobPostingInput,
+        MatchPlan,
+        ProjectEntry,
+        ResumeQualityReport,
+        SkillGapReport,
+        ThreeScoreReport,
+    )
+
+    prof = _sample_profile()
+    prof.work.append(
+        WorkEntry(
+            id="work-2",
+            company="Second Corp",
+            title="Engineer",
+            start_date="2020",
+            end_date="2022",
+            bullets=[
+                VerifiedBullet(
+                    id="b-99",
+                    entry_id="work-2",
+                    text="Built internal Python CLI tools for automated QA.",
+                    verified=True,
+                )
+            ],
+        )
+    )
+    prof.projects.append(
+        ProjectEntry(
+            id="proj-1",
+            name="AutoJobs",
+            role="Creator",
+            url="https://github.com/example/autojobs",
+            bullets=[
+                VerifiedBullet(
+                    id="b-p1",
+                    entry_id="proj-1",
+                    text="Designed FastAPI + Celery scraping pipeline.",
+                    verified=True,
+                )
+            ],
+        )
+    )
+
+    # LLM tries to attribute work-1's bullet b-1 under work-2 -> MUST be blocked!
+    raw_out = {
+        "summary": "Backend engineer focused on Go and distributed systems.",
+        "skills": [{"category": "Backend", "items": ["Go", "Python"]}],
+        "work": [
+            {"source_entry_id": "work-1", "bullets": [{"source_bullet_id": "b-1", "tailored_text": "Built Go microservices."}]},
+            {"source_entry_id": "work-2", "bullets": [{"source_bullet_id": "b-1", "tailored_text": "Stolen bullet from work-1"}]},
+        ],
+        "projects": [
+            {"source_entry_id": "proj-1", "bullets": [{"source_bullet_id": "b-p1", "tailored_text": "Designed FastAPI + Celery pipeline."}]},
+        ],
+    }
+    sample_job = JobPostingInput(
+        id="job-1",
+        company="Acme",
+        title="Backend Engineer",
+        raw_text="Build Go and Python microservices.",
+    )
+    tailored = _assemble_tailored(raw_out, prof, sample_job, pass_num=1)
+    work2 = next(w for w in tailored.work if w.source_entry_id == "work-2")
+    assert all(b.source_bullet_id != "b-1" for b in work2.bullets)
+    assert any(b.source_bullet_id == "b-99" for b in work2.bullets)
+
+    # Removed bullets keep their original text in tailored_text (matching ResumeForge generator.go)
+    work1 = next(w for w in tailored.work if w.source_entry_id == "work-1")
+    for rb in work1.removed_bullets:
+        assert rb.tailored_text == rb.original_text
+
+    # LaTeX renders provenance comments and project URL
+    rev_tex = render_latex(tailored, mode="review")
+    assert "% provenance: source_entry_id=work-1 source_bullet_id=b-1" in rev_tex
+    assert "https://github.com/example/autojobs" in rev_tex
+
+    # Loop A guidance & refinement triggers match ResumeForge generator.go
+    plan = MatchPlan(skill_gaps=SkillGapReport(supported_by_profile=["Kafka"]))
+    ev = EvaluatorReport(
+        findings=[
+            EvaluatorFinding(
+                requirement="Kafka",
+                importance="high",
+                status="partial",
+                action_note="Highlight Kafka experience",
+                fixable_by_ai=True,
+            )
+        ]
+    )
+    g1 = _build_pass1_guidance(ev, plan)
+    assert "Kafka" in g1
+
+    sc = ThreeScoreReport(
+        requirement_coverage=CoverageBreakdown(overall=88.0, title_match=50.0, injectable_keywords=["Redis"]),
+        resume_quality=ResumeQualityReport(score=95.0),
+        factual_confidence=FactualConfidenceReport(status="PASS"),
+    )
+    assert _needs_refinement(sc, ev) is True
+    g2 = _build_pass2_guidance(sc, JobAnalysis(role_title="Senior Backend Engineer"))
+    assert "Redis" in g2
+    assert "Senior Backend Engineer" in g2
+
+

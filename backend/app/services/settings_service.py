@@ -35,10 +35,15 @@ DEFAULT_APP_SETTINGS: dict[str, Any] = {
     },
     "closure_confirmation_runs": 3,
     "notify_on_material_update": False,
+    "notify_on_tailoring_complete": True,
     "display_timezone": "Asia/Kolkata",
     "auto_pause_on_hard_error": True,
     "auto_pause_transient_failures": 3,
     "job_retention_days": 30,
+    "auto_tailor_enabled": False,
+    "auto_tailor_min_score": 65.0,
+    "auto_tailor_daily_limit": 10,
+    "auto_tailor_skip_on_blockers": True,
 }
 
 

@@ -1,59 +1,75 @@
 @import "tailwindcss";
 
 :root {
-  /* Core paper-and-ink palette */
+  /* Core warm paper-and-ink palette */
   --canvas: #f7f6f3;
   --surface: #ffffff;
   --surface-subtle: #f2f0eb;
   --surface-hover: #eae7e0;
-  --surface-sidebar: #16181a;
-  --surface-sidebar-hover: #22252a;
-  --surface-sidebar-border: #272b30;
+  --control-bg: #faf9f6;
 
-  /* Ink hierarchy */
+  /* Unified warm stone navigation rail (Granola/Linear calm cohesion) */
+  --surface-rail: #f1efe9;
+  --surface-rail-hover: rgba(20, 22, 25, 0.05);
+  --surface-rail-active: #ffffff;
+
+  /* 4-tier ink hierarchy */
   --ink: #141619;
-  --ink-secondary: #4a5058;
-  --ink-muted: #666e78;
-  --ink-on-dark: #f4f5f6;
-  --ink-on-dark-muted: #9aa2ac;
+  --ink-secondary: #3f464e;
+  --ink-tertiary: #5c646e;
+  --ink-muted: #6b7280;
 
-  /* Borders */
-  --border: #e5e2dc;
-  --border-strong: #cfc9be;
+  /* Whisper-quiet translucent borders */
+  --border: rgba(20, 22, 25, 0.09);
+  --border-strong: rgba(20, 22, 25, 0.16);
+  --border-subtle: rgba(20, 22, 25, 0.05);
 
   /* Signal accent (deep forest teal) */
   --signal: #0f766e;
   --signal-hover: #115e59;
   --signal-soft: #ecfdf8;
-  --signal-border: #99e2d8;
+  --signal-border: rgba(15, 118, 110, 0.28);
 
   /* Semantic statuses */
   --status-ok: #047857;
   --status-ok-bg: #ecfdf5;
-  --status-ok-border: #a7f3d0;
+  --status-ok-border: rgba(4, 120, 87, 0.24);
 
   --status-warn: #b45309;
   --status-warn-bg: #fffbeb;
-  --status-warn-border: #fde68a;
+  --status-warn-border: rgba(180, 83, 9, 0.26);
 
   --status-danger: #b91c1c;
   --status-danger-bg: #fef2f2;
-  --status-danger-border: #fecaca;
+  --status-danger-border: rgba(185, 28, 28, 0.24);
 
   --status-info: #1d4ed8;
   --status-info-bg: #eff6ff;
-  --status-info-border: #bfdbfe;
+  --status-info-border: rgba(29, 78, 216, 0.24);
+
+  /* Resume Forge diff highlights */
+  --diff-remove-bg: #fcf55f;
+  --diff-add-bg: #93c572;
+  --diff-ink: #111315;
 
   /* Custom motion curves (Emil Kowalski principles) */
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
   --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
 
-  /* Radii & elevation */
+  /* Concentric radii & multi-layer subtle elevation */
   --radius-sm: 6px;
   --radius-md: 10px;
   --radius-lg: 14px;
-  --shadow-card: 0 1px 2px rgba(20, 22, 25, 0.04), 0 0 0 1px var(--border);
-  --shadow-elevated: 0 10px 30px -10px rgba(20, 22, 25, 0.12), 0 0 0 1px var(--border);
+  --shadow-xs: 0 1px 2px rgba(20, 22, 25, 0.05);
+  --shadow-card:
+    0 0 0 1px var(--border),
+    0 1px 2px -1px rgba(20, 22, 25, 0.05),
+    0 2px 4px rgba(20, 22, 25, 0.025);
+  --shadow-elevated:
+    0 0 0 1px var(--border),
+    0 12px 32px -12px rgba(20, 22, 25, 0.14),
+    0 4px 10px -4px rgba(20, 22, 25, 0.06);
 }
 
 @theme inline {
@@ -66,6 +82,7 @@ body {
   overflow-x: clip;
   background-color: var(--canvas);
   color: var(--ink);
+  -webkit-font-smoothing: antialiased;
 }
 
 h1,
@@ -90,6 +107,50 @@ p {
   outline-offset: 2px;
 }
 
+/* Gate hover lift/emphasis behind fine pointer devices */
+@media (hover: hover) and (pointer: fine) {
+  .hover-surface:hover {
+    background-color: var(--surface-subtle);
+  }
+}
+
+/* GPU-composited overlay entry transitions */
+.overlay-backdrop {
+  opacity: 1;
+  transition: opacity 200ms var(--ease-out);
+  @starting-style {
+    opacity: 0;
+  }
+}
+
+.dialog-panel {
+  opacity: 1;
+  transform: scale(1) translateY(0);
+  transition:
+    opacity 180ms var(--ease-out),
+    transform 200ms var(--ease-out);
+  @starting-style {
+    opacity: 0;
+    transform: scale(0.96) translateY(4px);
+  }
+}
+
+.drawer-panel-right {
+  transform: translateX(0);
+  transition: transform 280ms var(--ease-drawer);
+  @starting-style {
+    transform: translateX(100%);
+  }
+}
+
+.drawer-panel-left {
+  transform: translateX(0);
+  transition: transform 280ms var(--ease-drawer);
+  @starting-style {
+    transform: translateX(-100%);
+  }
+}
+
 /* Subtle scrollbar polish */
 ::-webkit-scrollbar {
   width: 8px;
@@ -101,22 +162,28 @@ p {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: var(--border-strong);
+  background: rgba(20, 22, 25, 0.18);
   border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: var(--ink-muted);
+  background: rgba(20, 22, 25, 0.32);
 }
 
-/* Respect user motion preferences strictly */
+/* Respect user motion preferences: remove movement, preserve gentle opacity/color cues */
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
   *::after {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
+  }
+
+  .dialog-panel,
+  .drawer-panel-right,
+  .drawer-panel-left {
+    transform: none !important;
+    transition: opacity 150ms ease !important;
   }
 }

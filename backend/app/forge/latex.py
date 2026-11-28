@@ -50,6 +50,20 @@ class CompileResult:
     pdf_path: str
     log: str
     duration_ms: int
+    page_count: int | None = None
+
+
+def count_pdf_pages(pdf_path: Path) -> int | None:
+    """Count pages in a compiled PDF using pdfplumber (already installed)."""
+    if not pdf_path.exists():
+        return None
+    try:
+        import pdfplumber
+
+        with pdfplumber.open(str(pdf_path)) as pdf:
+            return len(pdf.pages)
+    except Exception:
+        return None
 
 
 def escape_latex(text: str) -> str:
@@ -97,13 +111,15 @@ def _render_header(basics: Basics) -> str:
 
 def _render_summary(summary: str, original_summary: str, mode: RenderMode) -> str:
     s = summary.strip()
-    if not s:
+    orig = original_summary.strip()
+    if not s and (mode == "clean" or not orig):
         return ""
     lines = [r"\section*{Summary}"]
-    if mode == "review" and original_summary.strip() and original_summary.strip() != s:
-        lines.append(rf"\rfRemoved{{{escape_latex(original_summary.strip())}}}\\[2pt]")
-        lines.append(rf"\rfAdded{{{escape_latex(s)}}}")
-    else:
+    if mode == "review" and orig and orig != s:
+        lines.append(rf"\rfRemoved{{{escape_latex(orig)}}}\\[2pt]")
+        if s:
+            lines.append(rf"\rfAdded{{{escape_latex(s)}}}")
+    elif s:
         lines.append(escape_latex(s))
     return "\n".join(lines)
 
@@ -123,6 +139,9 @@ def _render_work(work: list[TailoredWorkEntry], mode: RenderMode) -> str:
             lines.append(r"\begin{itemize}")
             for b in w.bullets:
                 txt = escape_latex(b.tailored_text)
+                lines.append(
+                    f"  % provenance: source_entry_id={b.source_entry_id} source_bullet_id={b.source_bullet_id} change={b.change_type}"
+                )
                 if mode == "review" and b.change_type == "reworded":
                     if b.original_text.strip() and b.original_text.strip() != b.tailored_text.strip():
                         lines.append(rf"  \item \rfRemoved{{{escape_latex(b.original_text)}}}")
@@ -131,6 +150,9 @@ def _render_work(work: list[TailoredWorkEntry], mode: RenderMode) -> str:
                     lines.append(rf"  \item {txt}")
             if mode == "review":
                 for rb in w.removed_bullets:
+                    lines.append(
+                        f"  % provenance: source_entry_id={rb.source_entry_id} source_bullet_id={rb.source_bullet_id} change=removed"
+                    )
                     lines.append(rf"  \item \rfRemoved{{{escape_latex(rb.original_text)}}}")
             lines.append(r"\end{itemize}")
     return "\n".join(lines)
@@ -148,11 +170,16 @@ def _render_projects(projects: list[TailoredProjectEntry], mode: RenderMode) -> 
         if dates:
             title_line += rf" \hfill \textit{{{escape_latex(dates)}}}"
         lines.append(title_line)
+        if pr.url and pr.url.strip():
+            lines.append(rf"\\{{\small {escape_latex(pr.url.strip())}}}")
         has_items = bool(pr.bullets) or (mode == "review" and bool(pr.removed_bullets))
         if has_items:
             lines.append(r"\begin{itemize}")
             for b in pr.bullets:
                 txt = escape_latex(b.tailored_text)
+                lines.append(
+                    f"  % provenance: source_entry_id={b.source_entry_id} source_bullet_id={b.source_bullet_id} change={b.change_type}"
+                )
                 if mode == "review" and b.change_type == "reworded":
                     if b.original_text.strip() and b.original_text.strip() != b.tailored_text.strip():
                         lines.append(rf"  \item \rfRemoved{{{escape_latex(b.original_text)}}}")
@@ -161,6 +188,9 @@ def _render_projects(projects: list[TailoredProjectEntry], mode: RenderMode) -> 
                     lines.append(rf"  \item {txt}")
             if mode == "review":
                 for rb in pr.removed_bullets:
+                    lines.append(
+                        f"  % provenance: source_entry_id={rb.source_entry_id} source_bullet_id={rb.source_bullet_id} change=removed"
+                    )
                     lines.append(rf"  \item \rfRemoved{{{escape_latex(rb.original_text)}}}")
             lines.append(r"\end{itemize}")
     return "\n".join(lines)
@@ -293,7 +323,12 @@ def compile_to_pdf(
 ) -> CompileResult:
     validate_sandbox_source(tex_source)
     info = detect_compiler(compiler_override)
-    base = Path(base_filename or "resume").stem
+    raw_base = Path(base_filename or "resume").name
+    for ext in (".tex", ".pdf"):
+        if raw_base.endswith(ext):
+            raw_base = raw_base[: -len(ext)]
+            break
+    base = raw_base or "resume"
     output_dir.mkdir(parents=True, exist_ok=True)
     t0 = time.monotonic()
 
@@ -341,4 +376,5 @@ def compile_to_pdf(
             pdf_path=str(dest_pdf),
             log=log[-4000:],
             duration_ms=int((time.monotonic() - t0) * 1000),
+            page_count=count_pdf_pages(dest_pdf),
         )

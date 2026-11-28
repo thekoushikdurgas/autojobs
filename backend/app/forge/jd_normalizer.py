@@ -14,6 +14,11 @@ _LOCATION_RE = re.compile(r"(?im)^(?:location|work\s+mode)\s*[:\-]\s*(.+)$")
 
 
 def clean_text(s: str) -> str:
+    from app.adapters.base import clean_html_text
+
+    normalized = clean_html_text(s)
+    if normalized is not None:
+        return normalized
     s = s.replace("\r\n", "\n").replace("\r", "\n")
     lines = [_MULTI_SPACE_RE.sub(" ", line).strip() for line in s.split("\n")]
     joined = "\n".join(lines)

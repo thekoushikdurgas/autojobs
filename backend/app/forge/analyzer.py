@@ -74,10 +74,14 @@ def _dedupe_non_empty(items: list[str]) -> list[str]:
 
 
 def enforce_tier_gate(analysis: JobAnalysis) -> JobAnalysis:
-    """Inferred requirements can never be critical or high."""
+    """Inferred requirements can never be critical or high (matches ResumeForge analyzer.go)."""
     for idx, req in enumerate(analysis.requirements):
         if not req.id:
             req.id = f"req-{idx + 1}"
+        if not req.evidence_tier:
+            req.evidence_tier = "structural"
+        if not req.importance:
+            req.importance = "meaningful"
         if req.evidence_tier == "inferred" and req.importance in ("critical", "high"):
             req.importance = "meaningful"
     analysis.mandatory_skills = _dedupe_non_empty(analysis.mandatory_skills)

@@ -94,34 +94,53 @@ def _generator_schema() -> dict[str, Any]:
 
 def _build_pass1_guidance(eval_report: EvaluatorReport, plan: MatchPlan) -> str:
     lines: list[str] = []
+    if plan.skill_gaps.supported_by_profile:
+        lines.append(
+            "Surface these verified skills from experience into Skills/Summary: "
+            + ", ".join(plan.skill_gaps.supported_by_profile)
+        )
     if plan.prioritized_tech:
         lines.append(f"Prioritize verified skills: {', '.join(plan.prioritized_tech[:12])}")
     for f in eval_report.findings:
-        if f.fixable_by_ai:
+        if f.fixable_by_ai and f.action_note:
             lines.append(f"- [{f.importance}] {f.requirement}: {f.action_note}")
-    return "\n".join(lines) or "Highlight verified production impact aligned with the target role."
+    return (
+        "\n".join(lines)
+        or "Prioritize bullets matching critical and high JD requirements; omit redundant low-relevance bullets."
+    )
 
 
-def _build_pass2_guidance(score: ThreeScoreReport) -> str:
+def _build_pass2_guidance(score: ThreeScoreReport, analysis: JobAnalysis) -> str:
     lines: list[str] = []
     if score.requirement_coverage.injectable_keywords:
         lines.append(
-            "Surface these verified profile keywords naturally if applicable: "
-            + ", ".join(score.requirement_coverage.injectable_keywords[:8])
+            "These verified keywords exist in the master profile but are still missing from the tailored draft: "
+            + ", ".join(score.requirement_coverage.injectable_keywords[:10])
+            + ". Incorporate them truthfully where supported."
         )
-    for issue in score.resume_quality.issues[:6]:
-        lines.append(f"- Fix quality issue at {issue.path} ({issue.rule}): {issue.message}")
+    for issue in score.resume_quality.issues[:8]:
+        lines.append(f"Fix writing issue at {issue.path} ({issue.rule}): {issue.message}")
+    if (
+        score.requirement_coverage.title_match is not None
+        and score.requirement_coverage.title_match < 75.0
+        and analysis.role_title.strip()
+    ):
+        lines.append(
+            f'Reference target role alignment ("{analysis.role_title.strip()}") naturally in the summary without altering past job titles.'
+        )
     return "\n".join(lines) or "Refine wording clarity while keeping 100% factual grounding."
 
 
-def _needs_refinement(score: ThreeScoreReport) -> bool:
-    has_injectable = bool(score.requirement_coverage.injectable_keywords)
-    has_hard_quality = any(i.severity == "hard" for i in score.resume_quality.issues)
-    return (
-        (has_injectable and score.requirement_coverage.overall < 82.0)
-        or has_hard_quality
-        or score.resume_quality.score < 85.0
-    )
+def _needs_refinement(score: ThreeScoreReport, eval_report: EvaluatorReport) -> bool:
+    if score.requirement_coverage.injectable_keywords:
+        return True
+    if any(i.severity == "hard" for i in score.resume_quality.issues):
+        return True
+    if score.resume_quality.score < 85.0:
+        return True
+    if any(f.fixable_by_ai and f.status != "strong" for f in eval_report.findings):
+        return True
+    return False
 
 
 def _assemble_tailored(
@@ -149,7 +168,7 @@ def _assemble_tailored(
                 continue
             bid = str(item.get("source_bullet_id") or "").strip()
             src_b = verified_idx.get(bid)
-            if not src_b or bid in chosen_ids:
+            if not src_b or src_b.entry_id != src_w.id or bid in chosen_ids:
                 continue
             chosen_ids.add(bid)
             t_text = str(item.get("tailored_text") or "").strip() or src_b.text
@@ -182,7 +201,7 @@ def _assemble_tailored(
                 source_entry_id=src_w.id,
                 source_bullet_id=src_b.id,
                 original_text=src_b.text,
-                tailored_text="",
+                tailored_text=src_b.text,
                 change_type="removed",
             )
             for src_b in src_w.bullets
@@ -216,7 +235,7 @@ def _assemble_tailored(
                 continue
             bid = str(item.get("source_bullet_id") or "").strip()
             src_b = verified_idx.get(bid)
-            if not src_b or bid in chosen_ids:
+            if not src_b or src_b.entry_id != src_p.id or bid in chosen_ids:
                 continue
             chosen_ids.add(bid)
             t_text = str(item.get("tailored_text") or "").strip() or src_b.text
@@ -248,7 +267,7 @@ def _assemble_tailored(
                 source_entry_id=src_p.id,
                 source_bullet_id=src_b.id,
                 original_text=src_b.text,
-                tailored_text="",
+                tailored_text=src_b.text,
                 change_type="removed",
             )
             for src_b in src_p.bullets
@@ -317,7 +336,7 @@ async def generate_with_loop_a(
         guidance = (
             _build_pass1_guidance(eval_report, plan)
             if pass_num == 1
-            else _build_pass2_guidance(score)  # type: ignore[arg-type]
+            else _build_pass2_guidance(score, analysis)  # type: ignore[arg-type]
         )
         prev_text = (
             f"\nPrevious Pass Tailored Draft:\n{tailored.model_dump_json()}"
@@ -373,7 +392,7 @@ Return JSON with exact shape:
             if res is not None:
                 await res
 
-        if not _needs_refinement(score):
+        if not _needs_refinement(score, eval_report):
             break
 
     assert tailored is not None and score is not None

@@ -21,11 +21,9 @@ _AF_INIT_DATA_RE = re.compile(
 
 
 def _strip_html(val: str | None) -> str | None:
-    if not val:
-        return None
-    if "<" in val and ">" in val:
-        return BeautifulSoup(val, "lxml").get_text("\n", strip=True)
-    return val.strip()
+    from app.adapters.base import clean_html_text
+
+    return clean_html_text(val)
 
 
 def _extract_af_init_jobs(html_text: str, base_url: str) -> list[dict[str, Any]]:

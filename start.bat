@@ -17,7 +17,7 @@ echo Select startup option:
 echo   [1]  Start Full Stack (FastAPI + Celery Worker + Beat + Frontend) [Default]
 echo   [2]  Start Backend Services (FastAPI API + Celery Worker + Beat)
 echo   [3]  Start FastAPI API Server Only (http://127.0.0.1:8000)
-echo   [4]  Start Celery Worker + Beat Only (monitor,process,notify)
+echo   [4]  Start Celery Worker + Beat Only (monitor,process,notify,forge)
 echo   [5]  Start Frontend Only (Next.js on http://localhost:3000)
 echo   [6]  Docker Compose up -d (quick start, no rebuild)
 echo   [7]  Docker full stack (build + start all containers + seed admin)
@@ -26,8 +26,12 @@ echo   [9]  Hybrid: DB+Redis in Docker, API+Worker+Beat+Frontend in CMD
 echo   [10] Docker clean rebuild (down + build --no-cache + up -d)
 echo   [11] Start Backend API + Frontend only (uvicorn + npm run dev)
 echo   [12] Seed Admin, Settings, Resume and Starter Companies (NVIDIA/Google)
+echo   [13] Docker redeploy Frontend only (rebuild + recreate frontend container)
+echo   [14] ResumeForge Full Stack (docs\ResumeForge-main: Go API :8080 + Next.js :3001)
+echo   [15] ResumeForge Backend Only (docs\ResumeForge-main: Go API on :8080)
+echo   [16] ResumeForge Frontend Only (docs\ResumeForge-main: Next.js on :3001)
 echo.
-set /p CHOICE="Enter choice (1-12, press Enter for 1): "
+set /p CHOICE="Enter choice (1-16, press Enter for 1): "
 
 if "%CHOICE%"=="" set CHOICE=1
 
@@ -43,6 +47,10 @@ if "%CHOICE%"=="9" goto START_HYBRID
 if "%CHOICE%"=="10" goto START_DOCKER_CLEAN
 if "%CHOICE%"=="11" goto START_API_AND_FRONTEND
 if "%CHOICE%"=="12" goto RUN_SEED_ONLY
+if "%CHOICE%"=="13" goto REDEPLOY_DOCKER_FRONTEND
+if "%CHOICE%"=="14" goto START_RESUMEFORGE_ALL
+if "%CHOICE%"=="15" goto START_RESUMEFORGE_BACKEND
+if "%CHOICE%"=="16" goto START_RESUMEFORGE_FRONTEND
 
 echo Invalid choice. Starting full stack by default...
 goto START_ALL
@@ -52,7 +60,7 @@ echo.
 echo [1/4] Launching Backend FastAPI Server...
 call :LAUNCH_FASTAPI
 echo.
-echo [2/4] Launching Celery Worker (monitor,process,notify)...
+echo [2/4] Launching Celery Worker (monitor,process,notify,forge)...
 call :LAUNCH_CELERY
 echo.
 echo [3/4] Launching Celery Beat Scheduler...
@@ -67,7 +75,7 @@ echo.
 echo [1/3] Launching Backend FastAPI Server...
 call :LAUNCH_FASTAPI
 echo.
-echo [2/3] Launching Celery Worker (monitor,process,notify)...
+echo [2/3] Launching Celery Worker (monitor,process,notify,forge)...
 call :LAUNCH_CELERY
 echo.
 echo [3/3] Launching Celery Beat Scheduler...
@@ -82,7 +90,7 @@ goto DISPLAY_INFO
 
 :START_CELERY_ONLY
 echo.
-echo [1/2] Launching Celery Worker (monitor,process,notify)...
+echo [1/2] Launching Celery Worker (monitor,process,notify,forge)...
 call :LAUNCH_CELERY
 echo.
 echo [2/2] Launching Celery Beat Scheduler...
@@ -133,7 +141,7 @@ call :ENSURE_ENV_FILES
 echo [1/5] Stopping any previous AutoJobs containers...
 docker compose down --remove-orphans >nul 2>&1
 
-echo [2/5] Building images (api, worker-monitor, worker-process, beat, frontend)...
+echo [2/5] Building images (backend [api/workers/beat] and frontend)...
 echo       This can take several minutes on first run.
 docker compose build
 if errorlevel 1 (
@@ -157,7 +165,7 @@ if errorlevel 1 (
 echo [5/5] Seeding admin user, default settings, resume, and NVIDIA/Google...
 docker compose exec -T api python -m app.cli seed-admin
 if errorlevel 1 (
-    echo [WARNING] seed-admin failed. Check ADMIN_PASSWORD (min 8 chars) in backend\.env.
+    echo [WARNING] seed-admin failed. Check ADMIN_PASSWORD - min 8 chars - in backend\.env.
 )
 
 call :DOCKER_STATUS
@@ -231,7 +239,7 @@ if not exist "docker-compose.yml" (
 call :ENSURE_ENV_FILES
 
 echo [1/6] Stopping Docker app containers so host ports stay free...
-docker compose stop api worker-monitor worker-process beat frontend nginx >nul 2>&1
+docker compose stop api worker-monitor worker-process worker-forge beat frontend nginx >nul 2>&1
 
 echo [2/6] Starting Postgres + Redis in Docker...
 docker compose up -d db redis
@@ -347,6 +355,104 @@ echo.
 pause
 exit /b 0
 
+:REDEPLOY_DOCKER_FRONTEND
+echo.
+echo ========================================================
+echo   [13] Docker redeploy Frontend only
+echo ========================================================
+echo.
+echo   Rebuilds only the frontend image and recreates only
+echo   autojobs_frontend without touching db, redis, api, or workers.
+echo.
+echo   Steps:
+echo     1) docker compose build frontend
+echo     2) docker compose up -d --no-deps --force-recreate frontend
+echo.
+call :CHECK_DOCKER
+if errorlevel 1 goto END_FAIL
+
+cd /d "%PROJECT_DIR%"
+if not exist "docker-compose.yml" (
+    echo [ERROR] docker-compose.yml not found in %PROJECT_DIR%
+    goto END_FAIL
+)
+
+call :ENSURE_ENV_FILES
+
+echo [1/3] Building frontend image...
+docker compose build frontend
+if errorlevel 1 (
+    echo [ERROR] docker compose build frontend failed.
+    goto END_FAIL
+)
+
+echo [2/3] Recreating frontend container only...
+docker compose up -d --no-deps --force-recreate frontend
+if errorlevel 1 (
+    echo [ERROR] docker compose up frontend failed.
+    goto END_FAIL
+)
+
+echo [3/3] Waiting for frontend at http://localhost:3000...
+call :WAIT_FRONTEND_HEALTH
+if errorlevel 1 (
+    echo [WARNING] Frontend readiness check timed out. Showing container status anyway.
+)
+
+call :DOCKER_STATUS
+echo ========================================================
+echo   Frontend redeployed in Docker
+echo ========================================================
+echo   - Dashboard:      http://localhost:3000
+echo   - Frontend logs:  docker compose logs -f frontend
+echo ========================================================
+echo.
+pause
+exit /b 0
+
+:START_RESUMEFORGE_ALL
+echo.
+echo ========================================================
+echo   [14] ResumeForge Full Stack (docs\ResumeForge-main)
+echo ========================================================
+echo.
+call :ENSURE_RESUMEFORGE_ENV
+if errorlevel 1 goto END_FAIL
+echo [1/2] Launching ResumeForge Go API Server (:8080)...
+call :LAUNCH_RESUMEFORGE_BACKEND
+if errorlevel 1 goto END_FAIL
+echo.
+echo [2/2] Launching ResumeForge Next.js Frontend (:3001)...
+call :LAUNCH_RESUMEFORGE_FRONTEND
+if errorlevel 1 goto END_FAIL
+goto DISPLAY_RESUMEFORGE_INFO
+
+:START_RESUMEFORGE_BACKEND
+echo.
+echo ========================================================
+echo   [15] ResumeForge Backend Only (docs\ResumeForge-main)
+echo ========================================================
+echo.
+call :ENSURE_RESUMEFORGE_ENV
+if errorlevel 1 goto END_FAIL
+echo Launching ResumeForge Go API Server (:8080)...
+call :LAUNCH_RESUMEFORGE_BACKEND
+if errorlevel 1 goto END_FAIL
+goto DISPLAY_RESUMEFORGE_INFO
+
+:START_RESUMEFORGE_FRONTEND
+echo.
+echo ========================================================
+echo   [16] ResumeForge Frontend Only (docs\ResumeForge-main)
+echo ========================================================
+echo.
+call :ENSURE_RESUMEFORGE_ENV
+if errorlevel 1 goto END_FAIL
+echo Launching ResumeForge Next.js Frontend (:3001)...
+call :LAUNCH_RESUMEFORGE_FRONTEND
+if errorlevel 1 goto END_FAIL
+goto DISPLAY_RESUMEFORGE_INFO
+
 :ENSURE_ENV_FILES
 if not exist "%PROJECT_DIR%backend\.env" (
     if exist "%PROJECT_DIR%backend\.env.example" (
@@ -402,6 +508,21 @@ if !_tries! GEQ 36 (
 )
 timeout /t 5 /nobreak >nul
 goto WAIT_API_LOOP
+
+:WAIT_FRONTEND_HEALTH
+set /a _tries=0
+:WAIT_FRONTEND_LOOP
+set /a _tries+=1
+curl -fsS "http://127.0.0.1:3000" >nul 2>&1
+if not errorlevel 1 (
+    echo [OK] Frontend is responding via http://localhost:3000
+    exit /b 0
+)
+if !_tries! GEQ 30 (
+    exit /b 1
+)
+timeout /t 2 /nobreak >nul
+goto WAIT_FRONTEND_LOOP
 
 :WAIT_DB_REDIS_HEALTH
 set /a _tries=0
@@ -477,11 +598,11 @@ set "REDIS_URL=redis://localhost:%REDIS_HOST_PORT%/0"
 set "CELERY_BROKER_URL=redis://localhost:%REDIS_HOST_PORT%/1"
 set "CELERY_RESULT_BACKEND=redis://localhost:%REDIS_HOST_PORT%/2"
 if exist "%BACKEND_DIR%\.venv\Scripts\activate.bat" (
-    start "AutoJobs - Celery Worker (monitor,process,notify)" cmd /k "cd /d "%BACKEND_DIR%" && call .venv\Scripts\activate.bat && set REDIS_HOST_PORT=%REDIS_HOST_PORT% && set REDIS_URL=%REDIS_URL% && set CELERY_BROKER_URL=%CELERY_BROKER_URL% && set CELERY_RESULT_BACKEND=%CELERY_RESULT_BACKEND% && celery -A app.workers.celery_app worker --loglevel=info -P solo -Q monitor,process,notify"
+    start "AutoJobs - Celery Worker (monitor,process,notify,forge)" cmd /k "cd /d "%BACKEND_DIR%" && call .venv\Scripts\activate.bat && set REDIS_HOST_PORT=%REDIS_HOST_PORT% && set REDIS_URL=%REDIS_URL% && set CELERY_BROKER_URL=%CELERY_BROKER_URL% && set CELERY_RESULT_BACKEND=%CELERY_RESULT_BACKEND% && celery -A app.workers.celery_app worker --loglevel=info -P solo -Q monitor,process,notify,forge"
 ) else if exist "%BACKEND_DIR%\venv\Scripts\activate.bat" (
-    start "AutoJobs - Celery Worker (monitor,process,notify)" cmd /k "cd /d "%BACKEND_DIR%" && call venv\Scripts\activate.bat && set REDIS_HOST_PORT=%REDIS_HOST_PORT% && set REDIS_URL=%REDIS_URL% && set CELERY_BROKER_URL=%CELERY_BROKER_URL% && set CELERY_RESULT_BACKEND=%CELERY_RESULT_BACKEND% && celery -A app.workers.celery_app worker --loglevel=info -P solo -Q monitor,process,notify"
+    start "AutoJobs - Celery Worker (monitor,process,notify,forge)" cmd /k "cd /d "%BACKEND_DIR%" && call venv\Scripts\activate.bat && set REDIS_HOST_PORT=%REDIS_HOST_PORT% && set REDIS_URL=%REDIS_URL% && set CELERY_BROKER_URL=%CELERY_BROKER_URL% && set CELERY_RESULT_BACKEND=%CELERY_RESULT_BACKEND% && celery -A app.workers.celery_app worker --loglevel=info -P solo -Q monitor,process,notify,forge"
 ) else (
-    start "AutoJobs - Celery Worker (monitor,process,notify)" cmd /k "cd /d "%BACKEND_DIR%" && set REDIS_HOST_PORT=%REDIS_HOST_PORT% && set REDIS_URL=%REDIS_URL% && set CELERY_BROKER_URL=%CELERY_BROKER_URL% && set CELERY_RESULT_BACKEND=%CELERY_RESULT_BACKEND% && celery -A app.workers.celery_app worker --loglevel=info -P solo -Q monitor,process,notify"
+    start "AutoJobs - Celery Worker (monitor,process,notify,forge)" cmd /k "cd /d "%BACKEND_DIR%" && set REDIS_HOST_PORT=%REDIS_HOST_PORT% && set REDIS_URL=%REDIS_URL% && set CELERY_BROKER_URL=%CELERY_BROKER_URL% && set CELERY_RESULT_BACKEND=%CELERY_RESULT_BACKEND% && celery -A app.workers.celery_app worker --loglevel=info -P solo -Q monitor,process,notify,forge"
 )
 exit /b 0
 
@@ -507,6 +628,86 @@ if not exist "%FRONTEND_DIR%\package.json" (
     exit /b 1
 )
 start "AutoJobs - Frontend (Next.js :3000)" cmd /k "cd /d "%FRONTEND_DIR%" && npm.cmd run dev"
+exit /b 0
+
+:ENSURE_RESUMEFORGE_ENV
+set "RF_ROOT=%PROJECT_DIR%docs\ResumeForge-main"
+set "RF_BACKEND_DIR=%RF_ROOT%\backend"
+set "RF_FRONTEND_DIR=%RF_ROOT%\frontend"
+if not defined RESUMEFORGE_API_ADDR set "RESUMEFORGE_API_ADDR=127.0.0.1:8080"
+if not defined RESUMEFORGE_FRONTEND_PORT set "RESUMEFORGE_FRONTEND_PORT=3001"
+if not exist "%RF_ROOT%" (
+    echo [ERROR] ResumeForge directory not found at %RF_ROOT%
+    exit /b 1
+)
+if not exist "%RF_BACKEND_DIR%\.env" (
+    if exist "%RF_BACKEND_DIR%\.env.example" (
+        echo [INFO] Creating docs\ResumeForge-main\backend\.env from .env.example...
+        copy "%RF_BACKEND_DIR%\.env.example" "%RF_BACKEND_DIR%\.env" >nul
+        echo [OK] Created docs\ResumeForge-main\backend\.env
+    )
+)
+exit /b 0
+
+:LAUNCH_RESUMEFORGE_BACKEND
+where go >nul 2>&1
+if errorlevel 1 (
+    echo [ERROR] Go is not installed or not on PATH. Install Go 1.24+ to run ResumeForge backend.
+    exit /b 1
+)
+if not exist "%RF_BACKEND_DIR%\go.mod" (
+    echo [ERROR] ResumeForge backend go.mod not found under %RF_BACKEND_DIR%
+    exit /b 1
+)
+if exist "%RF_BACKEND_DIR%\.env" (
+    for /f "usebackq eol=# tokens=1,* delims==" %%A in ("%RF_BACKEND_DIR%\.env") do (
+        if not "%%~A"=="" set "%%~A=%%~B"
+    )
+)
+set "RESUMEFORGE_CORS_ORIGIN=http://127.0.0.1:%RESUMEFORGE_FRONTEND_PORT%"
+start "ResumeForge - Go API (%RESUMEFORGE_API_ADDR%)" cmd /k "cd /d "%RF_BACKEND_DIR%" && go run ./cmd/api"
+exit /b 0
+
+:LAUNCH_RESUMEFORGE_FRONTEND
+if not exist "%RF_FRONTEND_DIR%\package.json" (
+    echo [ERROR] ResumeForge frontend package.json not found under %RF_FRONTEND_DIR%
+    exit /b 1
+)
+set "RESUMEFORGE_INTERNAL_API_URL=http://%RESUMEFORGE_API_ADDR%"
+where pnpm.cmd >nul 2>&1
+if not errorlevel 1 (
+    if not exist "%RF_FRONTEND_DIR%\node_modules" (
+        echo [INFO] Installing ResumeForge frontend dependencies via pnpm...
+        start "ResumeForge - Frontend (Next.js :%RESUMEFORGE_FRONTEND_PORT%)" cmd /k "cd /d "%RF_FRONTEND_DIR%" && pnpm.cmd install && pnpm.cmd exec next dev -H 127.0.0.1 -p %RESUMEFORGE_FRONTEND_PORT%"
+    ) else (
+        start "ResumeForge - Frontend (Next.js :%RESUMEFORGE_FRONTEND_PORT%)" cmd /k "cd /d "%RF_FRONTEND_DIR%" && pnpm.cmd exec next dev -H 127.0.0.1 -p %RESUMEFORGE_FRONTEND_PORT%"
+    )
+) else (
+    if not exist "%RF_FRONTEND_DIR%\node_modules" (
+        echo [INFO] Installing ResumeForge frontend dependencies via npm...
+        start "ResumeForge - Frontend (Next.js :%RESUMEFORGE_FRONTEND_PORT%)" cmd /k "cd /d "%RF_FRONTEND_DIR%" && npm.cmd install && npx.cmd next dev -H 127.0.0.1 -p %RESUMEFORGE_FRONTEND_PORT%"
+    ) else (
+        start "ResumeForge - Frontend (Next.js :%RESUMEFORGE_FRONTEND_PORT%)" cmd /k "cd /d "%RF_FRONTEND_DIR%" && npx.cmd next dev -H 127.0.0.1 -p %RESUMEFORGE_FRONTEND_PORT%"
+    )
+)
+exit /b 0
+
+:DISPLAY_RESUMEFORGE_INFO
+echo.
+echo ========================================================
+echo   ResumeForge services are starting in dedicated CMD windows!
+echo ========================================================
+echo   - Go Backend API: http://%RESUMEFORGE_API_ADDR%
+echo   - Health Check:   http://%RESUMEFORGE_API_ADDR%/api/health
+echo   - Frontend App:   http://127.0.0.1:%RESUMEFORGE_FRONTEND_PORT%
+echo.
+echo   Notes:
+echo   - Runs on :%RESUMEFORGE_FRONTEND_PORT% / %RESUMEFORGE_API_ADDR% so it can run alongside AutoJobs (:3000 / :8000).
+echo   - Env file: docs\ResumeForge-main\backend\.env
+echo ========================================================
+echo   Press any key or close this window when done.
+echo.
+pause
 exit /b 0
 
 :DISPLAY_INFO
@@ -536,11 +737,11 @@ echo   Local CMD windows:
 echo   - Backend API:    http://127.0.0.1:8000
 echo   - Health Check:   http://127.0.0.1:8000/api/v1/health
 echo   - Frontend App:   http://localhost:3000
-echo   - Celery Worker:  monitor,process,notify (-P solo)
+echo   - Celery Worker:  monitor,process,notify,forge (-P solo)
 echo   - Celery Beat:    60s scheduler + 30s heartbeats
 echo.
 echo   Notes:
-echo   - Docker api/worker-monitor/worker-process/beat/frontend/nginx were stopped.
+echo   - Docker api/worker-monitor/worker-process/worker-forge/beat/frontend/nginx were stopped.
 echo   - Stop Docker data services later with: docker compose stop db redis
 echo ========================================================
 echo   Press any key or close this window when done.
@@ -553,7 +754,7 @@ echo.
 echo ========================================================
 echo   Docker full stack is up
 echo ========================================================
-echo   Services: db, redis, api, worker-monitor, worker-process, beat, frontend
+echo   Services: db, redis, api, worker-monitor, worker-process, worker-forge, beat, frontend
 echo.
 echo   URLs:
 echo   - Dashboard:      http://localhost:3000

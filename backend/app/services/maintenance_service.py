@@ -16,15 +16,128 @@ from app.models.job import JobPosting
 
 logger = logging.getLogger(__name__)
 
+BACKOFF_STREAK_STEP = 5
+MAX_BACKOFF_MULTIPLIER = 64
+MIN_POLL_INTERVAL_SEC = 30
+MAX_EFFECTIVE_INTERVAL_SEC = 86400  # 24 hours
+
+
+def get_source_base_interval_seconds(
+    config_json: dict | None,
+    global_default_sec: int = 300,
+) -> int:
+    """Resolve a company source's individual base scrape interval.
+
+    Uses ``config_json["poll_interval_seconds"]`` when configured on the source,
+    falling back to the global ``monitoring_interval_seconds`` setting.
+    """
+    raw = (config_json or {}).get("poll_interval_seconds")
+    if raw is not None:
+        try:
+            return min(MAX_EFFECTIVE_INTERVAL_SEC, max(MIN_POLL_INTERVAL_SEC, int(raw)))
+        except (TypeError, ValueError):
+            pass
+    return min(MAX_EFFECTIVE_INTERVAL_SEC, max(MIN_POLL_INTERVAL_SEC, int(global_default_sec or 300)))
+
+
+def compute_effective_interval_seconds(
+    base_interval_sec: int,
+    config_json: dict | None,
+    consecutive_failures: int = 0,
+) -> int:
+    """Compute per-source scrape interval with individual base + adaptive exponential backoff.
+
+    Every 5 consecutive unproductive runs (0 jobs discovered, failed, or 429 rate-limited)
+    doubles the company's polling interval (1x -> 2x -> 4x -> 8x -> ... up to 64x / 24h max).
+    Once jobs are discovered again, the streak resets to 0 (1x individual base interval).
+    """
+    base = get_source_base_interval_seconds(config_json, base_interval_sec)
+    backoff = (config_json or {}).get("_adaptive_backoff")
+    streak = int(backoff.get("unproductive_streak", 0)) if isinstance(backoff, dict) else 0
+    step_power = max(0, streak) // BACKOFF_STREAK_STEP
+    multiplier = min(MAX_BACKOFF_MULTIPLIER, 2**step_power)
+    effective = min(MAX_EFFECTIVE_INTERVAL_SEC, base * multiplier)
+    if consecutive_failures > 0 and multiplier == 1:
+        # Short failure jitter before hitting the 5-run doubling threshold
+        extra = min(3600, (2 ** min(consecutive_failures, 6)) * 30)
+        effective = min(MAX_EFFECTIVE_INTERVAL_SEC, effective + extra)
+    return effective
+
+
+def reset_adaptive_backoff(
+    config_json: dict | None,
+    *,
+    base_interval_sec: int = 300,
+    reason: str = "reset_manual",
+) -> dict:
+    """Return a new config_json copy with _adaptive_backoff reset to initial 1x state."""
+    cfg = dict(config_json or {})
+    base = get_source_base_interval_seconds(cfg, base_interval_sec)
+    cfg["_adaptive_backoff"] = {
+        "unproductive_streak": 0,
+        "multiplier": 1,
+        "base_interval_seconds": base,
+        "effective_interval_seconds": base,
+        "reason": reason,
+    }
+    return cfg
+
+
+def update_adaptive_backoff(
+    config_json: dict | None,
+    *,
+    jobs_discovered: int,
+    failed: bool,
+    rate_limited: bool = False,
+    base_interval_sec: int = 300,
+) -> dict:
+    """Return a new config_json copy with updated _adaptive_backoff metadata."""
+    cfg = dict(config_json or {})
+    prev = cfg.get("_adaptive_backoff")
+    prev_streak = int(prev.get("unproductive_streak", 0)) if isinstance(prev, dict) else 0
+    base = get_source_base_interval_seconds(cfg, base_interval_sec)
+
+    if not failed and jobs_discovered > 0:
+        # Jobs discovered again -> reset interval back to initial state (1x)
+        cfg["_adaptive_backoff"] = {
+            "unproductive_streak": 0,
+            "multiplier": 1,
+            "base_interval_seconds": base,
+            "effective_interval_seconds": base,
+            "reason": "reset_jobs_found",
+        }
+        return cfg
+
+    next_streak = prev_streak + 1
+    multiplier = min(MAX_BACKOFF_MULTIPLIER, 2 ** (next_streak // BACKOFF_STREAK_STEP))
+    effective = min(MAX_EFFECTIVE_INTERVAL_SEC, base * multiplier)
+    reason = "rate_limited_429" if rate_limited else ("failed" if failed else "zero_jobs")
+    cfg["_adaptive_backoff"] = {
+        "unproductive_streak": next_streak,
+        "multiplier": multiplier,
+        "base_interval_seconds": base,
+        "effective_interval_seconds": effective,
+        "reason": reason,
+    }
+    return cfg
+
 _HARD_ERROR_PATTERNS: tuple[re.Pattern[str], ...] = (
-    re.compile(r"\b(401|403|404|410|451)\b"),
-    re.compile(r"forbidden|not found|gone|unauthorized", re.IGNORECASE),
+    re.compile(r"\b(401|403|404|406|410|451|522|526)\b"),
+    re.compile(r"forbidden|not found|not acceptable|gone|unauthorized", re.IGNORECASE),
+    re.compile(r"TooManyRedirects|too many redirects", re.IGNORECASE),
     re.compile(r"name or service not known|getaddrinfo|nodename nor servname", re.IGNORECASE),
     re.compile(
         r"certificate_verify_failed|tlsv1_unrecognized_name|sslv3_alert_handshake_failure|sslerror|ssl:",
         re.IGNORECASE,
     ),
     re.compile(r"UnsafeURLError", re.IGNORECASE),
+)
+
+_GENERIC_UNVERIFIED_HARD_PATTERNS: tuple[re.Pattern[str], ...] = (
+    re.compile(
+        r"ConnectTimeout|ReadTimeout|TimeoutError|All connection attempts failed|RemoteProtocolError|HTTP (500|502|503|504)",
+        re.IGNORECASE,
+    ),
 )
 
 
@@ -41,10 +154,23 @@ def should_auto_pause_source(
     *,
     auto_pause_on_hard_error: bool = True,
     transient_failure_threshold: int = 3,
+    source_type: str = "",
+    never_succeeded: bool = False,
 ) -> tuple[bool, str | None]:
     """Determine if a source should be auto-paused and return (should_pause, reason)."""
+    if error_message and ("429" in error_message or "too many requests" in error_message.lower()):
+        # Rate-limited sources should back off exponentially rather than being permanently paused.
+        return False, None
     if auto_pause_on_hard_error and is_hard_source_error(error_message):
         return True, "hard_error"
+    if (
+        auto_pause_on_hard_error
+        and source_type == "generic_html"
+        and never_succeeded
+        and error_message
+        and any(p.search(error_message) for p in _GENERIC_UNVERIFIED_HARD_PATTERNS)
+    ):
+        return True, "unverified_generic_html_error"
     if consecutive_failures >= max(1, int(transient_failure_threshold)):
         return True, f"consecutive_failures>={transient_failure_threshold}"
     return False, None
@@ -80,6 +206,8 @@ async def auto_pause_failing_companies(
             src.consecutive_failures or 0,
             auto_pause_on_hard_error=auto_pause_on_hard_error,
             transient_failure_threshold=transient_failure_threshold,
+            source_type=src.source_type,
+            never_succeeded=(src.last_success_at is None),
         )
         if not should_pause:
             continue

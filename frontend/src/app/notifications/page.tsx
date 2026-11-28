@@ -1,14 +1,16 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Download, RefreshCw, RotateCcw, Send } from "lucide-react";
+import { toast } from "sonner";
 import { AppShell } from "@/components/shell/AppShell";
 import {
   IndeterminateCheckbox,
   SelectionActionBar,
   SortableTh,
 } from "@/components/ui/DataTable";
+import { ErrorDetailButton } from "@/components/ui/overlays";
 import {
   Button,
   Card,
@@ -17,6 +19,7 @@ import {
   Select,
   StatusBanner,
   StatusPill,
+  TableSkeleton,
 } from "@/components/ui/primitives";
 import { ApiError, apiFetch } from "@/lib/api";
 import { formatIST } from "@/lib/format";
@@ -42,9 +45,9 @@ export default function NotificationsPage() {
     telegram_token_configured: boolean;
     telegram_chat_id_configured: boolean;
   } | null>(null);
-  const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [loadingOutbox, setLoadingOutbox] = useState(true);
+  const [loadingLogs, setLoadingLogs] = useState(true);
   const [bulkBusy, setBulkBusy] = useState(false);
 
   const [outboxSort, setOutboxSort] = useState<SortState<OutboxSortKey> | null>({
@@ -58,40 +61,51 @@ export default function NotificationsPage() {
   const [selectedOutboxIds, setSelectedOutboxIds] = useState<Set<number>>(new Set());
   const [selectedLogIds, setSelectedLogIds] = useState<Set<number>>(new Set());
 
-  async function loadOutbox() {
-    const sp = new URLSearchParams();
-    if (outboxStatus) sp.set("status", outboxStatus);
-    sp.set("sort_by", outboxSort?.key ?? "created_at");
-    sp.set("sort_dir", outboxSort?.direction ?? "desc");
-    const o = await apiFetch<NotificationOutbox[]>(`/api/v1/notifications/outbox?${sp.toString()}`);
-    setOutbox(o);
-    setSelectedOutboxIds(new Set());
-  }
-
-  async function loadLogs() {
-    const sp = new URLSearchParams();
-    if (logStatus) sp.set("status", logStatus);
-    sp.set("sort_by", logSort?.key ?? "sent_at");
-    sp.set("sort_dir", logSort?.direction ?? "desc");
-    const l = await apiFetch<NotificationLog[]>(`/api/v1/notifications/logs?${sp.toString()}`);
-    setLogs(l);
-    setSelectedLogIds(new Set());
-  }
-
-  async function load() {
-    setLoading(true);
+  const loadOutbox = useCallback(async () => {
+    setLoadingOutbox(true);
     try {
-      const [, , c] = await Promise.all([
-        loadLogs(),
-        loadOutbox(),
-        apiFetch<{ telegram_token_configured: boolean; telegram_chat_id_configured: boolean }>(
-          "/api/v1/notifications/config-status"
-        ),
-      ]);
-      setCfg(c);
+      const sp = new URLSearchParams();
+      if (outboxStatus) sp.set("status", outboxStatus);
+      sp.set("sort_by", outboxSort?.key ?? "created_at");
+      sp.set("sort_dir", outboxSort?.direction ?? "desc");
+      const o = await apiFetch<NotificationOutbox[]>(`/api/v1/notifications/outbox?${sp.toString()}`);
+      setOutbox(o);
+      setSelectedOutboxIds(new Set());
+    } catch (error) {
+      setErr(error instanceof ApiError ? error.message : "Failed to load notification outbox.");
     } finally {
-      setLoading(false);
+      setLoadingOutbox(false);
     }
+  }, [outboxStatus, outboxSort]);
+
+  const loadLogs = useCallback(async () => {
+    setLoadingLogs(true);
+    try {
+      const sp = new URLSearchParams();
+      if (logStatus) sp.set("status", logStatus);
+      sp.set("sort_by", logSort?.key ?? "sent_at");
+      sp.set("sort_dir", logSort?.direction ?? "desc");
+      const l = await apiFetch<NotificationLog[]>(`/api/v1/notifications/logs?${sp.toString()}`);
+      setLogs(l);
+      setSelectedLogIds(new Set());
+    } catch (error) {
+      setErr(error instanceof ApiError ? error.message : "Failed to load delivery audit logs.");
+    } finally {
+      setLoadingLogs(false);
+    }
+  }, [logStatus, logSort]);
+
+  async function loadAll() {
+    setErr(null);
+    await Promise.all([
+      loadLogs(),
+      loadOutbox(),
+      apiFetch<{ telegram_token_configured: boolean; telegram_chat_id_configured: boolean }>(
+        "/api/v1/notifications/config-status"
+      )
+        .then(setCfg)
+        .catch(() => {}),
+    ]);
   }
 
   useEffect(() => {
@@ -99,63 +113,63 @@ export default function NotificationsPage() {
       "/api/v1/notifications/config-status"
     )
       .then(setCfg)
-      .catch(() => { });
+      .catch(() => {});
   }, []);
 
   useEffect(() => {
-    setLoading(true);
-    loadOutbox().finally(() => setLoading(false));
-  }, [outboxStatus, outboxSort]);
+    void loadOutbox();
+  }, [loadOutbox]);
 
   useEffect(() => {
-    setLoading(true);
-    loadLogs().finally(() => setLoading(false));
-  }, [logStatus, logSort]);
+    void loadLogs();
+  }, [loadLogs]);
 
-  const sortedOutbox = outbox;
-  const sortedLogs = logs;
+  const loading = loadingOutbox || loadingLogs;
 
-  const outboxIds = useMemo(() => sortedOutbox.map((i) => i.id), [sortedOutbox]);
+  const outboxIds = useMemo(() => outbox.map((i) => i.id), [outbox]);
   const outboxSelection = useMemo(
     () => computeSelectionState(outboxIds, selectedOutboxIds),
     [outboxIds, selectedOutboxIds]
   );
   const selectedOutboxItems = useMemo(
-    () => sortedOutbox.filter((i) => selectedOutboxIds.has(i.id)),
-    [sortedOutbox, selectedOutboxIds]
+    () => outbox.filter((i) => selectedOutboxIds.has(i.id)),
+    [outbox, selectedOutboxIds]
   );
   const retryableSelected = useMemo(
     () => selectedOutboxItems.filter((i) => i.status !== "sent"),
     [selectedOutboxItems]
   );
 
-  const logIds = useMemo(() => sortedLogs.map((l) => l.id), [sortedLogs]);
+  const logIds = useMemo(() => logs.map((l) => l.id), [logs]);
   const logSelection = useMemo(
     () => computeSelectionState(logIds, selectedLogIds),
     [logIds, selectedLogIds]
   );
   const selectedLogItems = useMemo(
-    () => sortedLogs.filter((l) => selectedLogIds.has(l.id)),
-    [sortedLogs, selectedLogIds]
+    () => logs.filter((l) => selectedLogIds.has(l.id)),
+    [logs, selectedLogIds]
   );
 
   async function handleTest() {
-    setMsg(null);
     setErr(null);
     try {
       await apiFetch("/api/v1/notifications/test", { method: "POST" });
-      setMsg("Test Telegram alert sent successfully.");
-      await load();
+      toast.success("Test Telegram alert sent successfully.");
+      await loadAll();
     } catch (error) {
-      setErr(error instanceof ApiError ? error.message : "Failed to send test alert.");
+      toast.error(error instanceof ApiError ? error.message : "Failed to send test alert.");
     }
   }
 
   async function handleRetry(id: number) {
     setErr(null);
-    await apiFetch(`/api/v1/notifications/outbox/${id}/retry`, { method: "POST" });
-    setMsg(`Queued retry for outbox #${id}.`);
-    await load();
+    try {
+      await apiFetch(`/api/v1/notifications/outbox/${id}/retry`, { method: "POST" });
+      toast.success(`Queued retry for outbox #${id}.`);
+      await loadAll();
+    } catch (error) {
+      toast.error(error instanceof ApiError ? error.message : `Failed to retry outbox #${id}.`);
+    }
   }
 
   async function handleBulkRetry() {
@@ -168,8 +182,10 @@ export default function NotificationsPage() {
           apiFetch(`/api/v1/notifications/outbox/${item.id}/retry`, { method: "POST" })
         )
       );
-      setMsg(`Queued retry for ${retryableSelected.length} selected outbox items.`);
-      await load();
+      toast.success(`Queued retry for ${retryableSelected.length} selected outbox items.`);
+      await loadAll();
+    } catch (error) {
+      toast.error(error instanceof ApiError ? error.message : "Bulk retry failed.");
     } finally {
       setBulkBusy(false);
     }
@@ -190,6 +206,7 @@ export default function NotificationsPage() {
         formatIST(item.created_at),
       ])
     );
+    toast.success(`Exported ${selectedOutboxItems.length} outbox items to CSV.`);
   }
 
   function handleExportLogs() {
@@ -205,6 +222,7 @@ export default function NotificationsPage() {
         log.error_message || "",
       ])
     );
+    toast.success(`Exported ${selectedLogItems.length} delivery logs to CSV.`);
   }
 
   return (
@@ -213,7 +231,7 @@ export default function NotificationsPage() {
       subtitle="Idempotent outbox queue and Telegram Bot API delivery history"
       actions={
         <>
-          <Button variant="secondary" size="sm" onClick={load} disabled={loading}>
+          <Button variant="secondary" size="sm" onClick={() => void loadAll()} disabled={loading}>
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
             Refresh
           </Button>
@@ -242,11 +260,6 @@ export default function NotificationsPage() {
         </StatusBanner>
       )}
 
-      {msg && (
-        <StatusBanner tone="info" className="mb-5">
-          {msg}
-        </StatusBanner>
-      )}
       {err && (
         <StatusBanner tone="danger" className="mb-5">
           {err}
@@ -281,12 +294,7 @@ export default function NotificationsPage() {
             onClear={() => setSelectedOutboxIds(new Set())}
           >
             {retryableSelected.length > 0 && (
-              <Button
-                variant="secondary"
-                size="sm"
-                disabled={bulkBusy}
-                onClick={handleBulkRetry}
-              >
+              <Button variant="secondary" size="sm" disabled={bulkBusy} onClick={handleBulkRetry}>
                 <RotateCcw className="w-3.5 h-3.5" />
                 Retry ({retryableSelected.length})
               </Button>
@@ -309,7 +317,7 @@ export default function NotificationsPage() {
                         setSelectedOutboxIds((prev) => toggleAllVisibleSelection(prev, outboxIds))
                       }
                       ariaLabel="Select all outbox notifications"
-                      disabled={sortedOutbox.length === 0}
+                      disabled={outbox.length === 0}
                     />
                   </th>
                   <SortableTh
@@ -343,7 +351,9 @@ export default function NotificationsPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-[var(--border)]">
-                {sortedOutbox.length === 0 ? (
+                {loadingOutbox && outbox.length === 0 ? (
+                  <TableSkeleton rows={4} cols={7} />
+                ) : outbox.length === 0 ? (
                   <tr>
                     <td colSpan={7}>
                       <EmptyState
@@ -353,15 +363,16 @@ export default function NotificationsPage() {
                     </td>
                   </tr>
                 ) : (
-                  sortedOutbox.map((item) => {
+                  outbox.map((item) => {
                     const isSelected = selectedOutboxIds.has(item.id);
                     return (
                       <tr
                         key={item.id}
-                        className={`transition-colors duration-100 ${isSelected
+                        className={`transition-colors duration-100 ${
+                          isSelected
                             ? "bg-[var(--signal-soft)]/55 hover:bg-[var(--signal-soft)]/75"
                             : "hover:bg-[var(--surface-subtle)]/50"
-                          }`}
+                        }`}
                       >
                         <td className="px-4 py-3">
                           <IndeterminateCheckbox
@@ -372,11 +383,12 @@ export default function NotificationsPage() {
                             ariaLabel={`Select outbox #${item.id}`}
                           />
                         </td>
-                        <td className="px-4 py-3">
+                        <td className="px-4 py-3 max-w-[260px]">
                           {item.job_posting_id ? (
                             <Link
                               href={`/jobs/${item.job_posting_id}`}
-                              className="text-[var(--ink)] hover:text-[var(--signal)] hover:underline font-medium"
+                              className="text-[var(--ink)] hover:text-[var(--signal)] hover:underline font-medium block truncate"
+                              title={String(item.payload_json?.title || `Job #${item.job_posting_id}`)}
                             >
                               {String(item.payload_json?.title || `Job #${item.job_posting_id}`)}
                             </Link>
@@ -390,8 +402,11 @@ export default function NotificationsPage() {
                         <td className="px-4 py-3 text-xs font-mono tabular-nums text-[var(--ink-secondary)]">
                           {item.attempt_count}
                         </td>
-                        <td className="px-4 py-3 text-xs text-[var(--status-danger)] max-w-xs truncate">
-                          {item.last_error || "—"}
+                        <td className="px-4 py-3">
+                          <ErrorDetailButton
+                            error={item.last_error}
+                            title={`Outbox #${item.id} error`}
+                          />
                         </td>
                         <td className="px-4 py-3 font-mono text-xs text-[var(--ink-muted)] tabular-nums whitespace-nowrap">
                           {formatIST(item.created_at)}
@@ -459,7 +474,7 @@ export default function NotificationsPage() {
                         setSelectedLogIds((prev) => toggleAllVisibleSelection(prev, logIds))
                       }
                       ariaLabel="Select all delivery audit logs"
-                      disabled={sortedLogs.length === 0}
+                      disabled={logs.length === 0}
                     />
                   </th>
                   <SortableTh
@@ -490,7 +505,9 @@ export default function NotificationsPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-[var(--border)]">
-                {sortedLogs.length === 0 ? (
+                {loadingLogs && logs.length === 0 ? (
+                  <TableSkeleton rows={4} cols={6} />
+                ) : logs.length === 0 ? (
                   <tr>
                     <td colSpan={6}>
                       <EmptyState
@@ -500,15 +517,16 @@ export default function NotificationsPage() {
                     </td>
                   </tr>
                 ) : (
-                  sortedLogs.map((log) => {
+                  logs.map((log) => {
                     const isSelected = selectedLogIds.has(log.id);
                     return (
                       <tr
                         key={log.id}
-                        className={`transition-colors duration-100 ${isSelected
+                        className={`transition-colors duration-100 ${
+                          isSelected
                             ? "bg-[var(--signal-soft)]/55 hover:bg-[var(--signal-soft)]/75"
                             : "hover:bg-[var(--surface-subtle)]/50"
-                          }`}
+                        }`}
                       >
                         <td className="px-4 py-3">
                           <IndeterminateCheckbox
@@ -531,8 +549,11 @@ export default function NotificationsPage() {
                         <td className="px-4 py-3 font-mono text-xs text-[var(--ink-secondary)]">
                           {log.external_message_id || "—"}
                         </td>
-                        <td className="px-4 py-3 text-xs text-[var(--status-danger)] max-w-xs truncate">
-                          {log.error_message || "—"}
+                        <td className="px-4 py-3">
+                          <ErrorDetailButton
+                            error={log.error_message}
+                            title={`Delivery log #${log.id} error`}
+                          />
                         </td>
                       </tr>
                     );

@@ -16,6 +16,7 @@ from app.database import AsyncSessionLocal
 from app.models.base import utcnow
 from app.models.company import Company, CompanySource
 from app.models.monitoring import MonitoringRun
+from app.services.maintenance_service import compute_effective_interval_seconds
 from app.services.settings_service import get_all_settings
 from app.workers.celery_app import celery_app
 from app.workers.monitor_tasks import monitor_company_source
@@ -81,22 +82,26 @@ async def _dispatch_due_checks_async() -> int:
             due_sources.append(src)
             continue
         elapsed = (now - src.last_attempt_at).total_seconds()
-        # Apply exponential backoff for failing sources (capped at 1 hour)
-        backoff_extra = (
-            min(3600, (2 ** min(src.consecutive_failures, 6)) * 30)
-            if src.consecutive_failures > 0
-            else 0
+        effective_interval = compute_effective_interval_seconds(
+            interval_sec,
+            src.config_json,
+            src.consecutive_failures,
         )
-        if elapsed >= (interval_sec + backoff_extra):
+        if elapsed >= effective_interval:
             due_sources.append(src)
 
     if not due_sources:
         return 0
 
-    # Fair round-robin ordering: structured ATS adapters first, then oldest-attempted first.
+    def _backoff_mult(s: CompanySource) -> int:
+        b = (s.config_json or {}).get("_adaptive_backoff")
+        return int(b.get("multiplier", 1)) if isinstance(b, dict) else 1
+
+    # Fair round-robin ordering: structured ATS adapters first, healthy 1x sources before backed-off sources, then oldest-attempted first.
     due_sources.sort(
         key=lambda s: (
             0 if s.source_type in STRUCTURED_ATS_TYPES else 1,
+            _backoff_mult(s) > 1,
             s.consecutive_failures > 0,
             s.last_attempt_at.timestamp() if s.last_attempt_at else 0.0,
             s.id,

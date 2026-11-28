@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, computed_field
+
+from app.services.maintenance_service import compute_effective_interval_seconds
 
 
 class LoginRequest(BaseModel):
@@ -39,12 +41,81 @@ class CompanySourceResponse(BaseModel):
     last_raw_html_hash: str | None = None
     last_listing_hash: str | None = None
 
+    @computed_field
+    @property
+    def poll_interval_seconds(self) -> int | None:
+        raw = (self.config_json or {}).get("poll_interval_seconds")
+        try:
+            return int(raw) if raw is not None else None
+        except (TypeError, ValueError):
+            return None
+
+    @computed_field
+    @property
+    def base_interval_seconds(self) -> int:
+        if self.poll_interval_seconds is not None:
+            return self.poll_interval_seconds
+        b = (self.config_json or {}).get("_adaptive_backoff")
+        if isinstance(b, dict) and b.get("base_interval_seconds") is not None:
+            try:
+                return int(b["base_interval_seconds"])
+            except (TypeError, ValueError):
+                pass
+        return 300
+
+    @computed_field
+    @property
+    def effective_interval_seconds(self) -> int:
+        return compute_effective_interval_seconds(
+            self.base_interval_seconds,
+            self.config_json,
+            self.consecutive_failures,
+        )
+
+    @computed_field
+    @property
+    def backoff_multiplier(self) -> int:
+        b = (self.config_json or {}).get("_adaptive_backoff")
+        if isinstance(b, dict) and b.get("multiplier") is not None:
+            try:
+                return int(b["multiplier"])
+            except (TypeError, ValueError):
+                return 1
+        return 1
+
+    @computed_field
+    @property
+    def unproductive_streak(self) -> int:
+        b = (self.config_json or {}).get("_adaptive_backoff")
+        if isinstance(b, dict) and b.get("unproductive_streak") is not None:
+            try:
+                return int(b["unproductive_streak"])
+            except (TypeError, ValueError):
+                return 0
+        return 0
+
+    @computed_field
+    @property
+    def backoff_reason(self) -> str | None:
+        b = (self.config_json or {}).get("_adaptive_backoff")
+        if isinstance(b, dict) and b.get("reason"):
+            return str(b["reason"])
+        return None
+
+    @computed_field
+    @property
+    def next_run_at(self) -> datetime | None:
+        if not self.is_enabled or self.last_attempt_at is None:
+            return None
+        return self.last_attempt_at + timedelta(seconds=self.effective_interval_seconds)
+
 
 class CompanyCreateRequest(BaseModel):
     name: str = Field(..., min_length=1, max_length=200)
     careers_url: str = Field(..., min_length=8, max_length=1024)
     source_type: str | None = None
     config_json: dict[str, Any] = Field(default_factory=dict)
+    poll_interval_seconds: int | None = Field(default=None, ge=30, le=86400)
     is_enabled: bool = True
     notes: str | None = None
 
@@ -54,6 +125,7 @@ class CompanyUpdateRequest(BaseModel):
     careers_url: str | None = Field(default=None, min_length=8, max_length=1024)
     source_type: str | None = None
     config_json: dict[str, Any] | None = None
+    poll_interval_seconds: int | None = Field(default=None, ge=30, le=86400)
     is_enabled: bool | None = None
     notes: str | None = None
 
@@ -112,6 +184,15 @@ class JobEventResponse(BaseModel):
     created_at: datetime
 
 
+class LatestTailoringRunSummary(BaseModel):
+    run_id: str
+    run_status: str
+    coverage_score: float = 0.0
+    quality_score: float = 0.0
+    factual_status: str = "PASS"
+    pdf_ready: bool = False
+
+
 class JobListItem(BaseModel):
     id: int
     company_id: int
@@ -132,6 +213,7 @@ class JobListItem(BaseModel):
     last_seen_at: datetime
     latest_score: float | None = None
     is_eligible_for_alert: bool = False
+    latest_tailoring_run: LatestTailoringRunSummary | None = None
 
 
 class JobDetailResponse(JobListItem):
@@ -227,7 +309,12 @@ class SettingsUpdateRequest(BaseModel):
     location_policy: dict[str, Any] | None = None
     closure_confirmation_runs: int | None = Field(default=None, ge=1, le=20)
     notify_on_material_update: bool | None = None
+    notify_on_tailoring_complete: bool | None = None
     display_timezone: str | None = None
+    auto_tailor_enabled: bool | None = None
+    auto_tailor_min_score: float | None = Field(default=None, ge=0.0, le=100.0)
+    auto_tailor_daily_limit: int | None = Field(default=None, ge=1, le=200)
+    auto_tailor_skip_on_blockers: bool | None = None
     telegram_bot_token: str | None = None
     telegram_chat_id: str | None = None
     clear_telegram_bot_token: bool = False

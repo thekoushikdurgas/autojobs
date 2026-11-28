@@ -194,6 +194,144 @@ async def send_telegram_message(
             await active_client.aclose()
 
 
+async def send_telegram_document(
+    file_path: str,
+    *,
+    filename: str | None = None,
+    caption: str = "",
+    content_type: str | None = None,
+    token: str | None = None,
+    chat_id: str | None = None,
+    client: httpx.AsyncClient | None = None,
+) -> tuple[bool, int | None, str | None, str | None]:
+    """Send a PDF/LaTeX/document file via Telegram Bot API sendDocument."""
+    resolved_token = (token if token is not None else (settings.TELEGRAM_BOT_TOKEN or "")).strip()
+    resolved_chat_id = (chat_id if chat_id is not None else (settings.TELEGRAM_CHAT_ID or "")).strip()
+    if not resolved_token or not resolved_chat_id:
+        return False, None, None, "Telegram bot token or chat ID is not configured"
+
+    url = f"https://api.telegram.org/bot{resolved_token}/sendDocument"
+    owns_client = client is None
+    active_client = client or httpx.AsyncClient(timeout=30.0)
+    try:
+        with open(file_path, "rb") as fh:
+            data = fh.read()
+        resolved_name = filename or "resume.pdf"
+        resolved_ct = content_type or (
+            "application/x-tex" if resolved_name.lower().endswith(".tex") else "application/pdf"
+        )
+        files = {"document": (resolved_name, data, resolved_ct)}
+        form: dict[str, str] = {"chat_id": resolved_chat_id, "parse_mode": "HTML"}
+        if caption:
+            form["caption"] = caption[:1000]
+        resp = await active_client.post(url, data=form, files=files)
+        if resp.status_code == 200:
+            payload = resp.json()
+            if payload.get("ok"):
+                msg_id = str((payload.get("result") or {}).get("message_id") or "")
+                return True, 200, msg_id or None, None
+            return False, 200, None, redact_secrets(str(payload.get("description") or "ok=false"))
+        return False, resp.status_code, None, f"Telegram API HTTP {resp.status_code}"
+    except Exception as exc:
+        safe = redact_secrets(f"{type(exc).__name__}: {exc}").replace(
+            resolved_token, "[REDACTED_TG_TOKEN]"
+        )
+        return False, None, None, safe
+    finally:
+        if owns_client:
+            await active_client.aclose()
+
+
+async def deliver_tailored_run_to_telegram(
+    db: AsyncSession,
+    *,
+    run_dir: str,
+    candidate_name: str,
+    company: str,
+    title: str,
+    coverage_score: float | None = None,
+    quality_score: float | None = None,
+    match_score: float | None = None,
+    source_url: str | None = None,
+) -> dict[str, bool]:
+    """If enabled in settings, send the finished tailored resume PDF and LaTeX (.tex) to Telegram."""
+    import re
+    from pathlib import Path
+
+    from app.services.settings_service import get_all_settings, get_telegram_credentials
+
+    app_cfg = await get_all_settings(db)
+    if not bool(app_cfg.get("notify_on_tailoring_complete", True)):
+        return {"pdf_sent": False, "tex_sent": False}
+
+    tg_token, tg_chat_id = await get_telegram_credentials(db)
+    if not tg_token or not tg_chat_id:
+        return {"pdf_sent": False, "tex_sent": False}
+
+    def _clean_part(val: str) -> str:
+        s = re.sub(r"[^A-Za-z0-9]+", "_", (val or "").strip()).strip("_")
+        return s[:40] or "Resume"
+
+    base_name = f"{_clean_part(candidate_name)}_{_clean_part(company)}_{_clean_part(title)}"
+    rdir = Path(run_dir)
+    clean_pdf = rdir / "resume.clean.pdf"
+    clean_tex = rdir / "resume.clean.tex"
+
+    metrics: list[str] = []
+    if match_score is not None:
+        metrics.append(f"Match: {float(match_score):.1f}%")
+    if coverage_score is not None:
+        metrics.append(f"Coverage: {float(coverage_score):.1f}%")
+    if quality_score is not None:
+        metrics.append(f"Quality: {float(quality_score):.0f}")
+
+    caption = (
+        f"<b>Tailored Resume Ready</b>\n"
+        f"<b>{html.escape(company or 'Company')}</b> — {html.escape(title or 'Role')}"
+    )
+    if metrics:
+        caption += "\n" + " | ".join(metrics)
+    if source_url:
+        caption += f'\n<a href="{html.escape(source_url, quote=True)}">Apply / View Job</a>'
+
+    pdf_sent = False
+    tex_sent = False
+    async with httpx.AsyncClient(timeout=30.0) as client:
+        if clean_pdf.exists():
+            ok, _, _, err = await send_telegram_document(
+                str(clean_pdf),
+                filename=f"{base_name}.pdf",
+                caption=caption,
+                content_type="application/pdf",
+                token=tg_token,
+                chat_id=tg_chat_id,
+                client=client,
+            )
+            pdf_sent = ok
+            if not ok:
+                logger.warning("[Telegram] Tailored PDF delivery failed: %s", err)
+
+        if clean_tex.exists():
+            tex_caption = (
+                f"<b>Tailored Resume LaTeX (.tex)</b>\n"
+                f"<b>{html.escape(company or 'Company')}</b> — {html.escape(title or 'Role')}"
+            )
+            ok, _, _, err = await send_telegram_document(
+                str(clean_tex),
+                filename=f"{base_name}.tex",
+                caption=tex_caption if pdf_sent else caption,
+                content_type="application/x-tex",
+                token=tg_token,
+                chat_id=tg_chat_id,
+                client=client,
+            )
+            tex_sent = ok
+            if not ok:
+                logger.warning("[Telegram] Tailored LaTeX delivery failed: %s", err)
+
+    return {"pdf_sent": pdf_sent, "tex_sent": tex_sent}
+
+
 async def deliver_outbox_item(
     db: AsyncSession,
     outbox_id: int,

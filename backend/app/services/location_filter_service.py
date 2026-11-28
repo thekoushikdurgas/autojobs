@@ -120,6 +120,19 @@ NON_INDIA_COUNTRIES_OR_REGIONS = {
 
 _WORD_BOUNDARY_CACHE: dict[str, re.Pattern[str]] = {}
 
+# Pre-compiled single-pass alternations (longest-first to avoid partial matches)
+_INDIA_RE = re.compile(
+    r"(?<!\w)(?:" + "|".join(re.escape(t) for t in sorted(INDIA_TOKENS, key=len, reverse=True)) + r")(?!\w)",
+    re.IGNORECASE,
+)
+_NON_INDIA_RE = re.compile(
+    r"(?<!\w)(?:"
+    + "|".join(re.escape(t) for t in sorted(NON_INDIA_COUNTRIES_OR_REGIONS, key=len, reverse=True))
+    + r")(?!\w)",
+    re.IGNORECASE,
+)
+_REMOTE_RE = re.compile(r"(?<!\w)(?:remote|work from home)(?!\w)", re.IGNORECASE)
+
 
 def _contains_term(haystack: str, term: str) -> bool:
     pat = _WORD_BOUNDARY_CACHE.get(term)
@@ -182,18 +195,14 @@ def _evaluate_location_raw(
         if _contains_term(lower_loc, custom):
             return "eligible", f"Matches custom allowed location '{custom}'"
 
-    # 2. India location match
-    if include_india:
-        for token in INDIA_TOKENS:
-            if _contains_term(lower_loc, token):
-                return "eligible", f"Located in India ({token})"
+    # 2. India location match (single-pass compiled regex)
+    if include_india and lower_loc:
+        m_india = _INDIA_RE.search(lower_loc)
+        if m_india:
+            return "eligible", f"Located in India ({m_india.group(0).lower()})"
 
     # 3. Remote / Worldwide Remote evaluation
-    is_remote = (
-        (work_mode or "").lower() == "remote"
-        or _contains_term(combined_header, "remote")
-        or _contains_term(combined_header, "work from home")
-    )
+    is_remote = (work_mode or "").lower() == "remote" or bool(_REMOTE_RE.search(combined_header))
 
     if is_remote and include_worldwide_remote:
         # Check if remote is explicitly worldwide/global
@@ -201,10 +210,7 @@ def _evaluate_location_raw(
             return "eligible", "Worldwide / global remote role"
 
         # If remote has a non-India geo restriction (e.g. "Remote - US"), exclude it
-        has_non_india_restriction = any(
-            _contains_term(lower_loc, region) for region in NON_INDIA_COUNTRIES_OR_REGIONS
-        )
-        if has_non_india_restriction:
+        if lower_loc and _NON_INDIA_RE.search(lower_loc):
             return "ineligible", f"Geo-restricted non-India remote ({loc_text})"
 
         # Plain "Remote" with no country restriction: eligible as worldwide remote
@@ -213,7 +219,7 @@ def _evaluate_location_raw(
 
     # 4. Non-India explicit location -> ineligible
     if loc_text:
-        if any(_contains_term(lower_loc, region) for region in NON_INDIA_COUNTRIES_OR_REGIONS):
+        if _NON_INDIA_RE.search(lower_loc):
             return "ineligible", f"Non-India location ({loc_text})"
         # Has an unrecognized location string -> apply unknown policy
         return unknown_policy, f"Unrecognized location '{loc_text}' (marked {unknown_policy})"

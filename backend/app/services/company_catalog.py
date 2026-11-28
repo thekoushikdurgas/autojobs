@@ -538,6 +538,7 @@ async def probe_ats_for_targets(
     """Run public ATS discovery outside any open DB transaction."""
     import asyncio
     from urllib.parse import urlparse
+
     import httpx
 
     discovered: dict[int, tuple[str, str, dict[str, Any]]] = {}
@@ -639,4 +640,155 @@ async def activate_all_inactive_companies(
         "upgraded_lever": upgraded_counts["lever"],
         "upgraded_ashby": upgraded_counts["ashby"],
         "activated_generic_html": activated - sum(upgraded_counts.values()),
+    }
+
+
+# Curated ATS / canonical domain migrations for known failing Fortune 500 sources
+CURATED_SOURCE_MIGRATIONS: dict[str, dict[str, Any]] = {
+    "intel": {
+        "careers_url": "https://intel.wd1.myworkdayjobs.com/External",
+        "source_type": "workday",
+        "notes": "Migrated from intel.com/careers to Workday CXS",
+    },
+    "walmart": {
+        "careers_url": "https://walmart.wd5.myworkdayjobs.com/WalmartExternal",
+        "source_type": "workday",
+        "notes": "Migrated from walmart.com/careers to Workday CXS",
+    },
+    "cardinal-health": {
+        "careers_url": "https://cardinalhealth.wd1.myworkdayjobs.com/EXT",
+        "source_type": "workday",
+        "notes": "Migrated from cardinal.com/careers to Workday CXS",
+    },
+    "mcdonald-s": {
+        "careers_url": "https://careers.mcdonalds.com",
+        "source_type": "generic_html",
+        "notes": "Migrated from aboutmcdonalds.com/careers to careers.mcdonalds.com",
+    },
+    "anthem": {
+        "careers_url": "https://elevancehealth.wd1.myworkdayjobs.com/EXT",
+        "source_type": "workday",
+        "notes": "Rebranded from Anthem to Elevance Health (Workday CXS)",
+    },
+    "amerisourcebergen": {
+        "careers_url": "https://myhrabc.wd5.myworkdayjobs.com/Global",
+        "source_type": "workday",
+        "notes": "Rebranded from AmerisourceBergen to Cencora (Workday CXS)",
+    },
+    "paypal": {
+        "careers_url": "https://paypal.eightfold.ai/careers",
+        "source_type": "eightfold",
+        "notes": "PayPal Eightfold PCSX API",
+    },
+}
+
+# Confirmed acquired / retired domains that should be paused or deleted
+DEFUNCT_DOMAINS: set[str] = {
+    "21cf.com",
+    "twc.com",
+    "searsholdings.com",
+    "tsocorp.com",
+    "emc.com",
+    "anadarko.com",
+    "trw.com",
+    "wabco-auto.com",
+    "techdata.com",
+    "maximintegrated.com",
+    "timewarner.com",
+}
+
+
+async def remediate_failing_sources(
+    db: AsyncSession,
+    *,
+    dry_run: bool = False,
+    delete_defunct: bool = False,
+    pre_discovered: dict[int, tuple[str, str, dict[str, Any]]] | None = None,
+) -> dict[str, int]:
+    """Remediate failing company_sources via curated ATS migrations, ATS probing,
+    defunct-domain cleanup, and auto-pausing remaining hard failures."""
+    from urllib.parse import urlparse
+
+    from app.services.maintenance_service import auto_pause_failing_companies
+
+    rows = (
+        await db.execute(
+            select(Company)
+            .options(selectinload(Company.sources))
+            .order_by(Company.id)
+        )
+    ).scalars().all()
+
+    migrated_curated = 0
+    upgraded_probed = 0
+    defunct_handled = 0
+
+    for comp in rows:
+        if not comp.sources:
+            continue
+        src = comp.sources[0]
+        slug = (comp.slug or "").lower()
+        host = (urlparse(src.source_url or comp.careers_url or "").hostname or "").lower()
+        if host.startswith("www."):
+            host = host[4:]
+
+        # 1. Defunct / acquired domain cleanup
+        if host in DEFUNCT_DOMAINS:
+            defunct_handled += 1
+            if not dry_run:
+                if delete_defunct:
+                    await db.delete(comp)
+                else:
+                    comp.is_enabled = False
+                    for s in comp.sources:
+                        s.is_enabled = False
+                    comp.notes = f"Defunct/acquired domain ({host}) — disabled by remediate-sources"
+            continue
+
+        # 2. Curated ATS / canonical URL migrations
+        curated = CURATED_SOURCE_MIGRATIONS.get(slug)
+        if curated is not None and (
+            src.last_error or src.source_url != curated["careers_url"] or src.source_type != curated["source_type"]
+        ):
+            migrated_curated += 1
+            if not dry_run:
+                comp.careers_url = curated["careers_url"]
+                comp.is_enabled = True
+                comp.notes = curated["notes"]
+                src.source_url = curated["careers_url"]
+                src.source_type = curated["source_type"]
+                src.is_enabled = True
+                src.last_error = None
+                src.consecutive_failures = 0
+            continue
+
+        # 3. Auto-discovered public ATS upgrades for failing generic_html sources
+        if pre_discovered and comp.id in pre_discovered and src.source_type == "generic_html":
+            stype, url, cfg = pre_discovered[comp.id]
+            upgraded_probed += 1
+            if not dry_run:
+                comp.careers_url = url
+                comp.is_enabled = True
+                src.source_type = stype
+                src.source_url = url
+                src.config_json = cfg
+                src.is_enabled = True
+                src.last_error = None
+                src.consecutive_failures = 0
+
+    paused_report = {"paused_sources": 0, "paused_companies": 0}
+    if not dry_run:
+        await db.flush()
+        paused_report = await auto_pause_failing_companies(
+            db,
+            auto_pause_on_hard_error=True,
+            transient_failure_threshold=3,
+        )
+
+    return {
+        "migrated_curated": migrated_curated,
+        "upgraded_probed": upgraded_probed,
+        "defunct_handled": defunct_handled,
+        "paused_sources": paused_report.get("paused_sources", 0),
+        "paused_companies": paused_report.get("paused_companies", 0),
     }

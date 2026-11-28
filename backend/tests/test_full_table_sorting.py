@@ -273,4 +273,4 @@ async def test_notifications_outbox_and_logs_full_dataset_sorting(
         "/api/v1/notifications/logs?sort_by=http_status&sort_dir=asc&limit=3"
     )
     assert l_res.status_code == 200
-    assert [l["http_status"] for l in l_res.json()] == [200, 500, None]
+    assert [item["http_status"] for item in l_res.json()] == [200, 500, None]

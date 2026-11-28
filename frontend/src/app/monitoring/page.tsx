@@ -1,23 +1,26 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Download, RefreshCw } from "lucide-react";
+import { toast } from "sonner";
 import { AppShell } from "@/components/shell/AppShell";
 import {
   IndeterminateCheckbox,
   SelectionActionBar,
   SortableTh,
 } from "@/components/ui/DataTable";
+import { ErrorDetailButton } from "@/components/ui/overlays";
 import {
   Button,
   Card,
   EmptyState,
   Select,
   Skeleton,
+  StatusBanner,
   StatusPill,
   TableSkeleton,
 } from "@/components/ui/primitives";
-import { apiFetch } from "@/lib/api";
+import { ApiError, apiFetch } from "@/lib/api";
 import { formatIST } from "@/lib/format";
 import {
   computeSelectionState,
@@ -43,14 +46,16 @@ export default function MonitoringPage() {
   const [runs, setRuns] = useState<MonitoringRun[]>([]);
   const [statusFilter, setStatusFilter] = useState("");
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [sort, setSort] = useState<SortState<MonitoringSortKey> | null>({
     key: "started_at",
     direction: "desc",
   });
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
 
-  async function load() {
+  const load = useCallback(async () => {
     setLoading(true);
+    setError(null);
     try {
       const sp = new URLSearchParams();
       sp.set("limit", "100");
@@ -64,25 +69,27 @@ export default function MonitoringPage() {
       setOverview(ov);
       setRuns(r);
       setSelectedIds(new Set());
+    } catch (err) {
+      setError(
+        err instanceof ApiError ? err.message : "Failed to load monitoring status and runs."
+      );
     } finally {
       setLoading(false);
     }
-  }
-
-  useEffect(() => {
-    load();
   }, [statusFilter, sort]);
 
-  const sortedRuns = runs;
+  useEffect(() => {
+    void load();
+  }, [load]);
 
-  const runIds = useMemo(() => sortedRuns.map((r) => r.id), [sortedRuns]);
+  const runIds = useMemo(() => runs.map((r) => r.id), [runs]);
   const selectionState = useMemo(
     () => computeSelectionState(runIds, selectedIds),
     [runIds, selectedIds]
   );
   const selectedRuns = useMemo(
-    () => sortedRuns.filter((r) => selectedIds.has(r.id)),
-    [sortedRuns, selectedIds]
+    () => runs.filter((r) => selectedIds.has(r.id)),
+    [runs, selectedIds]
   );
 
   function handleExportSelected() {
@@ -117,6 +124,7 @@ export default function MonitoringPage() {
         r.error_message || "",
       ])
     );
+    toast.success(`Exported ${selectedRuns.length} monitoring runs to CSV.`);
   }
 
   return (
@@ -138,13 +146,19 @@ export default function MonitoringPage() {
               <option value="running">Running</option>
             </Select>
           </div>
-          <Button variant="secondary" size="sm" onClick={load} disabled={loading}>
+          <Button variant="secondary" size="sm" onClick={() => void load()} disabled={loading}>
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
             Refresh
           </Button>
         </div>
       }
     >
+      {error && (
+        <StatusBanner tone="danger" className="mb-5">
+          {error}
+        </StatusBanner>
+      )}
+
       {loading && !overview ? (
         <div className="mb-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           {Array.from({ length: 4 }).map((_, i) => (
@@ -171,7 +185,7 @@ export default function MonitoringPage() {
             </Card>
 
             <Card className="p-5">
-              <div className="text-xs text-[var(--ink-muted)]">Process & notify worker</div>
+              <div className="text-xs text-[var(--ink-muted)]">Process &amp; notify worker</div>
               <div className="mt-2">
                 <StatusPill
                   status={overview.worker_heartbeat.workers?.process.alive ? "online" : "offline"}
@@ -233,7 +247,7 @@ export default function MonitoringPage() {
                       setSelectedIds((prev) => toggleAllVisibleSelection(prev, runIds))
                     }
                     ariaLabel="Select all monitoring runs"
-                    disabled={sortedRuns.length === 0}
+                    disabled={runs.length === 0}
                   />
                 </th>
                 <SortableTh
@@ -274,9 +288,9 @@ export default function MonitoringPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-[var(--border)]">
-              {loading && sortedRuns.length === 0 ? (
+              {loading && runs.length === 0 ? (
                 <TableSkeleton rows={6} cols={8} />
-              ) : sortedRuns.length === 0 ? (
+              ) : runs.length === 0 ? (
                 <tr>
                   <td colSpan={8}>
                     <EmptyState
@@ -286,7 +300,7 @@ export default function MonitoringPage() {
                   </td>
                 </tr>
               ) : (
-                sortedRuns.map((r) => {
+                runs.map((r) => {
                   const isSelected = selectedIds.has(r.id);
                   return (
                     <tr
@@ -306,7 +320,7 @@ export default function MonitoringPage() {
                           ariaLabel={`Select run #${r.id}`}
                         />
                       </td>
-                      <td className="px-4 py-3 font-medium text-[var(--ink)]">
+                      <td className="px-4 py-3 font-medium text-[var(--ink)] max-w-[220px] truncate">
                         {r.company_name || `Source #${r.company_source_id}`}
                       </td>
                       <td className="px-4 py-3 font-mono text-xs text-[var(--ink-secondary)]">
@@ -325,8 +339,11 @@ export default function MonitoringPage() {
                       <td className="px-4 py-3">
                         <StatusPill status={r.status} />
                       </td>
-                      <td className="px-4 py-3 text-xs text-[var(--status-danger)] max-w-xs truncate">
-                        {r.error_message || "—"}
+                      <td className="px-4 py-3">
+                        <ErrorDetailButton
+                          error={r.error_message}
+                          title={`Run #${r.id} error`}
+                        />
                       </td>
                     </tr>
                   );

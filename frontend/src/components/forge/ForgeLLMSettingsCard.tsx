@@ -1,7 +1,9 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { KeyRound, Plus, Save, Trash2 } from "lucide-react";
+import { KeyRound, Plus, RefreshCw, Save, Trash2, Zap } from "lucide-react";
+import { toast } from "sonner";
+import { ConfirmDialog } from "@/components/ui/overlays";
 import {
   Button,
   Card,
@@ -12,7 +14,7 @@ import {
   StatusBanner,
 } from "@/components/ui/primitives";
 import { forgeApi } from "@/lib/forge-api";
-import type { ForgeSettingsResponse } from "@/lib/forge-types";
+import type { ForgeSettingsResponse, LLMTestResponse } from "@/lib/forge-types";
 
 export function ForgeLLMSettingsCard() {
   const [settings, setSettings] = useState<ForgeSettingsResponse | null>(null);
@@ -28,7 +30,12 @@ export function ForgeLLMSettingsCard() {
 
   const [saving, setSaving] = useState(false);
   const [savingProvider, setSavingProvider] = useState(false);
-  const [msg, setMsg] = useState<string | null>(null);
+  const [refreshingProvider, setRefreshingProvider] = useState<string | null>(null);
+  const [testingLLM, setTestingLLM] = useState(false);
+  const [testResult, setTestResult] = useState<LLMTestResponse | null>(null);
+  const [confirmClearProvider, setConfirmClearProvider] = useState<string | null>(null);
+  const [clearingKey, setClearingKey] = useState(false);
+  const [warn, setWarn] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
 
   useEffect(() => {
@@ -64,7 +71,6 @@ export function ForgeLLMSettingsCard() {
   async function handleSaveDefaults(e: React.FormEvent) {
     e.preventDefault();
     setSaving(true);
-    setMsg(null);
     setErr(null);
     try {
       const updated = await forgeApi.saveSettings({
@@ -73,9 +79,9 @@ export function ForgeLLMSettingsCard() {
         temperature: Number(temperature),
       });
       setSettings(updated);
-      setMsg(`Saved Resume Forge default model: ${updated.default_model}.`);
+      toast.success(`Saved Resume Forge default model: ${updated.default_model}.`);
     } catch (e) {
-      setErr(e instanceof Error ? e.message : "Failed to save LLM defaults");
+      toast.error(e instanceof Error ? e.message : "Failed to save LLM defaults");
     } finally {
       setSaving(false);
     }
@@ -84,7 +90,7 @@ export function ForgeLLMSettingsCard() {
   async function handleSaveProvider(e: React.FormEvent) {
     e.preventDefault();
     setSavingProvider(true);
-    setMsg(null);
+    setWarn(null);
     setErr(null);
     try {
       const updated = await forgeApi.saveProviderEndpoint({
@@ -93,35 +99,98 @@ export function ForgeLLMSettingsCard() {
         api_key: providerAPIKey,
         add_model: customModelID,
         set_as_default: Boolean(customModelID.trim() && setNewDefault),
+        auto_fetch_models: true,
       });
       setSettings(updated);
       setDefaultModel(updated.default_model);
       setProviderAPIKey("");
       setCustomModelID("");
-      setMsg(`Saved provider "${providerName}" configuration.`);
+      const sync = updated.model_sync;
+      if (sync && sync.fetched_count > 0) {
+        toast.success(
+          `Saved "${providerName}" and fetched ${sync.fetched_count} chat model(s) (+${sync.added_count} new).`
+        );
+      } else {
+        toast.success(`Saved provider "${providerName}" configuration.`);
+      }
+      if (sync?.warning) {
+        setWarn(`Model auto-discovery note (${providerName}): ${sync.warning}`);
+      }
     } catch (e) {
-      setErr(e instanceof Error ? e.message : "Failed to save provider endpoint");
+      toast.error(e instanceof Error ? e.message : "Failed to save provider endpoint");
     } finally {
       setSavingProvider(false);
     }
   }
 
-  async function handleClearKey(name: string) {
-    setMsg(null);
+  async function handleRefreshModels(name: string) {
+    setRefreshingProvider(name);
+    setWarn(null);
     setErr(null);
     try {
-      const updated = await forgeApi.clearProviderKey(name);
+      const updated = await forgeApi.refreshProviderModels(name);
       setSettings(updated);
-      setMsg(`Cleared stored API key for "${name}".`);
+      const sync = updated.model_sync;
+      if (sync?.warning) {
+        setWarn(`Model refresh warning (${name}): ${sync.warning}`);
+      } else if (sync) {
+        toast.success(
+          `Refreshed "${name}": fetched ${sync.fetched_count} chat model(s) (+${sync.added_count} new).`
+        );
+      }
     } catch (e) {
-      setErr(e instanceof Error ? e.message : "Failed to clear key");
+      toast.error(e instanceof Error ? e.message : `Failed to refresh models for "${name}"`);
+    } finally {
+      setRefreshingProvider(null);
     }
   }
 
+  async function handleTestLLM() {
+    setTestingLLM(true);
+    setTestResult(null);
+    setErr(null);
+    try {
+      const res = await forgeApi.testLLM(defaultModel);
+      setTestResult(res);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "LLM connection test failed");
+    } finally {
+      setTestingLLM(false);
+    }
+  }
+
+  async function handleConfirmClearKey() {
+    if (!confirmClearProvider) return;
+    setClearingKey(true);
+    setWarn(null);
+    setErr(null);
+    try {
+      const updated = await forgeApi.clearProviderKey(confirmClearProvider);
+      setSettings(updated);
+      toast.success(`Cleared stored API key for "${confirmClearProvider}".`);
+      setConfirmClearProvider(null);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Failed to clear key");
+    } finally {
+      setClearingKey(false);
+    }
+  }
+
+  const allModels = settings?.models ?? [];
+  const readyModels = allModels.filter((m) => m.has_api_key);
+  const missingKeyModels = allModels.filter((m) => !m.has_api_key);
+
   return (
-    <div className="space-y-6 mt-6">
-      {msg && <StatusBanner tone="ok">{msg}</StatusBanner>}
+    <div className="space-y-6">
+      {warn && <StatusBanner tone="warn">{warn}</StatusBanner>}
       {err && <StatusBanner tone="danger">{err}</StatusBanner>}
+      {testResult && (
+        <StatusBanner tone={testResult.ok ? "ok" : "danger"} className="[overflow-wrap:anywhere]">
+          {testResult.ok
+            ? `LLM OK (${testResult.provider} / ${testResult.model}) in ${testResult.latency_ms} ms — ${testResult.response_preview}`
+            : `LLM FAILED (${testResult.provider} / ${testResult.model}) in ${testResult.latency_ms} ms — ${testResult.error}`}
+        </StatusBanner>
+      )}
 
       <Card>
         <CardHeader
@@ -137,11 +206,24 @@ export function ForgeLLMSettingsCard() {
                 value={defaultModel}
                 onChange={(e) => setDefaultModel(e.target.value)}
               >
-                {(settings?.models ?? []).map((m) => (
-                  <option key={m.model} value={m.model}>
-                    {m.model} ({m.provider})
-                  </option>
-                ))}
+                {readyModels.length > 0 && (
+                  <optgroup label={`Ready (${readyModels.length})`}>
+                    {readyModels.map((m) => (
+                      <option key={`${m.provider}:${m.model}`} value={m.model}>
+                        {m.model} ({m.provider})
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
+                {missingKeyModels.length > 0 && (
+                  <optgroup label={`Missing API key (${missingKeyModels.length})`}>
+                    {missingKeyModels.map((m) => (
+                      <option key={`${m.provider}:${m.model}`} value={m.model}>
+                        {m.model} ({m.provider} • no key)
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
               </Select>
             </div>
             <div>
@@ -154,6 +236,7 @@ export function ForgeLLMSettingsCard() {
                 step={1024}
                 value={numCtx}
                 onChange={(e) => setNumCtx(Number(e.target.value))}
+                className="tabular-nums"
               />
             </div>
             <div>
@@ -166,20 +249,33 @@ export function ForgeLLMSettingsCard() {
                 step={0.05}
                 value={temperature}
                 onChange={(e) => setTemperature(Number(e.target.value))}
+                className="tabular-nums"
               />
             </div>
           </div>
-          <Button type="submit" variant="primary" size="sm" disabled={saving}>
-            <Save className="w-3.5 h-3.5" />
-            {saving ? "Saving..." : "Save LLM defaults"}
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button type="submit" variant="primary" size="sm" disabled={saving}>
+              <Save className="w-3.5 h-3.5" />
+              {saving ? "Saving..." : "Save LLM defaults"}
+            </Button>
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              disabled={testingLLM || !defaultModel}
+              onClick={handleTestLLM}
+            >
+              <Zap className="w-3.5 h-3.5" />
+              {testingLLM ? "Testing LLM..." : "Test selected LLM"}
+            </Button>
+          </div>
         </form>
       </Card>
 
       <Card>
         <CardHeader
           title="Resume Forge — LLM provider endpoints & API keys"
-          description="Configure Ollama, NVIDIA NIM, Gemini, OpenAI, or any custom OpenAI-compatible endpoint. Keys are encrypted at rest."
+          description="Configure Ollama, NVIDIA NIM, Gemini, OpenAI, or any custom OpenAI-compatible endpoint. Saving an API key automatically fetches available chat models."
         />
         <div className="p-6 space-y-5">
           {(settings?.providers?.length ?? 0) > 0 && (
@@ -191,7 +287,9 @@ export function ForgeLLMSettingsCard() {
                 >
                   <div className="min-w-0 space-y-0.5">
                     <div className="font-semibold text-[var(--ink)] uppercase">{p.name}</div>
-                    <div className="text-[var(--ink-muted)] truncate font-mono">{p.base_url}</div>
+                    <div className="text-[var(--ink-muted)] truncate font-mono" title={p.base_url}>
+                      {p.base_url}
+                    </div>
                     <div className="text-[var(--ink-secondary)]">
                       {p.models.length} model(s) •{" "}
                       {p.api_key_env
@@ -201,23 +299,47 @@ export function ForgeLLMSettingsCard() {
                         : "Local (no key)"}
                     </div>
                   </div>
-                  {p.api_key_env && p.has_api_key && (
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => handleClearKey(p.name)}
-                      aria-label={`Clear ${p.name} API key`}
-                    >
-                      <Trash2 className="w-3.5 h-3.5 text-[var(--status-danger)]" />
-                    </Button>
-                  )}
+                  <div className="flex items-center gap-1 shrink-0">
+                    {(p.has_api_key || !p.api_key_env) && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        disabled={refreshingProvider === p.name}
+                        onClick={() => handleRefreshModels(p.name)}
+                        aria-label={`Refresh ${p.name} models`}
+                        title={`Fetch latest available models from ${p.name}`}
+                        className="px-2"
+                      >
+                        <RefreshCw
+                          className={`w-3.5 h-3.5 text-[var(--ink-secondary)] ${
+                            refreshingProvider === p.name ? "animate-spin" : ""
+                          }`}
+                        />
+                      </Button>
+                    )}
+                    {p.api_key_env && p.has_api_key && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => setConfirmClearProvider(p.name)}
+                        aria-label={`Clear ${p.name} API key`}
+                        className="px-2"
+                      >
+                        <Trash2 className="w-3.5 h-3.5 text-[var(--status-danger)]" />
+                      </Button>
+                    )}
+                  </div>
                 </div>
               ))}
             </div>
           )}
 
-          <form onSubmit={handleSaveProvider} className="space-y-4 pt-3 border-t border-[var(--border)]">
+          <form
+            onSubmit={handleSaveProvider}
+            className="space-y-4 pt-3 border-t border-[var(--border)]"
+          >
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
                 <FieldLabel htmlFor="rf-prov">Provider</FieldLabel>
@@ -262,11 +384,12 @@ export function ForgeLLMSettingsCard() {
                 />
               </div>
             </div>
-            <label className="flex items-center gap-2 text-xs text-[var(--ink-secondary)] cursor-pointer">
+            <label className="flex items-center gap-2 text-xs text-[var(--ink-secondary)] cursor-pointer select-none">
               <input
                 type="checkbox"
                 checked={setNewDefault}
                 onChange={(e) => setSetNewDefault(e.target.checked)}
+                className="accent-[var(--signal)] w-4 h-4"
               />
               Set newly added model as default
             </label>
@@ -278,6 +401,17 @@ export function ForgeLLMSettingsCard() {
           </form>
         </div>
       </Card>
+
+      <ConfirmDialog
+        open={Boolean(confirmClearProvider)}
+        onClose={() => setConfirmClearProvider(null)}
+        onConfirm={handleConfirmClearKey}
+        title={`Clear API key for ${confirmClearProvider || "provider"}?`}
+        description="The stored API key will be removed from the backend configuration. Models requiring this key will no longer be callable until a new key is saved."
+        confirmLabel="Clear API key"
+        tone="danger"
+        busy={clearingKey}
+      />
     </div>
   );
 }
