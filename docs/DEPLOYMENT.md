@@ -106,6 +106,7 @@ Configure the following secrets in **GitHub -> Settings -> Secrets and variables
 - `EC2_SSH_KEY`: Private SSH key (`.pem` / `id_ed25519` contents) authorized on the EC2 instance
 - `GHCR_READ_TOKEN`: GitHub Personal Access Token (classic) with `read:packages` scope (required if `ghcr.io/thekoushikdurgas/autojobs-backend` is private; optional if public)
 - `API_DOMAIN`: `api.yourdomain.com` (used for post-deploy HTTPS health verification)
+- `BACKEND_ENV`: *(optional, recommended)* Full contents of `/srv/autojobs/backend/.env` — when set, `deploy-backend.yml` atomically writes `/srv/autojobs/backend/.env` (`chmod 600`) on EC2 before restarting containers
 
 ### Workflows Summary
 

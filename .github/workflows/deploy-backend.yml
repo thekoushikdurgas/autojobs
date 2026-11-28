@@ -127,6 +127,21 @@ jobs:
           scp $SSH_OPTS nginx/api.conf "${EC2_USER}@${EC2_HOST}:/srv/autojobs/nginx/api.conf"
           scp $SSH_OPTS scripts/backup_db.sh "${EC2_USER}@${EC2_HOST}:/srv/autojobs/scripts/backup_db.sh"
 
+      - name: Sync backend/.env from GitHub secret (when configured)
+        env:
+          EC2_HOST: ${{ secrets.EC2_HOST }}
+          EC2_USER: ${{ secrets.EC2_USER }}
+          BACKEND_ENV: ${{ secrets.BACKEND_ENV }}
+        run: |
+          if [ -n "$BACKEND_ENV" ]; then
+            SSH_OPTS="-i ~/.ssh/id_deploy -o StrictHostKeyChecking=accept-new -o ConnectTimeout=15"
+            printf '%s\n' "$BACKEND_ENV" | ssh $SSH_OPTS "${EC2_USER}@${EC2_HOST}" \
+              "umask 077 && cat > /srv/autojobs/backend/.env.tmp && mv /srv/autojobs/backend/.env.tmp /srv/autojobs/backend/.env && chmod 600 /srv/autojobs/backend/.env"
+            echo "[Deploy] Synced /srv/autojobs/backend/.env from BACKEND_ENV secret."
+          else
+            echo "[Deploy] BACKEND_ENV secret not set; keeping existing /srv/autojobs/backend/.env on EC2."
+          fi
+
       - name: Pull image, restart services, and verify health
         env:
           EC2_HOST: ${{ secrets.EC2_HOST }}
