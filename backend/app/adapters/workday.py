@@ -134,14 +134,6 @@ class WorkdayCareerAdapter(BaseCareerAdapter):
         else:
             fetch_details = bool(self.config.get("fetch_details", True))
         max_detail_fetches = int(self.config.get("max_detail_fetches", 20))
-        # region agent log
-        import time as _dbg_time
-        try:
-            with open(r"e:\durgas\durgas_ai\Autojobs\.cursor\debug-2d4c55.log", "a", encoding="utf-8") as _df:
-                _df.write(json.dumps({"sessionId": "2d4c55", "runId": "post-fix", "hypothesisId": "A,B", "location": "workday.py:137", "message": "workday_fetch_start", "data": {"source_url": self.source_url, "api_url": api_url, "config_enrich_details": self.config.get("enrich_details"), "config_fetch_details": self.config.get("fetch_details"), "effective_fetch_details": fetch_details, "max_pages": max_pages, "max_detail_fetches": max_detail_fetches}, "timestamp": int(_dbg_time.time() * 1000)}) + "\n")
-        except Exception:
-            pass
-        # endregion
 
         postings: list[dict[str, Any]] = []
         async with create_safe_client() as client:

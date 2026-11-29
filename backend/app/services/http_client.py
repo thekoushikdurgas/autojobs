@@ -114,27 +114,10 @@ async def safe_request(
             retry_after = _parse_retry_after(response.headers.get("Retry-After"))
             if response.status_code == 429 and retry_after is None:
                 retry_after = 4.0
-            # region agent log
-            import json as _dbg_json, time as _dbg_time
-            try:
-                with open(r"e:\durgas\durgas_ai\Autojobs\.cursor\debug-2d4c55.log", "a", encoding="utf-8") as _df:
-                    _df.write(_dbg_json.dumps({"sessionId": "2d4c55", "runId": "post-fix", "hypothesisId": "B,D", "location": "http_client.py:118", "message": "http_transient_status", "data": {"method": method, "url": url, "status": response.status_code, "retry_after": retry_after, "ua": active_client.headers.get("User-Agent"), "body_snippet": (response.text or "")[:180]}, "timestamp": int(_dbg_time.time() * 1000)}) + "\n")
-            except Exception:
-                pass
-            # endregion
             raise TransientHTTPError(
                 f"HTTP {response.status_code} from {url}",
                 retry_after=retry_after,
             )
-        if response.status_code >= 400:
-            # region agent log
-            import json as _dbg_json, time as _dbg_time
-            try:
-                with open(r"e:\durgas\durgas_ai\Autojobs\.cursor\debug-2d4c55.log", "a", encoding="utf-8") as _df:
-                    _df.write(_dbg_json.dumps({"sessionId": "2d4c55", "runId": "post-fix", "hypothesisId": "A,D", "location": "http_client.py:130", "message": "http_4xx_status", "data": {"method": method, "url": url, "status": response.status_code, "final_url": str(response.url), "ua": active_client.headers.get("User-Agent"), "body_snippet": (response.text or "")[:200]}, "timestamp": int(_dbg_time.time() * 1000)}) + "\n")
-            except Exception:
-                pass
-            # endregion
         response.raise_for_status()
         return response
     finally:

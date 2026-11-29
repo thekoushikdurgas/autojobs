@@ -192,14 +192,6 @@ def should_auto_pause_source(
         result = (True, f"consecutive_failures>={transient_failure_threshold}")
     else:
         result = (False, None)
-    # region agent log
-    import json as _dbg_json, time as _dbg_time
-    try:
-        with open(r"e:\durgas\durgas_ai\Autojobs\.cursor\debug-2d4c55.log", "a", encoding="utf-8") as _df:
-            _df.write(_dbg_json.dumps({"sessionId": "2d4c55", "runId": "post-fix", "hypothesisId": "C", "location": "maintenance_service.py:194", "message": "auto_pause_eval", "data": {"source_type": source_type, "consecutive_failures": consecutive_failures, "never_succeeded": never_succeeded, "hard_match": hard_match, "should_pause": result[0], "reason": result[1], "error_snippet": (error_message or "")[:120]}, "timestamp": int(_dbg_time.time() * 1000)}) + "\n")
-    except Exception:
-        pass
-    # endregion
     return result
 
 
