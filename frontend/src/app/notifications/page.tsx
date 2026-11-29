@@ -104,7 +104,7 @@ export default function NotificationsPage() {
         "/api/v1/notifications/config-status"
       )
         .then(setCfg)
-        .catch(() => {}),
+        .catch(() => { }),
     ]);
   }
 
@@ -113,7 +113,7 @@ export default function NotificationsPage() {
       "/api/v1/notifications/config-status"
     )
       .then(setCfg)
-      .catch(() => {});
+      .catch(() => { });
   }, []);
 
   useEffect(() => {
@@ -163,11 +163,20 @@ export default function NotificationsPage() {
 
   async function handleRetry(id: number) {
     setErr(null);
+    // #region agent log
+    fetch('http://127.0.0.1:7365/ingest/2dab4fb2-9c3a-43a3-ba56-b5c49369b7fe', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Debug-Session-Id': '13ccb2' }, body: JSON.stringify({ sessionId: '13ccb2', runId: 'pre-fix', hypothesisId: 'D', location: 'notifications/page.tsx:handleRetry:start', message: 'User clicked Retry', data: { outboxId: id }, timestamp: Date.now() }) }).catch(() => { });
+    // #endregion
     try {
-      await apiFetch(`/api/v1/notifications/outbox/${id}/retry`, { method: "POST" });
+      const res = await apiFetch<Record<string, unknown>>(`/api/v1/notifications/outbox/${id}/retry`, { method: "POST" });
+      // #region agent log
+      fetch('http://127.0.0.1:7365/ingest/2dab4fb2-9c3a-43a3-ba56-b5c49369b7fe', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Debug-Session-Id': '13ccb2' }, body: JSON.stringify({ sessionId: '13ccb2', runId: 'pre-fix', hypothesisId: 'A,D', location: 'notifications/page.tsx:handleRetry:ok', message: 'Retry API succeeded', data: { outboxId: id, res }, timestamp: Date.now() }) }).catch(() => { });
+      // #endregion
       toast.success(`Queued retry for outbox #${id}.`);
       await loadAll();
     } catch (error) {
+      // #region agent log
+      fetch('http://127.0.0.1:7365/ingest/2dab4fb2-9c3a-43a3-ba56-b5c49369b7fe', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Debug-Session-Id': '13ccb2' }, body: JSON.stringify({ sessionId: '13ccb2', runId: 'pre-fix', hypothesisId: 'D', location: 'notifications/page.tsx:handleRetry:err', message: 'Retry API failed', data: { outboxId: id, error: error instanceof Error ? error.message : String(error) }, timestamp: Date.now() }) }).catch(() => { });
+      // #endregion
       toast.error(error instanceof ApiError ? error.message : `Failed to retry outbox #${id}.`);
     }
   }
@@ -368,11 +377,10 @@ export default function NotificationsPage() {
                     return (
                       <tr
                         key={item.id}
-                        className={`transition-colors duration-100 ${
-                          isSelected
+                        className={`transition-colors duration-100 ${isSelected
                             ? "bg-[var(--signal-soft)]/55 hover:bg-[var(--signal-soft)]/75"
                             : "hover:bg-[var(--surface-subtle)]/50"
-                        }`}
+                          }`}
                       >
                         <td className="px-4 py-3">
                           <IndeterminateCheckbox
@@ -522,11 +530,10 @@ export default function NotificationsPage() {
                     return (
                       <tr
                         key={log.id}
-                        className={`transition-colors duration-100 ${
-                          isSelected
+                        className={`transition-colors duration-100 ${isSelected
                             ? "bg-[var(--signal-soft)]/55 hover:bg-[var(--signal-soft)]/75"
                             : "hover:bg-[var(--surface-subtle)]/50"
-                        }`}
+                          }`}
                       >
                         <td className="px-4 py-3">
                           <IndeterminateCheckbox

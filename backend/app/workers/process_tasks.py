@@ -350,11 +350,21 @@ def rescore_all_open_jobs(owner_id: int | None = None) -> int:
 @celery_app.task(name="app.workers.process_tasks.record_process_heartbeat")
 def record_process_heartbeat() -> str:
     ts = utcnow().isoformat()
+    ok = False
     try:
         client = redis.Redis.from_url(settings.REDIS_URL, socket_connect_timeout=2, socket_timeout=2)
         client.set(PROCESS_HEARTBEAT_REDIS_KEY, ts, ex=180)
+        ok = True
     except Exception:
         logger.warning("[Heartbeat] Failed to write process heartbeat to Redis", exc_info=True)
+    # region agent log
+    import json as _dbg_json, time as _dbg_time
+    try:
+        with open(r"e:\durgas\durgas_ai\Autojobs\.cursor\debug-2d4c55.log", "a", encoding="utf-8") as _df:
+            _df.write(_dbg_json.dumps({"sessionId": "2d4c55", "runId": "pre-fix", "hypothesisId": "1,2,3", "location": "process_tasks.py:362", "message": "record_process_heartbeat", "data": {"ts": ts, "redis_ok": ok}, "timestamp": int(_dbg_time.time() * 1000)}) + "\n")
+    except Exception:
+        pass
+    # endregion
     return ts
 
 

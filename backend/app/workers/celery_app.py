@@ -59,7 +59,7 @@ celery_app.conf.update(
         },
         "poll-telegram-commands": {
             "task": "app.workers.notify_tasks.poll_telegram_commands",
-            "schedule": 5.0,
+            "schedule": 15.0,
         },
         "record-worker-heartbeat": {
             "task": "app.workers.scheduler_tasks.record_heartbeat",
@@ -85,8 +85,37 @@ celery_app.conf.update(
 )
 
 
+_heartbeat_stop_event = None
+_heartbeat_thread = None
+
+
+def _extract_worker_queues(sender) -> set[str]:
+    """Return the set of queue names the Celery worker consumer is subscribed to."""
+    queues: set[str] = set()
+    tc = getattr(sender, "task_consumer", None)
+    if tc is not None:
+        for q in getattr(tc, "queues", None) or ():
+            name = getattr(q, "name", None) or (q if isinstance(q, str) else None)
+            if name:
+                queues.add(str(name))
+    if not queues:
+        app_obj = getattr(sender, "app", None)
+        amqp_queues = getattr(getattr(app_obj, "amqp", None), "queues", None)
+        if isinstance(amqp_queues, dict):
+            queues.update(str(k) for k in amqp_queues.keys())
+    return queues
+
+
 def _register_signals() -> None:
-    from celery.signals import setup_logging, worker_process_init
+    import threading
+
+    from celery.signals import (
+        setup_logging,
+        task_postrun,
+        worker_process_init,
+        worker_ready,
+        worker_shutdown,
+    )
 
     @setup_logging.connect
     def _configure_worker_logging(loglevel=None, **_kwargs) -> None:
@@ -98,6 +127,45 @@ def _register_signals() -> None:
     @worker_process_init.connect
     def _on_worker_init(**_kwargs) -> None:
         assert_secure_secret_key()
+
+    @worker_ready.connect
+    def _on_worker_ready(sender=None, **_kwargs) -> None:
+        """Keep Redis heartbeats fresh from a background thread so queue backlogs never cause false offline status."""
+        global _heartbeat_stop_event, _heartbeat_thread
+        from app.workers.scheduler_tasks import touch_worker_heartbeats
+
+        queues = _extract_worker_queues(sender)
+        if not queues:
+            return
+        if _heartbeat_stop_event is not None:
+            _heartbeat_stop_event.set()
+        stop_ev = threading.Event()
+        _heartbeat_stop_event = stop_ev
+
+        def _loop() -> None:
+            while not stop_ev.is_set():
+                touch_worker_heartbeats(queues)
+                stop_ev.wait(30.0)
+
+        t = threading.Thread(target=_loop, name="autojobs-worker-heartbeat", daemon=True)
+        _heartbeat_thread = t
+        t.start()
+
+    @worker_shutdown.connect
+    def _on_worker_shutdown(**_kwargs) -> None:
+        global _heartbeat_stop_event
+        if _heartbeat_stop_event is not None:
+            _heartbeat_stop_event.set()
+
+    @task_postrun.connect
+    def _on_task_postrun(sender=None, **_kwargs) -> None:
+        from app.workers.scheduler_tasks import touch_worker_heartbeats
+
+        name = getattr(sender, "name", "") or ""
+        if name.startswith(("app.workers.monitor_tasks.", "app.workers.scheduler_tasks.")):
+            touch_worker_heartbeats({"monitor"})
+        elif name.startswith(("app.workers.process_tasks.", "app.workers.notify_tasks.")):
+            touch_worker_heartbeats({"process"})
 
 
 _register_signals()

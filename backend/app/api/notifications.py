@@ -93,6 +93,15 @@ async def api_retry_outbox(
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, object]:
     outbox = await db.get(NotificationOutbox, outbox_id)
+    # region agent log
+    try:
+        import json as _dbg_json, time as _dbg_time
+        from app.config import settings as _dbg_settings
+        with open(r"e:\durgas\durgas_ai\Autojobs\.cursor\debug-13ccb2.log", "a", encoding="utf-8") as _dbg_f:
+            _dbg_f.write(_dbg_json.dumps({"sessionId":"13ccb2","runId":"pre-fix","hypothesisId":"A,C,D","location":"api/notifications.py:api_retry_outbox:entry","message":"Retry API called","data":{"outbox_id":outbox_id,"user_id":user.id,"found":outbox is not None,"outbox_owner_id":getattr(outbox,"owner_id",None),"status":getattr(outbox,"status",None),"attempts":getattr(outbox,"attempt_count",None),"broker_url":(_dbg_settings.CELERY_BROKER_URL or "").split("@")[-1]},"timestamp":int(_dbg_time.time()*1000)}) + "\n")
+    except Exception:
+        pass
+    # endregion
     if outbox is None or outbox.owner_id != user.id:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Outbox item not found")
     if outbox.status == "sent":
@@ -103,7 +112,26 @@ async def api_retry_outbox(
 
     from app.workers.notify_tasks import deliver_notification
 
-    deliver_notification.delay(outbox.id)
+    try:
+        async_res = deliver_notification.delay(outbox.id)
+        # region agent log
+        try:
+            import json as _dbg_json, time as _dbg_time
+            with open(r"e:\durgas\durgas_ai\Autojobs\.cursor\debug-13ccb2.log", "a", encoding="utf-8") as _dbg_f:
+                _dbg_f.write(_dbg_json.dumps({"sessionId":"13ccb2","runId":"pre-fix","hypothesisId":"A,D","location":"api/notifications.py:api_retry_outbox:queued","message":"Celery delay succeeded","data":{"outbox_id":outbox.id,"task_id":getattr(async_res,"id",None)},"timestamp":int(_dbg_time.time()*1000)}) + "\n")
+        except Exception:
+            pass
+        # endregion
+    except Exception as exc:
+        # region agent log
+        try:
+            import json as _dbg_json, time as _dbg_time
+            with open(r"e:\durgas\durgas_ai\Autojobs\.cursor\debug-13ccb2.log", "a", encoding="utf-8") as _dbg_f:
+                _dbg_f.write(_dbg_json.dumps({"sessionId":"13ccb2","runId":"pre-fix","hypothesisId":"A,D","location":"api/notifications.py:api_retry_outbox:delay_err","message":"Celery delay raised","data":{"outbox_id":outbox.id,"error":f"{type(exc).__name__}: {exc}"},"timestamp":int(_dbg_time.time()*1000)}) + "\n")
+        except Exception:
+            pass
+        # endregion
+        raise
     return {"status": "queued", "outbox_id": outbox.id}
 
 

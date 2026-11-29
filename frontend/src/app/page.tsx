@@ -93,10 +93,24 @@ export default function OverviewPage() {
     return acc + workCount + projCount;
   }, 0);
 
-  const allWorkersOnline =
-    overview &&
-    overview.worker_heartbeat.alive &&
-    (overview.worker_heartbeat.workers?.process.alive ?? true);
+  const monitorOnline = Boolean(overview?.worker_heartbeat.alive);
+  const processOnline = Boolean(
+    overview?.worker_heartbeat.workers?.process.alive ?? monitorOnline
+  );
+  const workerStatusTone =
+    monitorOnline && processOnline
+      ? "online"
+      : monitorOnline || processOnline
+        ? "warn"
+        : "offline";
+  const workerStatusLabel =
+    monitorOnline && processOnline
+      ? "Workers online"
+      : monitorOnline
+        ? "Process worker offline"
+        : processOnline
+          ? "Monitor worker offline"
+          : "Workers offline";
 
   return (
     <AppShell
@@ -135,8 +149,8 @@ export default function OverviewPage() {
               {overview && (
                 <>
                   <StatusPill
-                    status={allWorkersOnline ? "online" : "offline"}
-                    label={allWorkersOnline ? "Workers online" : "Worker offline"}
+                    status={workerStatusTone}
+                    label={workerStatusLabel}
                   />
                   {overview.failing_sources > 0 && (
                     <Link
