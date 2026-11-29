@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Toaster } from "sonner";
+import { AuthProvider } from "@/lib/auth";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -28,7 +29,7 @@ export default function RootLayout({
         />
       </head>
       <body className="min-h-screen antialiased bg-[var(--canvas)] text-[var(--ink)] font-sans selection:bg-[var(--signal-soft)] selection:text-[var(--signal-hover)]">
-        {children}
+        <AuthProvider>{children}</AuthProvider>
         <Toaster
           position="bottom-right"
           closeButton

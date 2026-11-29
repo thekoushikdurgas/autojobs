@@ -36,7 +36,8 @@ export async function apiFetch<T>(
   }
 
   if (res.status === 401 && typeof window !== "undefined") {
-    if (!window.location.pathname.startsWith("/login")) {
+    const p = window.location.pathname;
+    if (!p.startsWith("/login") && !p.startsWith("/register")) {
       window.location.href = "/login";
     }
     const detail =

@@ -1,10 +1,17 @@
-export interface AdminUser {
+export type UserRole = "admin" | "user";
+
+export interface User {
   id: number;
   username: string;
+  email?: string | null;
+  full_name?: string | null;
+  role: UserRole;
   is_active: boolean;
   last_login_at: string | null;
   created_at: string;
 }
+
+export type AdminUser = User;
 
 export interface CompanySource {
   id: number;

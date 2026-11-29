@@ -27,7 +27,7 @@ from app.forge.schemas import TraceEvent, VerifiedCareerProfile
 from app.models.base import utcnow
 from app.models.forge import TailoringRunModel, VerifiedCareerProfileModel
 from app.models.job import JobPosting
-from app.models.matching import JobMatch
+from app.models.matching import JobMatch, ResumeProfile
 from app.services.settings_service import get_all_settings
 from app.workers.celery_app import celery_app
 
@@ -48,13 +48,13 @@ def _safe_filename(name: str, company: str, role: str) -> str:
     return f"{cleaned[:90] or 'tailored_resume'}.pdf"
 
 
-async def _notify_telegram_status(db, text: str) -> None:
+async def _notify_telegram_status(db, text: str, *, user_id: int | None = None) -> None:
     """Best-effort helper to send a status/error message back to Telegram."""
     try:
         from app.services.notification_service import send_telegram_message
         from app.services.settings_service import get_telegram_credentials
 
-        tg_token, tg_chat_id = await get_telegram_credentials(db)
+        tg_token, tg_chat_id = await get_telegram_credentials(db, user_id=user_id)
         if tg_token and tg_chat_id:
             await send_telegram_message(text, token=tg_token, chat_id=tg_chat_id)
     except Exception as exc:
@@ -65,13 +65,14 @@ async def _tailor_job_posting_async(
     job_posting_id: int,
     *,
     profile_id: str | None = None,
+    owner_id: int | None = None,
     trigger_source: str = "auto_65",
     force_new: bool = False,
     use_mock: bool = False,
     model_override: str | None = None,
 ) -> dict[str, object]:
     async with AsyncSessionLocal() as db:
-        app_cfg = await get_all_settings(db)
+        app_cfg = await get_all_settings(db, user_id=owner_id)
         daily_limit = int(app_cfg.get("auto_tailor_daily_limit", 10))
 
         # Load JobPosting + Company
@@ -94,41 +95,51 @@ async def _tailor_job_posting_async(
             )
             return {"status": "skipped_short_jd", "job_posting_id": job_posting_id}
 
-        # Resolve target VerifiedCareerProfile (explicit or active/latest)
+        # Resolve target VerifiedCareerProfile (explicit or active/latest for owner_id)
         prof_row: VerifiedCareerProfileModel | None = None
         if profile_id:
-            prof_row = await db.get(VerifiedCareerProfileModel, profile_id)
+            candidate = await db.get(VerifiedCareerProfileModel, profile_id)
+            if candidate is not None and (owner_id is None or candidate.owner_id == owner_id):
+                prof_row = candidate
         if prof_row is None:
+            prof_stmt = select(VerifiedCareerProfileModel)
+            if owner_id is not None:
+                prof_stmt = prof_stmt.where(VerifiedCareerProfileModel.owner_id == owner_id)
             prof_res = await db.execute(
-                select(VerifiedCareerProfileModel)
-                .order_by(
+                prof_stmt.order_by(
                     desc(VerifiedCareerProfileModel.is_active),
                     desc(VerifiedCareerProfileModel.updated_at),
-                )
-                .limit(1)
+                ).limit(1)
             )
             prof_row = prof_res.scalar_one_or_none()
         if prof_row is None:
-            logger.warning("[ForgeWorker] No VerifiedCareerProfile found; skipping job #%s", posting.id)
+            logger.warning(
+                "[ForgeWorker] No VerifiedCareerProfile found (owner_id=%s); skipping job #%s",
+                owner_id,
+                posting.id,
+            )
             if trigger_source == "telegram":
                 await _notify_telegram_status(
                     db,
                     f"Tailoring failed for Job ID <code>{posting.id}</code>: "
                     "no active Resume Profile found.",
+                    user_id=owner_id,
                 )
             return {"status": "missing_profile", "job_posting_id": job_posting_id}
 
-        # Idempotency check: skip if a running or completed run already exists
+        effective_owner_id = owner_id if owner_id is not None else prof_row.owner_id
+
+        # Idempotency check: skip if a running or completed run already exists for this user/profile
         if not force_new:
+            dup_stmt = select(TailoringRunModel).where(
+                TailoringRunModel.job_posting_id == posting.id,
+                TailoringRunModel.profile_id == prof_row.id,
+                TailoringRunModel.run_status.in_(("running", "completed")),
+            )
+            if effective_owner_id is not None:
+                dup_stmt = dup_stmt.where(TailoringRunModel.owner_id == effective_owner_id)
             dup_res = await db.execute(
-                select(TailoringRunModel)
-                .where(
-                    TailoringRunModel.job_posting_id == posting.id,
-                    TailoringRunModel.profile_id == prof_row.id,
-                    TailoringRunModel.run_status.in_(("running", "completed")),
-                )
-                .order_by(desc(TailoringRunModel.started_at))
-                .limit(1)
+                dup_stmt.order_by(desc(TailoringRunModel.started_at)).limit(1)
             )
             dup = dup_res.scalar_one_or_none()
             if dup is not None:
@@ -152,11 +163,13 @@ async def _tailor_job_posting_async(
                                 match_score=dup.match_score_snapshot,
                                 source_url=dup.source_url or posting.apply_url or posting.job_url,
                                 force_deliver=True,
+                                user_id=effective_owner_id,
                             )
                             await _notify_telegram_status(
                                 db,
                                 f"Re-sent existing tailored resume for Job ID <code>{posting.id}</code>. "
                                 f"Use <code>/tailor {posting.id} force</code> to generate a fresh version.",
+                                user_id=effective_owner_id,
                             )
                         except Exception as tg_exc:
                             logger.warning(
@@ -169,6 +182,7 @@ async def _tailor_job_posting_async(
                             db,
                             f"A tailoring run for Job ID <code>{posting.id}</code> is already in progress. "
                             "You will receive the files when it finishes.",
+                            user_id=effective_owner_id,
                         )
                 return {
                     "status": "already_exists",
@@ -176,36 +190,35 @@ async def _tailor_job_posting_async(
                     "existing_run_status": dup.run_status,
                 }
 
-        # Enforce daily cap for automated runs
+        # Enforce daily cap for automated runs per user
         if trigger_source == "auto_65":
             day_ago = utcnow() - timedelta(hours=24)
-            today_count = int(
-                (
-                    await db.execute(
-                        select(func.count(TailoringRunModel.id)).where(
-                            TailoringRunModel.trigger_source == "auto_65",
-                            TailoringRunModel.started_at >= day_ago,
-                        )
-                    )
-                ).scalar()
-                or 0
+            cap_stmt = select(func.count(TailoringRunModel.id)).where(
+                TailoringRunModel.trigger_source == "auto_65",
+                TailoringRunModel.started_at >= day_ago,
             )
+            if effective_owner_id is not None:
+                cap_stmt = cap_stmt.where(TailoringRunModel.owner_id == effective_owner_id)
+            today_count = int((await db.execute(cap_stmt)).scalar() or 0)
             if today_count >= daily_limit:
                 logger.info(
-                    "[ForgeWorker] Daily auto-tailor cap reached (%s/%s); skipping job #%s",
+                    "[ForgeWorker] Daily auto-tailor cap reached (%s/%s) for owner=%s; skipping job #%s",
                     today_count,
                     daily_limit,
+                    effective_owner_id,
                     posting.id,
                 )
                 return {"status": "daily_limit_reached", "count": today_count, "limit": daily_limit}
 
-        # Latest match score snapshot
+        # Latest match score snapshot for this user
+        match_stmt = select(JobMatch.total_score).where(JobMatch.job_posting_id == posting.id)
+        if effective_owner_id is not None:
+            match_stmt = match_stmt.join(
+                ResumeProfile, JobMatch.resume_profile_id == ResumeProfile.id
+            ).where(ResumeProfile.owner_id == effective_owner_id)
         match_score = (
             await db.execute(
-                select(JobMatch.total_score)
-                .where(JobMatch.job_posting_id == posting.id)
-                .order_by(desc(JobMatch.scored_at), desc(JobMatch.id))
-                .limit(1)
+                match_stmt.order_by(desc(JobMatch.scored_at), desc(JobMatch.id)).limit(1)
             )
         ).scalar_one_or_none()
 
@@ -245,7 +258,9 @@ async def _tailor_job_posting_async(
             client = MockLLMClient(prof, job_input)
         else:
             try:
-                resolved = await resolve_model_from_db(db, model_override)
+                resolved = await resolve_model_from_db(
+                    db, model_override, user_id=effective_owner_id
+                )
                 client = OpenAICompatibleClient(resolved)
             except ValueError as exc:
                 logger.warning(
@@ -258,13 +273,14 @@ async def _tailor_job_posting_async(
                         db,
                         f"Tailoring failed for Job ID <code>{posting.id}</code>: "
                         "LLM provider is not configured in Settings.",
+                        user_id=effective_owner_id,
                     )
                 return {"status": "llm_unconfigured", "error": str(exc)}
 
         run_id = f"run-{time.time_ns()}"
         row = TailoringRunModel(
             id=run_id,
-            owner_id=prof_row.owner_id,
+            owner_id=effective_owner_id,
             profile_id=prof.id,
             job_posting_id=posting.id,
             company=job_input.company,
@@ -355,6 +371,7 @@ async def _tailor_job_posting_async(
                     match_score=match_score,
                     source_url=source_url,
                     force_deliver=(trigger_source == "telegram"),
+                    user_id=effective_owner_id,
                 )
             except Exception as tg_exc:
                 logger.warning("[ForgeWorker] Telegram delivery skipped/failed for %s: %s", run_id, tg_exc)
@@ -387,6 +404,7 @@ async def _tailor_job_posting_async(
                     db,
                     f"<b>Tailoring failed</b> for Job ID <code>{posting.id}</code>\n"
                     f"Reason: {_html.escape(str(exc)[:300])}",
+                    user_id=effective_owner_id,
                 )
             return {"status": "failed", "run_id": run_id, "error": str(exc)}
 
@@ -403,6 +421,7 @@ def tailor_job_posting(
     self,
     job_posting_id: int,
     profile_id: str | None = None,
+    owner_id: int | None = None,
     trigger_source: str = "auto_65",
     force_new: bool = False,
     use_mock: bool = False,
@@ -412,6 +431,7 @@ def tailor_job_posting(
         _tailor_job_posting_async(
             job_posting_id,
             profile_id=profile_id,
+            owner_id=owner_id,
             trigger_source=trigger_source,
             force_new=force_new,
             use_mock=use_mock,

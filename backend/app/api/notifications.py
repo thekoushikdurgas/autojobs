@@ -1,4 +1,4 @@
-"""Notification history, outbox retry, and Telegram test alert endpoints."""
+"""Notification history, outbox retry, and Telegram test alert endpoints (strictly per-user)."""
 
 from __future__ import annotations
 
@@ -8,9 +8,9 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import asc, desc, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_current_admin
+from app.api.deps import get_current_user
 from app.database import get_db
-from app.models.auth import AdminUser
+from app.models.auth import User
 from app.models.base import utcnow
 from app.models.job import JobPosting
 from app.models.notification import NotificationLog, NotificationOutbox
@@ -27,10 +27,10 @@ async def api_list_notification_logs(
     status_filter: str | None = Query(default=None, alias="status"),
     sort_by: str = Query(default="sent_at"),
     sort_dir: Literal["asc", "desc"] = Query(default="desc"),
-    _admin: AdminUser = Depends(get_current_admin),
+    user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> list[NotificationLogResponse]:
-    stmt = select(NotificationLog)
+    stmt = select(NotificationLog).where(NotificationLog.owner_id == user.id)
     if status_filter:
         stmt = stmt.where(NotificationLog.status == status_filter)
     order_fn = asc if sort_dir == "asc" else desc
@@ -53,10 +53,10 @@ async def api_list_outbox(
     status_filter: str | None = Query(default=None, alias="status"),
     sort_by: str = Query(default="created_at"),
     sort_dir: Literal["asc", "desc"] = Query(default="desc"),
-    _admin: AdminUser = Depends(get_current_admin),
+    user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> list[NotificationOutboxResponse]:
-    stmt = select(NotificationOutbox)
+    stmt = select(NotificationOutbox).where(NotificationOutbox.owner_id == user.id)
     if status_filter:
         stmt = stmt.where(NotificationOutbox.status == status_filter)
     order_fn = asc if sort_dir == "asc" else desc
@@ -79,21 +79,21 @@ async def api_list_outbox(
 
 @router.get("/config-status")
 async def api_telegram_status(
-    _admin: AdminUser = Depends(get_current_admin),
+    user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, object]:
     """Report whether Telegram secrets are configured without ever returning the token."""
-    return await get_telegram_config_status(db)
+    return await get_telegram_config_status(db, user_id=user.id)
 
 
 @router.post("/outbox/{outbox_id}/retry")
 async def api_retry_outbox(
     outbox_id: int,
-    _admin: AdminUser = Depends(get_current_admin),
+    user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, object]:
     outbox = await db.get(NotificationOutbox, outbox_id)
-    if outbox is None:
+    if outbox is None or outbox.owner_id != user.id:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Outbox item not found")
     if outbox.status == "sent":
         return {"status": "already_sent"}
@@ -109,17 +109,18 @@ async def api_retry_outbox(
 
 @router.post("/test")
 async def api_send_test_notification(
-    _admin: AdminUser = Depends(get_current_admin),
+    user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, object]:
-    token, chat_id = await get_telegram_credentials(db)
+    token, chat_id = await get_telegram_credentials(db, user_id=user.id)
     ok, http_status, msg_id, error = await send_telegram_message(
-        "<b>AutoJobs v1</b> — Test Telegram alert succeeded. Your 24/7 monitoring bot is connected.",
+        "<b>AutoJobs</b> — Test Telegram alert succeeded. Your 24/7 monitoring bot is connected.",
         token=token,
         chat_id=chat_id,
     )
     db.add(
         NotificationLog(
+            owner_id=user.id,
             outbox_id=None,
             job_posting_id=None,
             channel="telegram",
@@ -130,7 +131,7 @@ async def api_send_test_notification(
             sent_at=utcnow(),
         )
     )
-    await db.flush()
+    await db.commit()
     if not ok:
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,

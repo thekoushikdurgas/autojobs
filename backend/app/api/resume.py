@@ -1,13 +1,13 @@
-"""Resume profile upload, versioning, and re-scoring endpoints."""
+"""Resume profile upload, versioning, and re-scoring endpoints (strictly per-user)."""
 
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_current_admin
+from app.api.deps import get_current_user
 from app.database import get_db
-from app.models.auth import AdminUser
+from app.models.auth import User
 from app.schemas import ResumeProfileCreateRequest, ResumeProfileResponse
 from app.services.resume_service import (
     activate_resume_version,
@@ -23,26 +23,26 @@ router = APIRouter(prefix="/api/v1/resume", tags=["resume"])
 
 @router.get("", response_model=ResumeProfileResponse | None)
 async def api_get_active_resume(
-    _admin: AdminUser = Depends(get_current_admin),
+    user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> ResumeProfileResponse | None:
-    profile = await get_active_resume(db)
+    profile = await get_active_resume(db, owner_id=user.id)
     return ResumeProfileResponse.model_validate(profile) if profile else None
 
 
 @router.get("/versions", response_model=list[ResumeProfileResponse])
 async def api_list_resume_versions(
-    _admin: AdminUser = Depends(get_current_admin),
+    user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> list[ResumeProfileResponse]:
-    versions = await list_resume_versions(db)
+    versions = await list_resume_versions(db, owner_id=user.id)
     return [ResumeProfileResponse.model_validate(v) for v in versions]
 
 
 @router.post("", response_model=ResumeProfileResponse, status_code=status.HTTP_201_CREATED)
 async def api_create_resume_version(
     body: ResumeProfileCreateRequest,
-    admin: AdminUser = Depends(get_current_admin),
+    user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> ResumeProfileResponse:
     profile = await create_resume_version(
@@ -53,7 +53,7 @@ async def api_create_resume_version(
         target_titles=body.target_titles,
         years_of_experience=body.years_of_experience,
         education=body.education,
-        owner_id=admin.id,
+        owner_id=user.id,
     )
     await db.commit()
     return ResumeProfileResponse.model_validate(profile)
@@ -62,7 +62,7 @@ async def api_create_resume_version(
 @router.post("/upload", response_model=ResumeProfileResponse, status_code=status.HTTP_201_CREATED)
 async def api_upload_resume(
     file: UploadFile = File(...),
-    admin: AdminUser = Depends(get_current_admin),
+    user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> ResumeProfileResponse:
     raw_bytes = await file.read()
@@ -93,7 +93,7 @@ async def api_upload_resume(
         years_of_experience=parsed["years_of_experience"],
         education=parsed["education"],
         filename=file.filename,
-        owner_id=admin.id,
+        owner_id=user.id,
     )
     await db.commit()
     return ResumeProfileResponse.model_validate(profile)
@@ -102,10 +102,10 @@ async def api_upload_resume(
 @router.post("/{profile_id}/activate", response_model=ResumeProfileResponse)
 async def api_activate_resume_version(
     profile_id: int,
-    _admin: AdminUser = Depends(get_current_admin),
+    user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> ResumeProfileResponse:
-    profile = await activate_resume_version(db, profile_id)
+    profile = await activate_resume_version(db, profile_id, owner_id=user.id)
     if profile is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Resume version not found")
     await db.commit()
@@ -114,7 +114,7 @@ async def api_activate_resume_version(
 
 @router.post("/sync-from-forge", response_model=ResumeProfileResponse)
 async def api_sync_resume_from_forge(
-    admin: AdminUser = Depends(get_current_admin),
+    user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> ResumeProfileResponse:
     """Sync the active ResumeForge VerifiedCareerProfile into AutoJobs's active ResumeProfile and queue rescore."""
@@ -128,6 +128,7 @@ async def api_sync_resume_from_forge(
     row = (
         await db.execute(
             select(VerifiedCareerProfileModel)
+            .where(VerifiedCareerProfileModel.owner_id == user.id)
             .order_by(
                 desc(VerifiedCareerProfileModel.is_active),
                 desc(VerifiedCareerProfileModel.updated_at),
@@ -141,17 +142,17 @@ async def api_sync_resume_from_forge(
             detail="No verified ResumeForge profile found to sync",
         )
     prof = VerifiedCareerProfile.model_validate(row.profile_json)
-    synced = await sync_verified_profile_to_autojobs(db, prof, owner_id=admin.id)
+    synced = await sync_verified_profile_to_autojobs(db, prof, owner_id=user.id)
     await db.commit()
-    rescore_all_open_jobs.delay()
+    rescore_all_open_jobs.delay(owner_id=user.id)
     return ResumeProfileResponse.model_validate(synced)
 
 
 @router.post("/rescore")
 async def api_trigger_rescore(
-    _admin: AdminUser = Depends(get_current_admin),
+    user: User = Depends(get_current_user),
 ) -> dict[str, bool]:
     from app.workers.process_tasks import rescore_all_open_jobs
 
-    rescore_all_open_jobs.delay()
+    rescore_all_open_jobs.delay(owner_id=user.id)
     return {"queued": True}

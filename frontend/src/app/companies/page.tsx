@@ -25,6 +25,7 @@ import {
   buttonClasses,
 } from "@/components/ui/primitives";
 import { ApiError, apiFetch } from "@/lib/api";
+import { useAuthOrFetch } from "@/lib/auth";
 import { formatIST } from "@/lib/format";
 import {
   computeSelectionState,
@@ -42,6 +43,7 @@ const PAGE_SIZE = 50;
 type CompanySortKey = "name" | "adapter" | "status" | "last_success_at" | "last_error";
 
 export default function CompaniesPage() {
+  const { isAdmin } = useAuthOrFetch();
   const [companies, setCompanies] = useState<Company[]>([]);
   const [loading, setLoading] = useState(true);
   const [fetchErr, setFetchErr] = useState<string | null>(null);
@@ -318,29 +320,35 @@ export default function CompaniesPage() {
   return (
     <AppShell
       title="Companies"
-      subtitle="Manage monitored career-page sources manually or via CSV / JSON bulk import"
+      subtitle={
+        isAdmin
+          ? "Manage monitored career-page sources manually or via CSV / JSON bulk import"
+          : "Browse shared monitored companies and career-page sources"
+      }
       actions={
-        <>
-          <Button
-            type="button"
-            variant="secondary"
-            size="sm"
-            onClick={handleDownloadSampleCsv}
-            title="Download sample.csv template for bulk import"
-          >
-            <Download className="w-3.5 h-3.5" />
-            Sample CSV
-          </Button>
-          <label className={buttonClasses("secondary", "sm")}>
-            <Upload className="w-3.5 h-3.5" />
-            Import CSV/JSON
-            <input type="file" accept=".csv,.json" className="hidden" onChange={handleImport} />
-          </label>
-          <Button variant="primary" size="sm" onClick={() => setShowAdd(true)}>
-            <Plus className="w-3.5 h-3.5" />
-            Add company
-          </Button>
-        </>
+        isAdmin ? (
+          <>
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              onClick={handleDownloadSampleCsv}
+              title="Download sample.csv template for bulk import"
+            >
+              <Download className="w-3.5 h-3.5" />
+              Sample CSV
+            </Button>
+            <label className={buttonClasses("secondary", "sm")}>
+              <Upload className="w-3.5 h-3.5" />
+              Import CSV/JSON
+              <input type="file" accept=".csv,.json" className="hidden" onChange={handleImport} />
+            </label>
+            <Button variant="primary" size="sm" onClick={() => setShowAdd(true)}>
+              <Plus className="w-3.5 h-3.5" />
+              Add company
+            </Button>
+          </>
+        ) : undefined
       }
     >
       {fetchErr && (
@@ -566,36 +574,45 @@ export default function CompaniesPage() {
                         />
                       </td>
                       <td className="px-4 py-3.5 text-right">
-                        <div className="inline-flex items-center gap-1.5">
-                          <Button
-                            type="button"
-                            variant="secondary"
-                            size="sm"
-                            disabled={isBusy}
-                            onClick={() => handleCheckNow(c)}
-                            title="Run check now"
-                            aria-label={`Run check now for ${c.name}`}
-                            className="px-2"
+                        {isAdmin ? (
+                          <div className="inline-flex items-center gap-1.5">
+                            <Button
+                              type="button"
+                              variant="secondary"
+                              size="sm"
+                              disabled={isBusy}
+                              onClick={() => handleCheckNow(c)}
+                              title="Run check now"
+                              aria-label={`Run check now for ${c.name}`}
+                              className="px-2"
+                            >
+                              <RefreshCw className={`w-3.5 h-3.5 ${isBusy ? "animate-spin" : ""}`} />
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="secondary"
+                              size="sm"
+                              disabled={isBusy}
+                              onClick={() => handleToggle(c)}
+                              title={c.is_enabled ? "Pause monitoring" : "Resume monitoring"}
+                              aria-label={c.is_enabled ? `Pause ${c.name}` : `Resume ${c.name}`}
+                              className="px-2"
+                            >
+                              {c.is_enabled ? (
+                                <Pause className="w-3.5 h-3.5" />
+                              ) : (
+                                <Play className="w-3.5 h-3.5" />
+                              )}
+                            </Button>
+                          </div>
+                        ) : (
+                          <Link
+                            href={`/jobs?company_id=${c.id}`}
+                            className="text-xs font-medium text-[var(--signal)] hover:underline"
                           >
-                            <RefreshCw className={`w-3.5 h-3.5 ${isBusy ? "animate-spin" : ""}`} />
-                          </Button>
-                          <Button
-                            type="button"
-                            variant="secondary"
-                            size="sm"
-                            disabled={isBusy}
-                            onClick={() => handleToggle(c)}
-                            title={c.is_enabled ? "Pause monitoring" : "Resume monitoring"}
-                            aria-label={c.is_enabled ? `Pause ${c.name}` : `Resume ${c.name}`}
-                            className="px-2"
-                          >
-                            {c.is_enabled ? (
-                              <Pause className="w-3.5 h-3.5" />
-                            ) : (
-                              <Play className="w-3.5 h-3.5" />
-                            )}
-                          </Button>
-                        </div>
+                            View jobs
+                          </Link>
+                        )}
                       </td>
                     </tr>
                   );

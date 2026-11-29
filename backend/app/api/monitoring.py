@@ -10,13 +10,13 @@ from sqlalchemy import asc, desc, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.api.deps import get_current_admin
+from app.api.deps import get_current_user, require_admin
 from app.database import get_db
-from app.models.auth import AdminUser
+from app.models.auth import User
 from app.models.base import utcnow
 from app.models.company import Company, CompanySource
 from app.models.job import JobPosting
-from app.models.matching import JobMatch
+from app.models.matching import JobMatch, ResumeProfile
 from app.models.monitoring import MonitoringRun
 from app.models.notification import NotificationLog
 from app.schemas import MonitoringRunResponse
@@ -27,7 +27,7 @@ router = APIRouter(prefix="/api/v1/monitoring", tags=["monitoring"])
 
 @router.get("/overview")
 async def api_overview(
-    _admin: AdminUser = Depends(get_current_admin),
+    user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, object]:
     since_24h = utcnow() - timedelta(hours=24)
@@ -56,8 +56,11 @@ async def api_overview(
     high_match_jobs = int(
         (
             await db.execute(
-                select(func.count(func.distinct(JobMatch.job_posting_id))).where(
-                    JobMatch.is_eligible_for_alert.is_(True)
+                select(func.count(func.distinct(JobMatch.job_posting_id)))
+                .join(ResumeProfile, JobMatch.resume_profile_id == ResumeProfile.id)
+                .where(
+                    ResumeProfile.owner_id == user.id,
+                    JobMatch.is_eligible_for_alert.is_(True),
                 )
             )
         ).scalar()
@@ -67,6 +70,7 @@ async def api_overview(
         (
             await db.execute(
                 select(func.count(NotificationLog.id)).where(
+                    NotificationLog.owner_id == user.id,
                     NotificationLog.status == "sent",
                     NotificationLog.sent_at >= since_24h,
                 )
@@ -108,7 +112,7 @@ async def api_monitoring_runs(
     status_filter: str | None = Query(default=None, alias="status"),
     sort_by: str = Query(default="started_at"),
     sort_dir: Literal["asc", "desc"] = Query(default="desc"),
-    _admin: AdminUser = Depends(get_current_admin),
+    _admin: User = Depends(require_admin),
     db: AsyncSession = Depends(get_db),
 ) -> list[MonitoringRunResponse]:
     stmt = select(MonitoringRun).options(

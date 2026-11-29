@@ -17,6 +17,7 @@ from app.api.monitoring import router as monitoring_router
 from app.api.notifications import router as notifications_router
 from app.api.resume import router as resume_router
 from app.api.settings import router as settings_router
+from app.api.users import router as users_router
 from app.config import assert_secure_secret_key, settings
 from app.database import AsyncSessionLocal, engine
 from app.logging_config import configure_logging
@@ -70,3 +71,4 @@ app.include_router(monitoring_router)
 app.include_router(notifications_router)
 app.include_router(settings_router)
 app.include_router(forge_router)
+app.include_router(users_router)

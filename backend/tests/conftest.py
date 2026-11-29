@@ -9,9 +9,10 @@ import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
-os.environ.setdefault("DATABASE_URL", "sqlite+aiosqlite:///:memory:")
-os.environ.setdefault("APP_ENV", "test")
-os.environ.setdefault("DEBUG", "true")
+os.environ["DATABASE_URL"] = "sqlite+aiosqlite:///:memory:"
+os.environ["APP_ENV"] = "test"
+os.environ["COOKIE_SECURE"] = "false"
+os.environ["DEBUG"] = "true"
 
 from app.database import get_db
 from app.main import app
@@ -40,7 +41,15 @@ async def db_session() -> AsyncGenerator[AsyncSession, None]:
 @pytest_asyncio.fixture
 async def api_client(db_session: AsyncSession) -> AsyncGenerator[AsyncClient, None]:
     reset_memory_rate_limiter()
-    await ensure_admin_user(db_session, "admin", "SuperSecret123!")
+    admin, _ = await ensure_admin_user(db_session, "admin", "SuperSecret123!")
+    # Assign the seeded default resume to the test admin so per-user resume/match queries find it
+    from sqlalchemy import update
+
+    from app.models.matching import ResumeProfile
+
+    await db_session.execute(
+        update(ResumeProfile).where(ResumeProfile.owner_id.is_(None)).values(owner_id=admin.id)
+    )
     await db_session.commit()
 
     async def _override_get_db():

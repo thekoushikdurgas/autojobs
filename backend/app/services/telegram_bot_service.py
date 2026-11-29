@@ -8,21 +8,28 @@ import re
 from typing import Any
 
 import httpx
-from sqlalchemy import desc, select
+from sqlalchemy import desc, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.logging_config import redact_secrets
 from app.models.base import utcnow
+from app.models.company import Company
 from app.models.forge import TailoringRunModel, VerifiedCareerProfileModel
 from app.models.job import JobPosting
 from app.models.matching import JobMatch
 from app.models.monitoring import AppSetting
+from app.models.notification import NotificationOutbox
 from app.services.notification_service import (
+    build_job_inline_keyboard,
     format_display_timestamp,
     send_telegram_message,
 )
-from app.services.settings_service import get_all_settings, get_telegram_credentials
+from app.services.settings_service import (
+    find_user_id_by_telegram_chat_id,
+    get_all_settings,
+    get_telegram_credentials,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -80,11 +87,134 @@ def _format_help_message() -> str:
     return (
         "<b>AutoJobs Bot Commands</b>\n"
         "• <code>/latest</code> or <code>/latest 10</code> — Latest open eligible jobs with Job IDs\n"
+        "• <code>/search &lt;query&gt;</code> — Search open jobs by title or company\n"
         "• <code>/job &lt;id&gt;</code> (or just send <code>&lt;id&gt;</code>) — Full job details &amp; match breakdown\n"
         "• <code>/tailor &lt;id&gt;</code> — Tailor resume for a job and send PDF + LaTeX (.tex)\n"
         "• <code>/tailor &lt;id&gt; force</code> — Force a fresh tailoring run even if one already exists\n"
+        "• <code>/status</code> — Live monitoring, jobs, and tailoring summary\n"
         "• <code>/help</code> — Show this help message"
     )
+
+
+async def _handle_status(db: AsyncSession) -> list[str]:
+    active_companies = int(
+        (
+            await db.execute(
+                select(func.count(Company.id)).where(Company.is_enabled.is_(True))
+            )
+        ).scalar()
+        or 0
+    )
+    open_jobs = int(
+        (
+            await db.execute(
+                select(func.count(JobPosting.id)).where(JobPosting.status == "open")
+            )
+        ).scalar()
+        or 0
+    )
+    eligible_jobs = int(
+        (
+            await db.execute(
+                select(func.count(JobPosting.id)).where(
+                    JobPosting.status == "open",
+                    JobPosting.location_eligibility == "eligible",
+                )
+            )
+        ).scalar()
+        or 0
+    )
+    tailor_completed = int(
+        (
+            await db.execute(
+                select(func.count(TailoringRunModel.id)).where(
+                    TailoringRunModel.run_status == "completed"
+                )
+            )
+        ).scalar()
+        or 0
+    )
+    tailor_running = int(
+        (
+            await db.execute(
+                select(func.count(TailoringRunModel.id)).where(
+                    TailoringRunModel.run_status == "running"
+                )
+            )
+        ).scalar()
+        or 0
+    )
+    outbox_pending = int(
+        (
+            await db.execute(
+                select(func.count(NotificationOutbox.id)).where(
+                    NotificationOutbox.status.in_(("pending", "failed"))
+                )
+            )
+        ).scalar()
+        or 0
+    )
+    return [
+        "<b>AutoJobs System Status</b>\n"
+        f"• <b>Active companies:</b> {active_companies}\n"
+        f"• <b>Open jobs:</b> {open_jobs} ({eligible_jobs} eligible)\n"
+        f"• <b>Tailored resumes:</b> {tailor_completed} completed, {tailor_running} running\n"
+        f"• <b>Notification queue:</b> {outbox_pending} pending/retrying\n"
+        "<i>Tip:</i> Use <code>/latest</code> or <code>/search &lt;keyword&gt;</code> to browse jobs."
+    ]
+
+
+async def _handle_search(
+    db: AsyncSession,
+    args: list[str],
+    *,
+    display_timezone: str,
+) -> list[str]:
+    query = " ".join(args).strip()
+    if not query:
+        return ["Usage: <code>/search &lt;keyword&gt;</code> (example: <code>/search machine learning</code>)"]
+
+    pattern = f"%{query}%"
+    res = await db.execute(
+        select(JobPosting)
+        .join(Company, JobPosting.company_id == Company.id)
+        .options(selectinload(JobPosting.company))
+        .where(
+            JobPosting.status == "open",
+            or_(
+                JobPosting.title.ilike(pattern),
+                Company.name.ilike(pattern),
+            ),
+        )
+        .order_by(desc(JobPosting.first_seen_at), desc(JobPosting.id))
+        .limit(5)
+    )
+    jobs = list(res.scalars().all())
+    if not jobs:
+        return [f"No open jobs matched <code>{html.escape(query)}</code>."]
+
+    lines = [f"<b>Search results for \"{html.escape(query)}\" ({len(jobs)})</b>", ""]
+    for idx, job in enumerate(jobs, start=1):
+        match_score = (
+            await db.execute(
+                select(JobMatch.total_score)
+                .where(JobMatch.job_posting_id == job.id)
+                .order_by(desc(JobMatch.scored_at), desc(JobMatch.id))
+                .limit(1)
+            )
+        ).scalar_one_or_none()
+        company = html.escape(job.company.name if job.company else f"Company #{job.company_id}")
+        title = html.escape(job.title or "Untitled Role")
+        locs = html.escape(", ".join((job.locations_json or [])[:2]) or "Unknown")
+        score_txt = f"{float(match_score):.1f}%" if match_score is not None else "N/A"
+        seen_txt = html.escape(format_display_timestamp(job.first_seen_at, display_timezone))
+        lines.append(
+            f"{idx}. <b>{company}</b> — {title}\n"
+            f"   <b>Job ID:</b> <code>{job.id}</code> | <b>Match:</b> {score_txt} | {locs}\n"
+            f"   <i>Seen:</i> {seen_txt}\n"
+            f"   <code>/job {job.id}</code> | <code>/tailor {job.id}</code>"
+        )
+    return _chunk_text("\n".join(lines))
 
 
 async def _handle_latest(
@@ -145,7 +275,7 @@ async def _handle_job_detail(
     job_id: int,
     *,
     display_timezone: str,
-) -> list[str]:
+) -> tuple[list[str], dict[str, Any] | None]:
     res = await db.execute(
         select(JobPosting)
         .options(selectinload(JobPosting.company))
@@ -153,7 +283,7 @@ async def _handle_job_detail(
     )
     job = res.scalar_one_or_none()
     if job is None:
-        return [f"Job ID <code>{job_id}</code> was not found."]
+        return [f"Job ID <code>{job_id}</code> was not found."], None
 
     match = (
         await db.execute(
@@ -236,13 +366,20 @@ async def _handle_job_detail(
             desc_block += "\n<i>(Truncated for Telegram)</i>"
         messages.extend(_chunk_text(desc_block))
 
-    return messages
+    markup = build_job_inline_keyboard(
+        job.id,
+        apply_url,
+        include_details=False,
+        include_force_tailor=(latest_run is not None),
+    )
+    return messages, markup
 
 
 async def _handle_tailor(
     db: AsyncSession,
     job_id: int,
     *,
+    owner_id: int | None = None,
     force_new: bool = False,
 ) -> list[str]:
     res = await db.execute(
@@ -254,13 +391,14 @@ async def _handle_tailor(
     if job is None:
         return [f"Job ID <code>{job_id}</code> was not found."]
 
+    prof_stmt = select(VerifiedCareerProfileModel.id)
+    if owner_id is not None:
+        prof_stmt = prof_stmt.where(VerifiedCareerProfileModel.owner_id == owner_id)
     prof_res = await db.execute(
-        select(VerifiedCareerProfileModel.id)
-        .order_by(
+        prof_stmt.order_by(
             desc(VerifiedCareerProfileModel.is_active),
             desc(VerifiedCareerProfileModel.updated_at),
-        )
-        .limit(1)
+        ).limit(1)
     )
     if prof_res.scalar_one_or_none() is None:
         return [
@@ -272,6 +410,7 @@ async def _handle_tailor(
 
     tailor_job_posting.delay(
         job.id,
+        owner_id=owner_id,
         trigger_source="telegram",
         force_new=force_new,
     )
@@ -293,6 +432,7 @@ async def handle_telegram_command(
     *,
     token: str,
     chat_id: str,
+    owner_id: int | None = None,
     display_timezone: str = "Asia/Kolkata",
     client: httpx.AsyncClient | None = None,
 ) -> dict[str, Any]:
@@ -302,15 +442,20 @@ async def handle_telegram_command(
         return {"handled": False, "command": None}
 
     replies: list[str]
+    reply_markup: dict[str, Any] | None = None
     if cmd in ("start", "help"):
         replies = [_format_help_message()]
+    elif cmd == "status":
+        replies = await _handle_status(db)
+    elif cmd == "search":
+        replies = await _handle_search(db, args, display_timezone=display_timezone)
     elif cmd == "latest":
         replies = await _handle_latest(db, args, display_timezone=display_timezone)
     elif cmd == "job":
         if not args or not re.fullmatch(r"#?\d+", args[0]):
             replies = ["Usage: <code>/job &lt;job_id&gt;</code> (example: <code>/job 42</code>)"]
         else:
-            replies = await _handle_job_detail(
+            replies, reply_markup = await _handle_job_detail(
                 db, int(args[0].lstrip("#")), display_timezone=display_timezone
             )
     elif cmd == "tailor":
@@ -321,16 +466,17 @@ async def handle_telegram_command(
         else:
             job_id = int(args[0].lstrip("#"))
             force_new = any(a.lower() in ("force", "new", "fresh") for a in args[1:])
-            replies = await _handle_tailor(db, job_id, force_new=force_new)
+            replies = await _handle_tailor(db, job_id, owner_id=owner_id, force_new=force_new)
     else:
         replies = [
             f"Unknown command <code>/{html.escape(cmd)}</code>.\n\n{_format_help_message()}"
         ]
 
     sent_count = 0
-    for msg in replies:
+    for idx, msg in enumerate(replies):
+        msg_markup = reply_markup if idx == 0 else None
         ok, _, _, err = await send_telegram_message(
-            msg, token=token, chat_id=chat_id, client=client
+            msg, token=token, chat_id=chat_id, reply_markup=msg_markup, client=client
         )
         if ok:
             sent_count += 1
@@ -384,7 +530,7 @@ async def poll_and_process_telegram_updates(
     params: dict[str, Any] = {
         "timeout": 0,
         "limit": 20,
-        "allowed_updates": '["message"]',
+        "allowed_updates": '["message", "callback_query"]',
     }
     if last_update_id > 0:
         params["offset"] = last_update_id + 1
@@ -418,12 +564,52 @@ async def poll_and_process_telegram_updates(
             if uid > max_update_id:
                 max_update_id = uid
 
+            cb = upd.get("callback_query")
+            if isinstance(cb, dict):
+                cb_id = str(cb.get("id") or "")
+                cb_msg = cb.get("message") or {}
+                cb_chat_id = str((cb_msg.get("chat") or {}).get("id") or "").strip()
+                cb_data = str(cb.get("data") or "").strip()
+                if cb_id:
+                    try:
+                        await active_client.post(
+                            f"https://api.telegram.org/bot{token}/answerCallbackQuery",
+                            json={"callback_query_id": cb_id},
+                        )
+                    except Exception:
+                        pass
+                cb_owner_id = await find_user_id_by_telegram_chat_id(db, cb_chat_id)
+                if cb_owner_id is None and cb_chat_id != allowed_chat_id:
+                    logger.info("[TelegramBot] Ignoring callback from unauthorized chat_id=%s", cb_chat_id)
+                    continue
+                mapped_cmd = ""
+                if cb_data.startswith("job:"):
+                    mapped_cmd = f"/job {cb_data.split(':', 1)[1]}"
+                elif cb_data.startswith("tailor_force:"):
+                    mapped_cmd = f"/tailor {cb_data.split(':', 1)[1]} force"
+                elif cb_data.startswith("tailor:"):
+                    mapped_cmd = f"/tailor {cb_data.split(':', 1)[1]}"
+                if mapped_cmd:
+                    res = await handle_telegram_command(
+                        db,
+                        mapped_cmd,
+                        token=token,
+                        chat_id=cb_chat_id,
+                        owner_id=cb_owner_id,
+                        display_timezone=display_tz,
+                        client=active_client,
+                    )
+                    if res.get("handled"):
+                        processed += 1
+                continue
+
             msg = upd.get("message") or {}
             msg_chat_id = str((msg.get("chat") or {}).get("id") or "").strip()
             text = str(msg.get("text") or "").strip()
             if not text:
                 continue
-            if msg_chat_id != allowed_chat_id:
+            msg_owner_id = await find_user_id_by_telegram_chat_id(db, msg_chat_id)
+            if msg_owner_id is None and msg_chat_id != allowed_chat_id:
                 logger.info("[TelegramBot] Ignoring message from unauthorized chat_id=%s", msg_chat_id)
                 continue
 
@@ -431,7 +617,8 @@ async def poll_and_process_telegram_updates(
                 db,
                 text,
                 token=token,
-                chat_id=allowed_chat_id,
+                chat_id=msg_chat_id,
+                owner_id=msg_owner_id,
                 display_timezone=display_tz,
                 client=active_client,
             )

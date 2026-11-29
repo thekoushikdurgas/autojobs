@@ -295,3 +295,117 @@ async def test_telegram_bot_commands_latest_job_tailor_and_auth(db_session, monk
     assert dispatched == [(job.id, "telegram", False)]
 
 
+@pytest.mark.asyncio
+async def test_telegram_bot_status_search_and_inline_callbacks(db_session, monkeypatch):
+    from app.models.forge import VerifiedCareerProfileModel
+    from app.services.notification_service import build_job_inline_keyboard
+    from app.services.telegram_bot_service import poll_and_process_telegram_updates
+    from app.workers import forge_tasks
+
+    kb = build_job_inline_keyboard(99, "https://example.com/apply")
+    assert kb is not None
+    assert kb["inline_keyboard"][0][0]["callback_data"] == "job:99"
+    assert kb["inline_keyboard"][0][1]["callback_data"] == "tailor:99"
+    assert kb["inline_keyboard"][1][0]["url"] == "https://example.com/apply"
+
+    token = "666666:BOT_ENH_TEST_TOKEN"
+    chat_id = "888999"
+    monkeypatch.setattr(settings, "TELEGRAM_BOT_TOKEN", token)
+    monkeypatch.setattr(settings, "TELEGRAM_CHAT_ID", chat_id)
+
+    company = await create_company(
+        db_session,
+        name="Stripe",
+        careers_url="https://stripe.com/jobs",
+        source_type="greenhouse",
+    )
+    job_norm = NormalizedJob(
+        source_job_id="ST-202",
+        title="Staff Backend Engineer",
+        description="Distributed systems with Python, Go, PostgreSQL.",
+        locations=["Remote, India"],
+        work_mode="remote",
+        apply_url="https://stripe.com/jobs/202",
+    ).finalize(company.slug)
+
+    summary = await ingest_discovered_jobs(db_session, source=company.sources[0], jobs=[job_norm])
+    event = await db_session.get(JobEvent, summary.created_event_ids[0])
+    job = await db_session.get(JobPosting, event.job_posting_id)
+    job.company = company
+    job.location_eligibility = "eligible"
+
+    db_session.add(
+        VerifiedCareerProfileModel(
+            id="prof-test-2",
+            owner_id=None,
+            candidate_name="Test User",
+            is_active=True,
+            profile_json={"id": "prof-test-2", "user_id": "u1", "basics": {"name": "Test User"}},
+        )
+    )
+    await db_session.flush()
+
+    dispatched: list[tuple[int, bool]] = []
+    monkeypatch.setattr(
+        forge_tasks.tailor_job_posting,
+        "delay",
+        lambda jid, **kw: dispatched.append((jid, bool(kw.get("force_new", False)))),
+    )
+
+    sent_payloads: list[dict] = []
+
+    def capture_send(request: httpx.Request) -> httpx.Response:
+        import json
+
+        body = json.loads(request.content.decode("utf-8"))
+        sent_payloads.append(body)
+        return httpx.Response(200, json={"ok": True, "result": {"message_id": len(sent_payloads)}})
+
+    updates_payload = {
+        "ok": True,
+        "result": [
+            {"update_id": 201, "message": {"chat": {"id": int(chat_id)}, "text": "/status"}},
+            {"update_id": 202, "message": {"chat": {"id": int(chat_id)}, "text": "/search Stripe"}},
+            {
+                "update_id": 203,
+                "callback_query": {
+                    "id": "cb-1",
+                    "message": {"chat": {"id": int(chat_id)}},
+                    "data": f"job:{job.id}",
+                },
+            },
+            {
+                "update_id": 204,
+                "callback_query": {
+                    "id": "cb-2",
+                    "message": {"chat": {"id": int(chat_id)}},
+                    "data": f"tailor_force:{job.id}",
+                },
+            },
+        ],
+    }
+
+    with respx.mock:
+        respx.get(f"https://api.telegram.org/bot{token}/getUpdates").mock(
+            return_value=httpx.Response(200, json=updates_payload)
+        )
+        respx.post(f"https://api.telegram.org/bot{token}/answerCallbackQuery").mock(
+            return_value=httpx.Response(200, json={"ok": True})
+        )
+        respx.post(f"https://api.telegram.org/bot{token}/sendMessage").mock(
+            side_effect=capture_send
+        )
+        result = await poll_and_process_telegram_updates(db_session)
+
+    assert result["status"] == "ok"
+    assert result["processed"] == 4
+    texts = [p["text"] for p in sent_payloads]
+    assert any("AutoJobs System Status" in t for t in texts)
+    assert any("Search results for" in t and f"<code>{job.id}</code>" in t for t in texts)
+    assert any(
+        f"Job Details — ID <code>{job.id}</code>" in p["text"] and "reply_markup" in p
+        for p in sent_payloads
+    )
+    assert dispatched == [(job.id, True)]
+
+

@@ -76,6 +76,7 @@ import { forgeApi } from "@/lib/forge-api";
 import OverviewPage from "@/app/page";
 import JobsPage from "@/app/jobs/page";
 import CompaniesPage from "@/app/companies/page";
+import RegisterPage from "@/app/register/page";
 import TailorHistoryPage from "@/app/tailor/history/page";
 import ThinkingTracePage from "@/app/tailor/runs/[id]/thinking/page";
 
@@ -230,5 +231,48 @@ describe("Core desk & Resume Forge page states", () => {
 
     // Timer must stay frozen at 0s after completion!
     expect(screen.getByText("0s")).toBeInTheDocument();
+  });
+
+  it("CompaniesPage renders read-only view and hides admin nav for standard users", async () => {
+    mockedApiFetch.mockImplementation(async (path: string) => {
+      if (path === "/api/v1/auth/me") {
+        return { ...MOCK_ADMIN, id: 2, username: "jane", role: "user" };
+      }
+      if (path === "/api/v1/companies") return WORST_CASE_COMPANIES;
+      return {};
+    });
+
+    render(<CompaniesPage />);
+
+    expect(await screen.findByText(WORST_CASE_COMPANIES[0].name)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Add company/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Monitoring" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Users" })).not.toBeInTheDocument();
+  });
+
+  it("RegisterPage validates password match and submits to /api/v1/auth/register", async () => {
+    const user = userEvent.setup();
+    mockedApiFetch.mockResolvedValue({
+      id: 3,
+      username: "newuser",
+      email: "new@example.com",
+      role: "user",
+      is_active: true,
+    });
+
+    render(<RegisterPage />);
+
+    await user.type(screen.getByLabelText(/^Username/i), "newuser");
+    await user.type(screen.getByLabelText(/^Email/i), "new@example.com");
+    await user.type(screen.getByLabelText(/^Password$/i), "Password123!");
+    await user.type(screen.getByLabelText(/Confirm password/i), "Password123!");
+    await user.click(screen.getByRole("button", { name: /Create account/i }));
+
+    await waitFor(() => {
+      expect(mockedApiFetch).toHaveBeenCalledWith(
+        "/api/v1/auth/register",
+        expect.objectContaining({ method: "POST" })
+      );
+    });
   });
 });

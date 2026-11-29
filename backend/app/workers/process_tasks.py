@@ -1,4 +1,4 @@
-"""Celery job-processing tasks: location filtering, resume scoring, and outbox enqueueing."""
+"""Celery job-processing tasks: location filtering, multi-user resume scoring, and outbox enqueueing."""
 
 from __future__ import annotations
 
@@ -7,13 +7,15 @@ import logging
 from datetime import timedelta
 
 import redis
-from sqlalchemy import desc, select
+from sqlalchemy import desc, or_, select
 from sqlalchemy.orm import selectinload
 
 from app.config import settings
 from app.database import AsyncSessionLocal
+from app.models.auth import User
 from app.models.base import utcnow
 from app.models.job import JobEvent, JobPosting
+from app.models.matching import ResumeProfile
 from app.services.location_filter_service import evaluate_location
 from app.services.matching_service import score_and_persist_job
 from app.services.notification_service import enqueue_job_notification_if_eligible
@@ -26,18 +28,19 @@ logger = logging.getLogger(__name__)
 PROCESS_HEARTBEAT_REDIS_KEY = "autojobs:worker:heartbeat:process"
 
 
-async def _get_active_forge_unpossessed_gaps(db) -> list[str]:
+async def _get_active_forge_unpossessed_gaps(db, *, owner_id: int | None = None) -> list[str]:
     """Read locked unpossessed_gaps from the active ResumeForge VerifiedCareerProfile."""
     from app.models.forge import VerifiedCareerProfileModel
 
+    stmt = select(VerifiedCareerProfileModel.profile_json)
+    if owner_id is not None:
+        stmt = stmt.where(VerifiedCareerProfileModel.owner_id == owner_id)
     row = (
         await db.execute(
-            select(VerifiedCareerProfileModel.profile_json)
-            .order_by(
+            stmt.order_by(
                 desc(VerifiedCareerProfileModel.is_active),
                 desc(VerifiedCareerProfileModel.updated_at),
-            )
-            .limit(1)
+            ).limit(1)
         )
     ).scalar_one_or_none()
     if not isinstance(row, dict):
@@ -52,9 +55,27 @@ async def _get_active_forge_unpossessed_gaps(db) -> list[str]:
     return out
 
 
+async def _load_active_resumes_for_fanout(db) -> list[ResumeProfile]:
+    """Return one active ResumeProfile per active user (plus any legacy unowned active profile)."""
+    res = await db.execute(
+        select(ResumeProfile)
+        .outerjoin(User, ResumeProfile.owner_id == User.id)
+        .where(
+            ResumeProfile.is_active.is_(True),
+            or_(ResumeProfile.owner_id.is_(None), User.is_active.is_(True)),
+        )
+        .order_by(ResumeProfile.owner_id, desc(ResumeProfile.version))
+    )
+    by_owner: dict[int | None, ResumeProfile] = {}
+    for prof in res.scalars().all():
+        if prof.owner_id not in by_owner:
+            by_owner[prof.owner_id] = prof
+    return list(by_owner.values())
+
+
 async def _process_job_event_async(job_event_id: int) -> dict[str, object]:
-    outbox_id: int | None = None
-    auto_tailor_job_id: int | None = None
+    outbox_ids: list[int] = []
+    auto_tailor_targets: list[tuple[int, int | None]] = []
 
     async with AsyncSessionLocal() as db:
         ev_res = await db.execute(
@@ -67,10 +88,10 @@ async def _process_job_event_async(job_event_id: int) -> dict[str, object]:
             return {"status": "missing"}
 
         job = event.job_posting
-        app_cfg = await get_all_settings(db)
-        location_policy = app_cfg["location_policy"]
+        global_cfg = await get_all_settings(db)
+        location_policy = global_cfg["location_policy"]
 
-        # Step 1: Hard location eligibility filter (independent of resume score)
+        # Step 1: Hard location eligibility filter (shared globally on JobPosting)
         eligibility, reason = evaluate_location(
             locations=job.locations_json,
             work_mode=job.work_mode,
@@ -81,39 +102,41 @@ async def _process_job_event_async(job_event_id: int) -> dict[str, object]:
         job.location_eligibility = eligibility
         job.location_reason = reason
 
-        # Step 2: Resume matching for location-eligible jobs
-        match = None
+        # Step 2: Per-user resume matching, notifications, and auto-tailoring fan-out
         if eligibility == "eligible":
-            resume = await get_active_resume(db)
-            if resume is not None:
-                unpossessed_gaps = await _get_active_forge_unpossessed_gaps(db)
+            resumes = await _load_active_resumes_for_fanout(db)
+            for resume in resumes:
+                owner_id = resume.owner_id
+                user_cfg = await get_all_settings(db, user_id=owner_id)
+                unpossessed_gaps = await _get_active_forge_unpossessed_gaps(db, owner_id=owner_id)
                 match = await score_and_persist_job(
                     db,
                     job=job,
                     resume=resume,
                     unpossessed_gaps=unpossessed_gaps,
-                    weights=app_cfg["score_weights"],
-                    threshold=float(app_cfg["match_threshold"]),
+                    weights=user_cfg["score_weights"],
+                    threshold=float(user_cfg["match_threshold"]),
                 )
-                # Step 3: Enqueue idempotent Telegram notification if eligible
+                # Step 3: Enqueue per-user idempotent Telegram notification if eligible
                 outbox = await enqueue_job_notification_if_eligible(
                     db,
                     job=job,
                     event=event,
                     match=match,
-                    threshold=float(app_cfg["match_threshold"]),
-                    notify_on_update=bool(app_cfg.get("notify_on_material_update", False)),
-                    display_timezone=str(app_cfg.get("display_timezone", "Asia/Kolkata")),
+                    owner_id=owner_id,
+                    threshold=float(user_cfg["match_threshold"]),
+                    notify_on_update=bool(user_cfg.get("notify_on_material_update", False)),
+                    display_timezone=str(user_cfg.get("display_timezone", "Asia/Kolkata")),
                 )
                 if outbox is not None:
-                    outbox_id = outbox.id
+                    outbox_ids.append(outbox.id)
 
-                # Step 4: Auto-tailor >= min_score eligible jobs if enabled
-                auto_tailor_enabled = bool(app_cfg.get("auto_tailor_enabled", False))
+                # Step 4: Auto-tailor >= min_score eligible jobs if enabled for this user
+                auto_tailor_enabled = bool(user_cfg.get("auto_tailor_enabled", False))
                 auto_tailor_min_score = float(
-                    app_cfg.get("auto_tailor_min_score", app_cfg.get("match_threshold", 65.0))
+                    user_cfg.get("auto_tailor_min_score", user_cfg.get("match_threshold", 65.0))
                 )
-                skip_on_blockers = bool(app_cfg.get("auto_tailor_skip_on_blockers", True))
+                skip_on_blockers = bool(user_cfg.get("auto_tailor_skip_on_blockers", True))
                 has_blockers = bool(match.mandatory_blockers_json)
                 if (
                     auto_tailor_enabled
@@ -122,27 +145,29 @@ async def _process_job_event_async(job_event_id: int) -> dict[str, object]:
                     and (not skip_on_blockers or not has_blockers)
                     and len((job.description or "").strip()) >= 150
                 ):
-                    auto_tailor_job_id = job.id
+                    auto_tailor_targets.append((job.id, owner_id))
 
         await db.commit()
 
-    if outbox_id is not None:
-        deliver_notification.delay(outbox_id)
+    for oid in outbox_ids:
+        deliver_notification.delay(oid)
 
-    if auto_tailor_job_id is not None:
+    if auto_tailor_targets:
         from app.workers.forge_tasks import tailor_job_posting
 
-        tailor_job_posting.delay(auto_tailor_job_id)
+        for jid, owner_id in auto_tailor_targets:
+            tailor_job_posting.delay(jid, owner_id=owner_id)
 
     return {
         "status": "processed",
         "location_eligibility": eligibility,
-        "outbox_id": outbox_id,
-        "auto_tailor_queued": auto_tailor_job_id is not None,
+        "outbox_id": outbox_ids[0] if outbox_ids else None,
+        "outbox_ids": outbox_ids,
+        "auto_tailor_queued": bool(auto_tailor_targets),
     }
 
 
-async def _rescore_all_open_jobs_async() -> int:
+async def _rescore_all_open_jobs_async(owner_id: int | None = None) -> int:
     import time
 
     from sqlalchemy import case, delete, func, insert, update
@@ -151,70 +176,74 @@ async def _rescore_all_open_jobs_async() -> int:
     from app.services.matching_service import calculate_match_score_prepared, prepare_resume
 
     t0 = time.perf_counter()
+    total_scored = 0
     async with AsyncSessionLocal() as db:
-        app_cfg = await get_all_settings(db)
-        resume = await get_active_resume(db)
-        if resume is None:
-            return 0
-
-        unpossessed_gaps = await _get_active_forge_unpossessed_gaps(db)
-        prepared_resume = prepare_resume(
-            skills=resume.skills_json,
-            responsibilities=resume.responsibilities_json,
-            target_titles=resume.target_titles_json,
-            years_of_experience=resume.years_of_experience,
-            raw_text=resume.raw_text,
-            unpossessed_gaps=unpossessed_gaps,
-        )
-        location_policy = app_cfg["location_policy"]
-        score_weights = app_cfg["score_weights"]
-        threshold = float(app_cfg["match_threshold"])
+        global_cfg = await get_all_settings(db)
+        location_policy = global_cfg["location_policy"]
         now = utcnow()
 
-        # Phase 1: Lightweight metadata-only query (avoids reading ~37MB+ of TOASTed descriptions
-        # for the ~90% of jobs that are non-remote / non-India ineligible).
-        meta_res = await db.execute(
-            select(
-                JobPosting.id,
-                JobPosting.title,
-                JobPosting.locations_json,
-                JobPosting.work_mode,
-                JobPosting.location_eligibility,
-                JobPosting.location_reason,
-                case(
-                    (JobPosting.work_mode == "remote", func.left(JobPosting.description, 1500)),
-                    else_=None,
-                ).label("remote_desc_prefix"),
-            ).where(JobPosting.status == "open")
-        )
-        meta_rows = meta_res.all()
+        if owner_id is not None:
+            single_resume = await get_active_resume(db, owner_id=owner_id)
+            resumes = [single_resume] if single_resume is not None else []
+        else:
+            resumes = await _load_active_resumes_for_fanout(db)
+
+        if not resumes:
+            return 0
 
         loc_updates: list[dict[str, object]] = []
         eligible_ids: list[int] = []
 
-        for row in meta_rows:
-            eligibility, reason = evaluate_location(
-                locations=row.locations_json,
-                work_mode=row.work_mode,
-                title=row.title,
-                description=row.remote_desc_prefix,
-                policy=location_policy,
+        if owner_id is None:
+            # Global rescore: refresh shared location_eligibility across all open jobs
+            meta_res = await db.execute(
+                select(
+                    JobPosting.id,
+                    JobPosting.title,
+                    JobPosting.locations_json,
+                    JobPosting.work_mode,
+                    JobPosting.location_eligibility,
+                    JobPosting.location_reason,
+                    case(
+                        (JobPosting.work_mode == "remote", func.left(JobPosting.description, 1500)),
+                        else_=None,
+                    ).label("remote_desc_prefix"),
+                ).where(JobPosting.status == "open")
             )
-            if eligibility != row.location_eligibility or reason != row.location_reason:
-                loc_updates.append(
-                    {
-                        "id": row.id,
-                        "location_eligibility": eligibility,
-                        "location_reason": reason,
-                        "updated_at": now,
-                    }
-                )
-            if eligibility == "eligible":
-                eligible_ids.append(row.id)
+            meta_rows = meta_res.all()
 
-        # Phase 2: Fetch full descriptions ONLY for location-eligible jobs (~10% of table)
-        match_inserts: list[dict[str, object]] = []
+            for row in meta_rows:
+                eligibility, reason = evaluate_location(
+                    locations=row.locations_json,
+                    work_mode=row.work_mode,
+                    title=row.title,
+                    description=row.remote_desc_prefix,
+                    policy=location_policy,
+                )
+                if eligibility != row.location_eligibility or reason != row.location_reason:
+                    loc_updates.append(
+                        {
+                            "id": row.id,
+                            "location_eligibility": eligibility,
+                            "location_reason": reason,
+                            "updated_at": now,
+                        }
+                    )
+                if eligibility == "eligible":
+                    eligible_ids.append(row.id)
+        else:
+            # Per-user rescore: read already-evaluated eligible open jobs without touching global location flags
+            elig_id_res = await db.execute(
+                select(JobPosting.id).where(
+                    JobPosting.status == "open",
+                    JobPosting.location_eligibility == "eligible",
+                )
+            )
+            eligible_ids = [int(i) for i in elig_id_res.scalars().all()]
+
+        # Fetch full descriptions once for all location-eligible jobs
         chunk_size = 1000
+        eligible_jobs = []
         for i in range(0, len(eligible_ids), chunk_size):
             batch_ids = eligible_ids[i : i + chunk_size]
             elig_res = await db.execute(
@@ -228,7 +257,31 @@ async def _rescore_all_open_jobs_async() -> int:
                     JobPosting.experience_max_years,
                 ).where(JobPosting.id.in_(batch_ids))
             )
-            for row in elig_res.all():
+            eligible_jobs.extend(elig_res.all())
+
+        # Batched bulk UPDATE for global location_eligibility changes
+        if loc_updates:
+            upd_stmt = update(JobPosting)
+            for i in range(0, len(loc_updates), chunk_size):
+                await db.execute(upd_stmt, loc_updates[i : i + chunk_size])
+
+        # Score eligible jobs per active resume
+        for resume in resumes:
+            user_cfg = await get_all_settings(db, user_id=resume.owner_id)
+            score_weights = user_cfg["score_weights"]
+            threshold = float(user_cfg["match_threshold"])
+            unpossessed_gaps = await _get_active_forge_unpossessed_gaps(db, owner_id=resume.owner_id)
+            prepared_resume = prepare_resume(
+                skills=resume.skills_json,
+                responsibilities=resume.responsibilities_json,
+                target_titles=resume.target_titles_json,
+                years_of_experience=resume.years_of_experience,
+                raw_text=resume.raw_text,
+                unpossessed_gaps=unpossessed_gaps,
+            )
+
+            match_inserts: list[dict[str, object]] = []
+            for row in eligible_jobs:
                 breakdown = calculate_match_score_prepared(
                     job_title=row.title,
                     job_description=row.description,
@@ -258,32 +311,25 @@ async def _rescore_all_open_jobs_async() -> int:
                     }
                 )
 
-        # Batched bulk UPDATE only for jobs whose location_eligibility/reason changed
-        if loc_updates:
-            upd_stmt = update(JobPosting)
-            for i in range(0, len(loc_updates), chunk_size):
-                await db.execute(upd_stmt, loc_updates[i : i + chunk_size])
-
-        # Replace stale/duplicate JobMatch rows for this resume profile before bulk inserting fresh scores
-        await db.execute(delete(JobMatch).where(JobMatch.resume_profile_id == resume.id))
-
-        # Batched bulk INSERT for all eligible JobMatch rows (1 round-trip per 1,000 rows)
-        if match_inserts:
-            ins_stmt = insert(JobMatch)
-            for i in range(0, len(match_inserts), chunk_size):
-                await db.execute(ins_stmt, match_inserts[i : i + chunk_size])
+            await db.execute(delete(JobMatch).where(JobMatch.resume_profile_id == resume.id))
+            if match_inserts:
+                ins_stmt = insert(JobMatch)
+                for i in range(0, len(match_inserts), chunk_size):
+                    await db.execute(ins_stmt, match_inserts[i : i + chunk_size])
+                total_scored += len(match_inserts)
 
         await db.commit()
 
     elapsed_ms = (time.perf_counter() - t0) * 1000
     logger.info(
-        "[Rescore] Scored %d/%d open jobs (loc_updates=%d) in %.1fms",
-        len(match_inserts),
-        len(meta_rows),
+        "[Rescore] Scored %d matches across %d resumes (owner_id=%s, loc_updates=%d) in %.1fms",
+        total_scored,
+        len(resumes),
+        owner_id,
         len(loc_updates),
         elapsed_ms,
     )
-    return len(match_inserts)
+    return total_scored
 
 
 @celery_app.task(
@@ -297,8 +343,8 @@ def process_job_event(self, job_event_id: int) -> dict[str, object]:
 
 
 @celery_app.task(name="app.workers.process_tasks.rescore_all_open_jobs")
-def rescore_all_open_jobs() -> int:
-    return asyncio.run(_rescore_all_open_jobs_async())
+def rescore_all_open_jobs(owner_id: int | None = None) -> int:
+    return asyncio.run(_rescore_all_open_jobs_async(owner_id=owner_id))
 
 
 @celery_app.task(name="app.workers.process_tasks.record_process_heartbeat")

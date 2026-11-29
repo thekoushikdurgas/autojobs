@@ -11,18 +11,45 @@ from app.services.maintenance_service import compute_effective_interval_seconds
 
 
 class LoginRequest(BaseModel):
-    username: str = Field(..., min_length=1, max_length=120)
+    username: str = Field(..., min_length=1, max_length=255)
     password: str = Field(..., min_length=1, max_length=256)
 
 
-class AdminUserResponse(BaseModel):
+class RegisterRequest(BaseModel):
+    username: str = Field(..., min_length=3, max_length=32)
+    email: str = Field(..., min_length=3, max_length=255)
+    password: str = Field(..., min_length=8, max_length=256)
+    full_name: str | None = Field(default=None, max_length=160)
+
+
+class ProfileUpdateRequest(BaseModel):
+    full_name: str | None = Field(default=None, max_length=160)
+    email: str | None = Field(default=None, max_length=255)
+    current_password: str | None = Field(default=None, max_length=256)
+    new_password: str | None = Field(default=None, min_length=8, max_length=256)
+
+
+class AdminUserUpdateRequest(BaseModel):
+    role: str | None = Field(default=None, pattern="^(admin|user)$")
+    is_active: bool | None = None
+    full_name: str | None = Field(default=None, max_length=160)
+
+
+class UserResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: int
     username: str
+    email: str | None = None
+    full_name: str | None = None
+    role: str = "user"
     is_active: bool
     last_login_at: datetime | None = None
     created_at: datetime
+
+
+# Backward-compatible alias
+AdminUserResponse = UserResponse
 
 
 class CompanySourceResponse(BaseModel):

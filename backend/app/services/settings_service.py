@@ -1,4 +1,4 @@
-"""Application settings service backed by the app_settings table."""
+"""Application settings service split between global system settings (app_settings) and per-user settings (user_settings)."""
 
 from __future__ import annotations
 
@@ -12,10 +12,36 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings as env_settings
 from app.models.base import utcnow
-from app.models.monitoring import AppSetting
+from app.models.monitoring import AppSetting, UserSetting
 
 TELEGRAM_BOT_TOKEN_KEY = "telegram_bot_token_enc"
 TELEGRAM_CHAT_ID_KEY = "telegram_chat_id"
+
+SYSTEM_SETTING_KEYS = frozenset(
+    {
+        "monitoring_interval_seconds",
+        "location_policy",
+        "closure_confirmation_runs",
+        "telegram_bot_commands_enabled",
+        "auto_pause_on_hard_error",
+        "auto_pause_transient_failures",
+        "job_retention_days",
+    }
+)
+
+USER_SETTING_KEYS = frozenset(
+    {
+        "match_threshold",
+        "score_weights",
+        "notify_on_material_update",
+        "notify_on_tailoring_complete",
+        "display_timezone",
+        "auto_tailor_enabled",
+        "auto_tailor_min_score",
+        "auto_tailor_daily_limit",
+        "auto_tailor_skip_on_blockers",
+    }
+)
 
 DEFAULT_APP_SETTINGS: dict[str, Any] = {
     "monitoring_interval_seconds": env_settings.DEFAULT_MONITORING_INTERVAL_SECONDS,
@@ -68,8 +94,55 @@ def _decrypt_secret(ciphertext: str | None) -> str:
         return ""
 
 
-async def get_telegram_credentials(db: AsyncSession) -> tuple[str, str]:
-    """Resolve (bot_token, chat_id) preferring DB overrides over .env defaults."""
+async def _get_setting_row(
+    db: AsyncSession, key: str, user_id: int | None = None
+) -> AppSetting | UserSetting | None:
+    if user_id is not None:
+        return await db.get(UserSetting, (user_id, key))
+    return await db.get(AppSetting, key)
+
+
+async def _upsert_user_setting(db: AsyncSession, user_id: int, key: str, value: Any) -> None:
+    existing = await db.get(UserSetting, (user_id, key))
+    if existing is None:
+        db.add(UserSetting(user_id=user_id, key=key, value_json={"value": value}, updated_at=utcnow()))
+    else:
+        existing.value_json = {"value": value}
+        existing.updated_at = utcnow()
+
+
+async def _upsert_app_setting(db: AsyncSession, key: str, value: Any) -> None:
+    existing = await db.get(AppSetting, key)
+    if existing is None:
+        db.add(AppSetting(key=key, value_json={"value": value}, updated_at=utcnow()))
+    else:
+        existing.value_json = {"value": value}
+        existing.updated_at = utcnow()
+
+
+async def get_telegram_credentials(
+    db: AsyncSession, *, user_id: int | None = None
+) -> tuple[str, str]:
+    """Resolve (bot_token, chat_id) for a user (falling back to global/env only when user_id is None)."""
+    if user_id is not None:
+        token_row = await db.get(UserSetting, (user_id, TELEGRAM_BOT_TOKEN_KEY))
+        chat_row = await db.get(UserSetting, (user_id, TELEGRAM_CHAT_ID_KEY))
+        user_token = _decrypt_secret((token_row.value_json or {}).get("value")) if token_row else ""
+        user_chat = str((chat_row.value_json or {}).get("value") or "").strip() if chat_row else ""
+        if user_token or user_chat:
+            # Allow a user to supply their own chat_id while reusing instance bot token if unset
+            fallback_token = (env_settings.TELEGRAM_BOT_TOKEN or "").strip()
+            if not user_token:
+                global_tok_row = await db.get(AppSetting, TELEGRAM_BOT_TOKEN_KEY)
+                global_tok = (
+                    _decrypt_secret((global_tok_row.value_json or {}).get("value"))
+                    if global_tok_row
+                    else ""
+                )
+                fallback_token = global_tok or fallback_token
+            return (user_token or fallback_token), user_chat
+        return "", ""
+
     token_row = await db.get(AppSetting, TELEGRAM_BOT_TOKEN_KEY)
     chat_row = await db.get(AppSetting, TELEGRAM_CHAT_ID_KEY)
 
@@ -81,8 +154,23 @@ async def get_telegram_credentials(db: AsyncSession) -> tuple[str, str]:
     return token, chat_id
 
 
-async def get_telegram_config_status(db: AsyncSession) -> dict[str, Any]:
+async def get_telegram_config_status(
+    db: AsyncSession, *, user_id: int | None = None
+) -> dict[str, Any]:
     """Return Telegram configuration status without ever exposing the raw bot token."""
+    if user_id is not None:
+        token_row = await db.get(UserSetting, (user_id, TELEGRAM_BOT_TOKEN_KEY))
+        chat_row = await db.get(UserSetting, (user_id, TELEGRAM_CHAT_ID_KEY))
+        db_token = _decrypt_secret((token_row.value_json or {}).get("value")) if token_row else ""
+        db_chat_id = str((chat_row.value_json or {}).get("value") or "").strip() if chat_row else ""
+        return {
+            "telegram_token_configured": bool(db_token),
+            "telegram_chat_id_configured": bool(db_chat_id),
+            "telegram_token_source": "ui" if db_token else "none",
+            "telegram_chat_id_source": "ui" if db_chat_id else "none",
+            "telegram_chat_id": db_chat_id,
+        }
+
     token_row = await db.get(AppSetting, TELEGRAM_BOT_TOKEN_KEY)
     chat_row = await db.get(AppSetting, TELEGRAM_CHAT_ID_KEY)
 
@@ -104,17 +192,46 @@ async def get_telegram_config_status(db: AsyncSession) -> dict[str, Any]:
     }
 
 
-async def get_all_settings(db: AsyncSession) -> dict[str, Any]:
-    """Return merged default + persisted application settings."""
-    result = await db.execute(select(AppSetting))
-    rows = {row.key: row.value_json for row in result.scalars().all()}
+async def find_user_id_by_telegram_chat_id(db: AsyncSession, chat_id: str) -> int | None:
+    """Resolve a Telegram chat_id to the owning user_id (if configured in user_settings)."""
+    clean = str(chat_id or "").strip()
+    if not clean:
+        return None
+    res = await db.execute(
+        select(UserSetting).where(UserSetting.key == TELEGRAM_CHAT_ID_KEY)
+    )
+    for row in res.scalars().all():
+        val = str((row.value_json or {}).get("value") or "").strip()
+        if val == clean:
+            return int(row.user_id)
+    return None
+
+
+async def get_all_settings(
+    db: AsyncSession, *, user_id: int | None = None
+) -> dict[str, Any]:
+    """Return merged default + system + per-user application settings."""
+    sys_res = await db.execute(select(AppSetting))
+    sys_rows = {row.key: row.value_json for row in sys_res.scalars().all()}
+
+    user_rows: dict[str, dict[str, Any]] = {}
+    if user_id is not None:
+        u_res = await db.execute(select(UserSetting).where(UserSetting.user_id == user_id))
+        user_rows = {row.key: row.value_json for row in u_res.scalars().all()}
+
     merged: dict[str, Any] = {}
     for key, default_val in DEFAULT_APP_SETTINGS.items():
-        if key in rows and "value" in rows[key]:
-            merged[key] = rows[key]["value"]
+        if user_id is not None and key in USER_SETTING_KEYS:
+            if key in user_rows and "value" in user_rows[key]:
+                merged[key] = user_rows[key]["value"]
+            else:
+                merged[key] = default_val
+        elif key in sys_rows and "value" in sys_rows[key]:
+            merged[key] = sys_rows[key]["value"]
         else:
             merged[key] = default_val
-    merged["telegram"] = await get_telegram_config_status(db)
+
+    merged["telegram"] = await get_telegram_config_status(db, user_id=user_id)
     return merged
 
 
@@ -128,8 +245,21 @@ async def ensure_default_settings(db: AsyncSession) -> None:
     await db.flush()
 
 
-async def update_settings(db: AsyncSession, patch: dict[str, Any]) -> dict[str, Any]:
-    """Validate and persist updated settings keys."""
+async def update_settings(
+    db: AsyncSession,
+    patch: dict[str, Any],
+    *,
+    user_id: int | None = None,
+    is_admin: bool = True,
+) -> dict[str, Any]:
+    """Validate and persist updated settings keys (enforcing admin-only for system keys)."""
+    if not is_admin:
+        forbidden = sorted(k for k in patch.keys() if k in SYSTEM_SETTING_KEYS)
+        if forbidden:
+            raise PermissionError(
+                f"Administrator access required to update system settings: {', '.join(forbidden)}"
+            )
+
     if "score_weights" in patch:
         weights = patch["score_weights"]
         required_keys = {"skills", "responsibilities", "experience", "title"}
@@ -164,43 +294,40 @@ async def update_settings(db: AsyncSession, patch: dict[str, Any]) -> dict[str, 
         if rd < 1 or rd > 365:
             raise ValueError("job_retention_days must be between 1 and 365")
 
+    # Telegram token
     if patch.get("clear_telegram_bot_token"):
-        existing_tok = await db.get(AppSetting, TELEGRAM_BOT_TOKEN_KEY)
+        existing_tok = await _get_setting_row(db, TELEGRAM_BOT_TOKEN_KEY, user_id)
         if existing_tok is not None:
             await db.delete(existing_tok)
     elif "telegram_bot_token" in patch:
         raw_token = str(patch["telegram_bot_token"] or "").strip()
         if raw_token:
             enc = _encrypt_secret(raw_token)
-            existing_tok = await db.get(AppSetting, TELEGRAM_BOT_TOKEN_KEY)
-            if existing_tok is None:
-                db.add(AppSetting(key=TELEGRAM_BOT_TOKEN_KEY, value_json={"value": enc}, updated_at=utcnow()))
+            if user_id is not None:
+                await _upsert_user_setting(db, user_id, TELEGRAM_BOT_TOKEN_KEY, enc)
             else:
-                existing_tok.value_json = {"value": enc}
-                existing_tok.updated_at = utcnow()
+                await _upsert_app_setting(db, TELEGRAM_BOT_TOKEN_KEY, enc)
 
+    # Telegram chat_id
     if patch.get("clear_telegram_chat_id"):
-        existing_chat = await db.get(AppSetting, TELEGRAM_CHAT_ID_KEY)
+        existing_chat = await _get_setting_row(db, TELEGRAM_CHAT_ID_KEY, user_id)
         if existing_chat is not None:
             await db.delete(existing_chat)
     elif "telegram_chat_id" in patch:
         raw_chat_id = str(patch["telegram_chat_id"] or "").strip()
         if raw_chat_id:
-            existing_chat = await db.get(AppSetting, TELEGRAM_CHAT_ID_KEY)
-            if existing_chat is None:
-                db.add(AppSetting(key=TELEGRAM_CHAT_ID_KEY, value_json={"value": raw_chat_id}, updated_at=utcnow()))
+            if user_id is not None:
+                await _upsert_user_setting(db, user_id, TELEGRAM_CHAT_ID_KEY, raw_chat_id)
             else:
-                existing_chat.value_json = {"value": raw_chat_id}
-                existing_chat.updated_at = utcnow()
+                await _upsert_app_setting(db, TELEGRAM_CHAT_ID_KEY, raw_chat_id)
 
     for key, val in patch.items():
         if key not in DEFAULT_APP_SETTINGS:
             continue
-        existing = await db.get(AppSetting, key)
-        if existing is None:
-            db.add(AppSetting(key=key, value_json={"value": val}, updated_at=utcnow()))
+        if key in USER_SETTING_KEYS and user_id is not None:
+            await _upsert_user_setting(db, user_id, key, val)
         else:
-            existing.value_json = {"value": val}
-            existing.updated_at = utcnow()
+            await _upsert_app_setting(db, key, val)
+
     await db.flush()
-    return await get_all_settings(db)
+    return await get_all_settings(db, user_id=user_id)

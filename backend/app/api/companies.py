@@ -8,10 +8,10 @@ from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, Up
 from sqlalchemy import asc, desc, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_current_admin
+from app.api.deps import get_current_user, require_admin
 from app.config import settings
 from app.database import get_db
-from app.models.auth import AdminUser
+from app.models.auth import User
 from app.models.monitoring import MonitoringRun
 from app.schemas import (
     CompanyCreateRequest,
@@ -47,7 +47,7 @@ def _company_to_response(company: Any, global_interval_sec: int) -> CompanyRespo
 
 @router.get("", response_model=list[CompanyResponse])
 async def api_list_companies(
-    _admin: AdminUser = Depends(get_current_admin),
+    _user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> list[CompanyResponse]:
     app_cfg = await get_all_settings(db)
@@ -59,7 +59,7 @@ async def api_list_companies(
 @router.post("", response_model=CompanyResponse, status_code=status.HTTP_201_CREATED)
 async def api_create_company(
     body: CompanyCreateRequest,
-    admin: AdminUser = Depends(get_current_admin),
+    admin: User = Depends(require_admin),
     db: AsyncSession = Depends(get_db),
 ) -> CompanyResponse:
     try:
@@ -85,7 +85,7 @@ async def api_create_company(
 @router.post("/import")
 async def api_import_companies(
     file: UploadFile = File(...),
-    admin: AdminUser = Depends(get_current_admin),
+    admin: User = Depends(require_admin),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
     raw = await file.read()
@@ -110,7 +110,7 @@ async def api_import_companies(
 @router.get("/{company_id}", response_model=CompanyResponse)
 async def api_get_company(
     company_id: int,
-    _admin: AdminUser = Depends(get_current_admin),
+    _user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> CompanyResponse:
     company = await get_company(db, company_id)
@@ -125,7 +125,7 @@ async def api_get_company(
 async def api_update_company(
     company_id: int,
     body: CompanyUpdateRequest,
-    _admin: AdminUser = Depends(get_current_admin),
+    _admin: User = Depends(require_admin),
     db: AsyncSession = Depends(get_db),
 ) -> CompanyResponse:
     company = await get_company(db, company_id)
@@ -158,7 +158,7 @@ async def api_update_company(
 )
 async def api_delete_company(
     company_id: int,
-    _admin: AdminUser = Depends(get_current_admin),
+    _admin: User = Depends(require_admin),
     db: AsyncSession = Depends(get_db),
 ) -> Response:
     company = await get_company(db, company_id)
@@ -175,7 +175,7 @@ async def api_company_runs(
     limit: int = 30,
     sort_by: str = Query(default="started_at"),
     sort_dir: Literal["asc", "desc"] = Query(default="desc"),
-    _admin: AdminUser = Depends(get_current_admin),
+    _user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> list[MonitoringRunResponse]:
     company = await get_company(db, company_id)
@@ -226,7 +226,7 @@ async def api_company_runs(
 @router.post("/{company_id}/check-now")
 async def api_trigger_company_check(
     company_id: int,
-    _admin: AdminUser = Depends(get_current_admin),
+    _admin: User = Depends(require_admin),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
     company = await get_company(db, company_id)

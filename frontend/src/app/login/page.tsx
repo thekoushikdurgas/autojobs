@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Eye, EyeOff, Lock, Radio } from "lucide-react";
@@ -9,7 +10,7 @@ import { ApiError, apiFetch } from "@/lib/api";
 
 export default function LoginPage() {
   const router = useRouter();
-  const [username, setUsername] = useState("admin");
+  const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -27,7 +28,7 @@ export default function LoginPage() {
       toast.success("Signed in to AutoJobs.");
       router.push("/");
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Invalid username or password.");
+      setError(err instanceof ApiError ? err.message : "Invalid username/email or password.");
     } finally {
       setLoading(false);
     }
@@ -56,18 +57,20 @@ export default function LoginPage() {
               Sign in to your desk
             </h2>
             <p className="text-xs text-[var(--ink-muted)] mt-1">
-              Single-administrator access for your self-hosted instance.
+              Access shared job feeds with your personal resume, matches, and alerts.
             </p>
           </div>
 
           <form onSubmit={handleSubmit} className="space-y-4">
             <div>
-              <FieldLabel htmlFor="login-username">Username</FieldLabel>
+              <FieldLabel htmlFor="login-username">Username or email</FieldLabel>
               <Input
                 id="login-username"
                 type="text"
                 required
+                autoFocus
                 autoComplete="username"
+                placeholder="you@example.com or username"
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
                 aria-describedby={error ? "login-error" : undefined}
@@ -81,7 +84,6 @@ export default function LoginPage() {
                   id="login-password"
                   type={showPassword ? "text" : "password"}
                   required
-                  autoFocus
                   autoComplete="current-password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
@@ -115,10 +117,20 @@ export default function LoginPage() {
               {loading ? "Signing in..." : "Sign in"}
             </Button>
           </form>
+
+          <div className="mt-5 pt-4 border-t border-[var(--border)] text-center text-xs text-[var(--ink-muted)]">
+            New to AutoJobs?{" "}
+            <Link
+              href="/register"
+              className="font-medium text-[var(--signal)] hover:underline"
+            >
+              Create an account
+            </Link>
+          </div>
         </div>
 
         <p className="text-center text-xs text-[var(--ink-muted)] mt-5">
-          Session cookies are HTTP-only and verified against your local backend.
+          Session cookies are HTTP-only and verified against your backend.
         </p>
       </main>
     </div>

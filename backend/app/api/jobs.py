@@ -11,12 +11,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.adapters.base import clean_html_text
-from app.api.deps import get_current_admin
+from app.api.deps import get_current_user
 from app.database import get_db
-from app.models.auth import AdminUser
+from app.models.auth import User
 from app.models.forge import TailoringRunModel
 from app.models.job import JobPosting
-from app.models.matching import JobMatch
+from app.models.matching import JobMatch, ResumeProfile
 from app.schemas import (
     JobDetailResponse,
     JobEventResponse,
@@ -44,10 +44,10 @@ async def list_jobs(
     sort_dir: Literal["asc", "desc"] = Query(default="desc"),
     limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
-    _admin: AdminUser = Depends(get_current_admin),
+    user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, object]:
-    # Latest match per job_posting_id via SQL window function (works on PostgreSQL and SQLite)
+    # Latest match per job_posting_id for THIS user via SQL window function
     ranked_matches = (
         select(
             JobMatch.job_posting_id.label("job_posting_id"),
@@ -60,11 +60,12 @@ async def list_jobs(
             )
             .label("rn"),
         )
+        .join(ResumeProfile, JobMatch.resume_profile_id == ResumeProfile.id)
+        .where(ResumeProfile.owner_id == user.id)
         .subquery("ranked_matches")
     )
     latest_match_sq = (
-        select(
-            ranked_matches.c.job_posting_id,
+        select(ranked_matches.c.job_posting_id,
             ranked_matches.c.total_score,
             ranked_matches.c.is_eligible_for_alert,
         )
@@ -88,7 +89,10 @@ async def list_jobs(
             )
             .label("rn"),
         )
-        .where(TailoringRunModel.job_posting_id.is_not(None))
+        .where(
+            TailoringRunModel.job_posting_id.is_not(None),
+            TailoringRunModel.owner_id == user.id,
+        )
         .subquery("ranked_runs")
     )
     latest_run_sq = (
@@ -272,7 +276,9 @@ class BulkJobIdsRequest(BaseModel):
     reposted_only: bool = False
 
 
-async def _resolve_bulk_job_ids(db: AsyncSession, body: BulkJobIdsRequest, *, cap: int = 5000) -> list[int]:
+async def _resolve_bulk_job_ids(
+    db: AsyncSession, body: BulkJobIdsRequest, *, owner_id: int, cap: int = 5000
+) -> list[int]:
     if not body.select_all_matching:
         if not body.job_ids:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="No job_ids provided")
@@ -289,6 +295,8 @@ async def _resolve_bulk_job_ids(db: AsyncSession, body: BulkJobIdsRequest, *, ca
             )
             .label("rn"),
         )
+        .join(ResumeProfile, JobMatch.resume_profile_id == ResumeProfile.id)
+        .where(ResumeProfile.owner_id == owner_id)
         .subquery("bulk_ranked_matches")
     )
     latest_match_sq = (
@@ -333,21 +341,21 @@ async def _resolve_bulk_job_ids(db: AsyncSession, body: BulkJobIdsRequest, *, ca
 @router.post("/bulk-rescore")
 async def api_bulk_rescore_jobs(
     body: BulkJobIdsRequest,
-    _admin: AdminUser = Depends(get_current_admin),
+    user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, int]:
-    """Re-evaluate location eligibility and resume match score for selected jobs."""
+    """Re-evaluate resume match score (and global location eligibility for admins) for selected jobs."""
     from app.services.location_filter_service import evaluate_location
     from app.services.matching_service import score_and_persist_job
     from app.services.resume_service import get_active_resume
     from app.services.settings_service import get_all_settings
 
-    resume = await get_active_resume(db)
+    resume = await get_active_resume(db, owner_id=user.id)
     if resume is None:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="No active resume profile found")
 
-    target_ids = await _resolve_bulk_job_ids(db, body)
-    app_cfg = await get_all_settings(db)
+    target_ids = await _resolve_bulk_job_ids(db, body, owner_id=user.id)
+    app_cfg = await get_all_settings(db, user_id=user.id)
     location_policy = app_cfg["location_policy"]
     weights = app_cfg["score_weights"]
     threshold = float(app_cfg["match_threshold"])
@@ -358,15 +366,16 @@ async def api_bulk_rescore_jobs(
 
     scored = 0
     for job in rows:
-        eligibility, reason = evaluate_location(
-            locations=job.locations_json,
-            work_mode=job.work_mode,
-            title=job.title,
-            description=job.description,
-            policy=location_policy,
-        )
-        job.location_eligibility = eligibility
-        job.location_reason = reason
+        if user.role == "admin":
+            eligibility, reason = evaluate_location(
+                locations=job.locations_json,
+                work_mode=job.work_mode,
+                title=job.title,
+                description=job.description,
+                policy=location_policy,
+            )
+            job.location_eligibility = eligibility
+            job.location_reason = reason
         await score_and_persist_job(
             db,
             job=job,
@@ -383,28 +392,28 @@ async def api_bulk_rescore_jobs(
 @router.post("/bulk-tailor", status_code=status.HTTP_202_ACCEPTED)
 async def api_bulk_tailor_jobs(
     body: BulkJobIdsRequest,
-    _admin: AdminUser = Depends(get_current_admin),
+    user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, int]:
     """Queue ResumeForge tailoring jobs on the Celery forge worker for selected postings."""
     from app.workers.forge_tasks import tailor_job_posting
 
-    target_ids = await _resolve_bulk_job_ids(db, body, cap=200)
+    target_ids = await _resolve_bulk_job_ids(db, body, owner_id=user.id, cap=200)
     rows = (
         await db.execute(select(JobPosting.id).where(JobPosting.id.in_(target_ids)))
     ).scalars().all()
     for jid in rows:
-        tailor_job_posting.delay(int(jid), trigger_source="manual")
+        tailor_job_posting.delay(int(jid), owner_id=user.id, trigger_source="manual")
     return {"queued": len(rows), "requested": len(target_ids)}
 
 
 @router.post("/bulk-notify")
 async def api_bulk_notify_jobs(
     body: BulkJobIdsRequest,
-    _admin: AdminUser = Depends(get_current_admin),
+    user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, int]:
-    """Send Telegram alerts immediately for selected jobs."""
+    """Send Telegram alerts immediately for selected jobs using the current user's credentials."""
     from app.services.notification_service import (
         format_display_timestamp,
         format_telegram_message,
@@ -412,29 +421,46 @@ async def api_bulk_notify_jobs(
     )
     from app.services.settings_service import get_all_settings, get_telegram_credentials
 
-    tg_token, tg_chat_id = await get_telegram_credentials(db)
+    tg_token, tg_chat_id = await get_telegram_credentials(db, user_id=user.id)
     if not tg_token or not tg_chat_id:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Telegram bot token or chat ID is not configured",
         )
 
-    target_ids = await _resolve_bulk_job_ids(db, body, cap=100)
-    app_cfg = await get_all_settings(db)
+    target_ids = await _resolve_bulk_job_ids(db, body, owner_id=user.id, cap=100)
+    app_cfg = await get_all_settings(db, user_id=user.id)
     tz_name = str(app_cfg.get("display_timezone", "Asia/Kolkata"))
 
     rows = (
         await db.execute(
             select(JobPosting)
-            .options(selectinload(JobPosting.company), selectinload(JobPosting.matches))
+            .options(selectinload(JobPosting.company))
             .where(JobPosting.id.in_(target_ids))
         )
     ).scalars().all()
 
+    # Load this user's latest match per job
+    match_rows = (
+        await db.execute(
+            select(JobMatch)
+            .join(ResumeProfile, JobMatch.resume_profile_id == ResumeProfile.id)
+            .where(
+                ResumeProfile.owner_id == user.id,
+                JobMatch.job_posting_id.in_(target_ids),
+            )
+            .order_by(desc(JobMatch.scored_at), desc(JobMatch.id))
+        )
+    ).scalars().all()
+    latest_match_by_job: dict[int, JobMatch] = {}
+    for m in match_rows:
+        if m.job_posting_id not in latest_match_by_job:
+            latest_match_by_job[m.job_posting_id] = m
+
     sent = 0
     failed = 0
     for job in rows:
-        latest_match = job.matches[0] if job.matches else None
+        latest_match = latest_match_by_job.get(job.id)
         payload = {
             "event_type": "manual",
             "company_name": job.company.name if job.company else f"Company #{job.company_id}",
@@ -466,14 +492,13 @@ async def api_bulk_notify_jobs(
 @router.get("/{job_id}", response_model=JobDetailResponse)
 async def get_job_detail(
     job_id: int,
-    _admin: AdminUser = Depends(get_current_admin),
+    user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> JobDetailResponse:
     res = await db.execute(
         select(JobPosting)
         .options(
             selectinload(JobPosting.company),
-            selectinload(JobPosting.matches),
             selectinload(JobPosting.snapshots),
             selectinload(JobPosting.events),
         )
@@ -483,7 +508,18 @@ async def get_job_detail(
     if job is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Job not found")
 
-    latest_match = job.matches[0] if job.matches else None
+    latest_match = (
+        await db.execute(
+            select(JobMatch)
+            .join(ResumeProfile, JobMatch.resume_profile_id == ResumeProfile.id)
+            .where(
+                JobMatch.job_posting_id == job.id,
+                ResumeProfile.owner_id == user.id,
+            )
+            .order_by(desc(JobMatch.scored_at), desc(JobMatch.id))
+            .limit(1)
+        )
+    ).scalar_one_or_none()
     return JobDetailResponse(
         id=job.id,
         company_id=job.company_id,

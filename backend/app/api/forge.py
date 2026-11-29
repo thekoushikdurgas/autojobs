@@ -18,7 +18,7 @@ from sqlalchemy import desc, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.api.deps import get_current_admin
+from app.api.deps import get_current_user
 from app.config import settings as env_settings
 from app.database import AsyncSessionLocal, get_db
 from app.forge.analyzer import analyze_jd
@@ -68,11 +68,11 @@ from app.forge.settings_store import (
     upsert_provider_endpoint,
 )
 from app.forge.validator import baseline_from_profile, evaluate_all, evaluate_latex_text
-from app.models.auth import AdminUser
+from app.models.auth import User
 from app.models.base import utcnow
 from app.models.forge import TailoringRunModel, VerifiedCareerProfileModel
 from app.models.job import JobPosting
-from app.models.matching import JobMatch
+from app.models.matching import JobMatch, ResumeProfile
 from app.services.resume_service import create_resume_version
 
 logger = logging.getLogger(__name__)
@@ -306,7 +306,7 @@ class RollbackRequest(BaseModel):
 
 @router.get("/health")
 async def forge_health(
-    _admin: AdminUser = Depends(get_current_admin),
+    user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
     comp_name = ""
@@ -315,7 +315,7 @@ async def forge_health(
     except NoLatexCompilerError:
         comp_name = ""
 
-    settings_resp = await build_settings_response(db)
+    settings_resp = await build_settings_response(db, user_id=user.id)
     default_model = str(settings_resp.get("default_model") or "unconfigured")
     models_meta = [
         {
@@ -341,34 +341,37 @@ async def forge_health(
 
 @router.get("/settings")
 async def api_get_forge_settings(
-    _admin: AdminUser = Depends(get_current_admin),
+    user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
-    return await build_settings_response(db)
+    return await build_settings_response(db, user_id=user.id)
 
 
 @router.put("/settings")
 async def api_put_forge_settings(
     body: ForgeSettingsUpdateRequest,
-    _admin: AdminUser = Depends(get_current_admin),
+    user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
-    return await update_forge_settings(
+    res = await update_forge_settings(
         db,
         default_model=body.default_model,
         ollama_num_ctx=body.ollama_num_ctx,
         temperature=body.temperature,
+        user_id=user.id,
     )
+    await db.commit()
+    return res
 
 
 @router.post("/settings/providers")
 async def api_upsert_provider(
     body: ProviderUpsertRequest,
-    _admin: AdminUser = Depends(get_current_admin),
+    user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
     try:
-        return await upsert_provider_endpoint(
+        res = await upsert_provider_endpoint(
             db,
             provider=body.provider,
             base_url=body.base_url,
@@ -380,7 +383,10 @@ async def api_upsert_provider(
             max_tokens=body.max_tokens,
             set_as_default=body.set_as_default,
             auto_fetch_models=body.auto_fetch_models,
+            user_id=user.id,
         )
+        await db.commit()
+        return res
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
 
@@ -388,11 +394,13 @@ async def api_upsert_provider(
 @router.post("/settings/providers/{provider}/refresh-models")
 async def api_refresh_provider_models(
     provider: str,
-    _admin: AdminUser = Depends(get_current_admin),
+    user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
     try:
-        return await sync_provider_models(db, provider)
+        res = await sync_provider_models(db, provider, user_id=user.id)
+        await db.commit()
+        return res
     except KeyError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc))
     except ValueError as exc:
@@ -402,11 +410,11 @@ async def api_refresh_provider_models(
 @router.post("/settings/test-llm")
 async def api_test_llm(
     body: TestLLMRequest,
-    _admin: AdminUser = Depends(get_current_admin),
+    user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
     try:
-        return await test_llm_connection(db, body.model)
+        return await test_llm_connection(db, body.model, user_id=user.id)
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
 
@@ -414,11 +422,13 @@ async def api_test_llm(
 @router.delete("/settings/providers/{provider}/key")
 async def api_delete_provider_key(
     provider: str,
-    _admin: AdminUser = Depends(get_current_admin),
+    user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
     try:
-        return await remove_provider_key(db, provider)
+        res = await remove_provider_key(db, provider, user_id=user.id)
+        await db.commit()
+        return res
     except KeyError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc))
 
@@ -498,23 +508,32 @@ async def sync_verified_profile_to_autojobs(
     )
 
 
-async def _set_active_verified_profile(db: AsyncSession, profile_id: str) -> None:
-    await db.execute(update(VerifiedCareerProfileModel).values(is_active=False))
+async def _set_active_verified_profile(db: AsyncSession, profile_id: str, owner_id: int) -> None:
     await db.execute(
         update(VerifiedCareerProfileModel)
-        .where(VerifiedCareerProfileModel.id == profile_id)
+        .where(VerifiedCareerProfileModel.owner_id == owner_id)
+        .values(is_active=False)
+    )
+    await db.execute(
+        update(VerifiedCareerProfileModel)
+        .where(
+            VerifiedCareerProfileModel.id == profile_id,
+            VerifiedCareerProfileModel.owner_id == owner_id,
+        )
         .values(is_active=True)
     )
 
 
 @router.get("/profiles")
 async def api_list_profiles(
-    _admin: AdminUser = Depends(get_current_admin),
+    user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
     rows = (
         await db.execute(
-            select(VerifiedCareerProfileModel).order_by(
+            select(VerifiedCareerProfileModel)
+            .where(VerifiedCareerProfileModel.owner_id == user.id)
+            .order_by(
                 desc(VerifiedCareerProfileModel.is_active),
                 desc(VerifiedCareerProfileModel.updated_at),
             )
@@ -526,11 +545,11 @@ async def api_list_profiles(
 @router.get("/profiles/{profile_id}")
 async def api_get_profile(
     profile_id: str,
-    _admin: AdminUser = Depends(get_current_admin),
+    user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
     row = await db.get(VerifiedCareerProfileModel, profile_id)
-    if not row:
+    if not row or row.owner_id != user.id:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Profile not found")
     return {**row.profile_json, "is_active": bool(row.is_active)}
 
@@ -539,13 +558,15 @@ async def api_get_profile(
 async def api_put_profile(
     profile_id: str,
     profile: VerifiedCareerProfile,
-    admin: AdminUser = Depends(get_current_admin),
+    user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
     profile.id = profile_id
     if not profile.user_id:
-        profile.user_id = admin.username
+        profile.user_id = user.username
     row = await db.get(VerifiedCareerProfileModel, profile_id)
+    if row is not None and row.owner_id != user.id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Profile not found")
     profile.version = (row.version + 1) if row else 1
     profile.updated_at = utc_iso()
     is_active = True if row is None else bool(row.is_active)
@@ -553,10 +574,14 @@ async def api_put_profile(
     payload = profile.model_dump()
 
     if row is None:
-        await db.execute(update(VerifiedCareerProfileModel).values(is_active=False))
+        await db.execute(
+            update(VerifiedCareerProfileModel)
+            .where(VerifiedCareerProfileModel.owner_id == user.id)
+            .values(is_active=False)
+        )
         row = VerifiedCareerProfileModel(
             id=profile_id,
-            owner_id=admin.id,
+            owner_id=user.id,
             version=profile.version,
             is_active=True,
             candidate_name=profile.basics.name,
@@ -570,18 +595,18 @@ async def api_put_profile(
         row.updated_at = utcnow()
     await db.flush()
     if row.is_active:
-        await sync_verified_profile_to_autojobs(db, profile, admin.id)
+        await sync_verified_profile_to_autojobs(db, profile, user.id)
     return {**payload, "is_active": bool(row.is_active)}
 
 
 @router.delete("/profiles/{profile_id}")
 async def api_delete_profile(
     profile_id: str,
-    _admin: AdminUser = Depends(get_current_admin),
+    user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, str]:
     row = await db.get(VerifiedCareerProfileModel, profile_id)
-    if not row:
+    if not row or row.owner_id != user.id:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Profile not found")
     was_active = bool(row.is_active)
     await db.delete(row)
@@ -590,6 +615,7 @@ async def api_delete_profile(
         next_row = (
             await db.execute(
                 select(VerifiedCareerProfileModel)
+                .where(VerifiedCareerProfileModel.owner_id == user.id)
                 .order_by(desc(VerifiedCareerProfileModel.updated_at))
                 .limit(1)
             )
@@ -603,18 +629,18 @@ async def api_delete_profile(
 @router.post("/profiles/import")
 async def api_import_profile(
     body: ProfileImportRequest,
-    admin: AdminUser = Depends(get_current_admin),
+    user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
     pid = body.profile_id.strip() or _new_id("profile")
     try:
         if body.analyze_with_llm and not body.use_mock and not body.raw_content.strip().startswith("{"):
-            resolved = await resolve_model_from_db(db, body.model)
+            resolved = await resolve_model_from_db(db, body.model, user_id=user.id)
             client = OpenAICompatibleClient(resolved)
             parsed = await parse_profile_with_llm(
                 client=client,
                 profile_id=pid,
-                user_id=admin.username,
+                user_id=user.username,
                 name_override=body.candidate_name,
                 raw_text=body.raw_content,
                 auto_verify=body.auto_verify,
@@ -622,7 +648,7 @@ async def api_import_profile(
         else:
             parsed = parse_profile_deterministic(
                 profile_id=pid,
-                user_id=admin.username,
+                user_id=user.username,
                 name_override=body.candidate_name,
                 raw_content=body.raw_content,
                 auto_verify=body.auto_verify,
@@ -632,12 +658,16 @@ async def api_import_profile(
     except Exception as exc:
         raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc))
 
-    await db.execute(update(VerifiedCareerProfileModel).values(is_active=False))
+    await db.execute(
+        update(VerifiedCareerProfileModel)
+        .where(VerifiedCareerProfileModel.owner_id == user.id)
+        .values(is_active=False)
+    )
     parsed.is_active = True
     payload = parsed.model_dump()
     row = VerifiedCareerProfileModel(
         id=pid,
-        owner_id=admin.id,
+        owner_id=user.id,
         version=parsed.version,
         is_active=True,
         candidate_name=parsed.basics.name,
@@ -645,7 +675,7 @@ async def api_import_profile(
     )
     db.add(row)
     await db.flush()
-    await sync_verified_profile_to_autojobs(db, parsed, admin.id)
+    await sync_verified_profile_to_autojobs(db, parsed, user.id)
     return {**payload, "is_active": True}
 
 
@@ -658,7 +688,7 @@ async def api_import_profile_pdf(
     analyze_with_llm: str = Form("true"),
     use_mock: str = Form("false"),
     model: str = Form(""),
-    admin: AdminUser = Depends(get_current_admin),
+    user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
     raw_bytes = await file.read()
@@ -679,12 +709,12 @@ async def api_import_profile_pdf(
 
     try:
         if do_llm and not is_mock and not raw_text.startswith("{"):
-            resolved = await resolve_model_from_db(db, model)
+            resolved = await resolve_model_from_db(db, model, user_id=user.id)
             client = OpenAICompatibleClient(resolved)
             parsed = await parse_profile_with_llm(
                 client=client,
                 profile_id=pid,
-                user_id=admin.username,
+                user_id=user.username,
                 name_override=candidate_name,
                 raw_text=raw_text,
                 auto_verify=do_verify,
@@ -692,7 +722,7 @@ async def api_import_profile_pdf(
         else:
             parsed = parse_profile_deterministic(
                 profile_id=pid,
-                user_id=admin.username,
+                user_id=user.username,
                 name_override=candidate_name,
                 raw_content=raw_text,
                 auto_verify=do_verify,
@@ -702,12 +732,16 @@ async def api_import_profile_pdf(
     except Exception as exc:
         raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc))
 
-    await db.execute(update(VerifiedCareerProfileModel).values(is_active=False))
+    await db.execute(
+        update(VerifiedCareerProfileModel)
+        .where(VerifiedCareerProfileModel.owner_id == user.id)
+        .values(is_active=False)
+    )
     parsed.is_active = True
     payload = parsed.model_dump()
     row = VerifiedCareerProfileModel(
         id=pid,
-        owner_id=admin.id,
+        owner_id=user.id,
         version=parsed.version,
         is_active=True,
         candidate_name=parsed.basics.name,
@@ -715,25 +749,25 @@ async def api_import_profile_pdf(
     )
     db.add(row)
     await db.flush()
-    await sync_verified_profile_to_autojobs(db, parsed, admin.id)
+    await sync_verified_profile_to_autojobs(db, parsed, user.id)
     return {**payload, "is_active": True}
 
 
 @router.post("/profiles/{profile_id}/activate")
 async def api_activate_verified_profile(
     profile_id: str,
-    admin: AdminUser = Depends(get_current_admin),
+    user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
     """Set a VerifiedCareerProfile as active for both ResumeForge and AutoJobs 65% matching."""
     row = await db.get(VerifiedCareerProfileModel, profile_id)
-    if not row:
+    if not row or row.owner_id != user.id:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Profile not found")
-    await _set_active_verified_profile(db, profile_id)
+    await _set_active_verified_profile(db, profile_id, user.id)
     prof = VerifiedCareerProfile.model_validate(row.profile_json)
     prof.is_active = True
     row.profile_json = prof.model_dump()
-    created = await sync_verified_profile_to_autojobs(db, prof, admin.id)
+    created = await sync_verified_profile_to_autojobs(db, prof, user.id)
     await db.flush()
     return {
         "activated": True,
@@ -747,18 +781,18 @@ async def api_activate_verified_profile(
 @router.post("/profiles/{profile_id}/sync-to-autojobs")
 async def api_sync_profile_to_autojobs(
     profile_id: str,
-    admin: AdminUser = Depends(get_current_admin),
+    user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
     """Bridge a ResumeForge VerifiedCareerProfile into AutoJobs's active ResumeProfile matcher."""
     row = await db.get(VerifiedCareerProfileModel, profile_id)
-    if not row:
+    if not row or row.owner_id != user.id:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Profile not found")
-    await _set_active_verified_profile(db, profile_id)
+    await _set_active_verified_profile(db, profile_id, user.id)
     prof = VerifiedCareerProfile.model_validate(row.profile_json)
     prof.is_active = True
     row.profile_json = prof.model_dump()
-    created = await sync_verified_profile_to_autojobs(db, prof, admin.id)
+    created = await sync_verified_profile_to_autojobs(db, prof, user.id)
     return {
         "synced": True,
         "autojobs_resume_id": created.id,
@@ -777,6 +811,7 @@ async def hydrate_job_from_posting(
     job_posting_id: int,
     *,
     user_id: str,
+    owner_id: int | None = None,
     raw_jd_override: str = "",
     company_override: str = "",
     title_override: str = "",
@@ -795,11 +830,13 @@ async def hydrate_job_from_posting(
             detail=f"Scraped job posting #{job_posting_id} not found",
         )
 
+    match_stmt = select(JobMatch.total_score).where(JobMatch.job_posting_id == job_posting_id)
+    if owner_id is not None:
+        match_stmt = match_stmt.join(
+            ResumeProfile, JobMatch.resume_profile_id == ResumeProfile.id
+        ).where(ResumeProfile.owner_id == owner_id)
     match_res = await db.execute(
-        select(JobMatch.total_score)
-        .where(JobMatch.job_posting_id == job_posting_id)
-        .order_by(desc(JobMatch.scored_at), desc(JobMatch.id))
-        .limit(1)
+        match_stmt.order_by(desc(JobMatch.scored_at), desc(JobMatch.id)).limit(1)
     )
     match_score = match_res.scalar_one_or_none()
 
@@ -858,7 +895,7 @@ async def hydrate_job_from_posting(
 
 async def _resolve_inputs(
     db: AsyncSession,
-    admin: AdminUser,
+    user: User,
     req: CreateRunRequest,
 ) -> tuple[VerifiedCareerProfile, JobPostingInput, LLMClient, float | None]:
     resume_text = _extract_resume_from_req(
@@ -868,7 +905,7 @@ async def _resolve_inputs(
     client: LLMClient | None = None
     if not req.use_mock:
         try:
-            resolved = await resolve_model_from_db(db, req.model)
+            resolved = await resolve_model_from_db(db, req.model, user_id=user.id)
             client = OpenAICompatibleClient(resolved)
         except ValueError as exc:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
@@ -878,7 +915,7 @@ async def _resolve_inputs(
         if req.use_mock or client is None:
             prof = parse_profile_deterministic(
                 profile_id=pid,
-                user_id=admin.username,
+                user_id=user.username,
                 name_override=req.candidate_name,
                 raw_content=resume_text,
                 auto_verify=True,
@@ -887,7 +924,7 @@ async def _resolve_inputs(
             prof = await parse_profile_with_llm(
                 client=client,
                 profile_id=pid,
-                user_id=admin.username,
+                user_id=user.username,
                 name_override=req.candidate_name,
                 raw_text=resume_text,
                 auto_verify=True,
@@ -895,7 +932,7 @@ async def _resolve_inputs(
         db.add(
             VerifiedCareerProfileModel(
                 id=prof.id,
-                owner_id=admin.id,
+                owner_id=user.id,
                 version=prof.version,
                 candidate_name=prof.basics.name,
                 profile_json=prof.model_dump(),
@@ -904,9 +941,10 @@ async def _resolve_inputs(
         await db.flush()
     else:
         if not req.profile_id.strip():
-            # Fall back to active verified profile if one exists
+            # Fall back to active verified profile for THIS user if one exists
             active_res = await db.execute(
                 select(VerifiedCareerProfileModel)
+                .where(VerifiedCareerProfileModel.owner_id == user.id)
                 .order_by(
                     desc(VerifiedCareerProfileModel.is_active),
                     desc(VerifiedCareerProfileModel.updated_at),
@@ -921,7 +959,7 @@ async def _resolve_inputs(
                 )
         else:
             row = await db.get(VerifiedCareerProfileModel, req.profile_id.strip())
-            if not row:
+            if not row or row.owner_id != user.id:
                 raise HTTPException(
                     status_code=status.HTTP_404_NOT_FOUND,
                     detail=f"Profile {req.profile_id!r} not found",
@@ -939,6 +977,7 @@ async def _resolve_inputs(
             db,
             req.job_posting_id,
             user_id=prof.user_id,
+            owner_id=user.id,
             raw_jd_override=req.raw_jd,
             company_override=req.company,
             title_override=req.title,
@@ -979,7 +1018,7 @@ async def api_list_runs(
     min_match_score: float | None = Query(default=None),
     q: str | None = Query(default=None),
     job_posting_id: int | None = Query(default=None),
-    _admin: AdminUser = Depends(get_current_admin),
+    user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
     ranked_matches = (
@@ -993,6 +1032,8 @@ async def api_list_runs(
             )
             .label("rn"),
         )
+        .join(ResumeProfile, JobMatch.resume_profile_id == ResumeProfile.id)
+        .where(ResumeProfile.owner_id == user.id)
         .subquery("forge_ranked_matches")
     )
     latest_match_sq = (
@@ -1015,6 +1056,7 @@ async def api_list_runs(
         )
         .outerjoin(JobPosting, JobPosting.id == TailoringRunModel.job_posting_id)
         .outerjoin(latest_match_sq, latest_match_sq.c.job_posting_id == TailoringRunModel.job_posting_id)
+        .where(TailoringRunModel.owner_id == user.id)
         .order_by(desc(TailoringRunModel.created_at))
     )
     if status_filter and status_filter.strip():
@@ -1073,19 +1115,20 @@ async def api_list_runs(
             }
         )
 
-    # Summary KPIs across all runs + untailored >= 65% open eligible jobs
+    # Summary KPIs across all runs for THIS user + untailored >= 65% open eligible jobs
     all_runs_rows = (
         await db.execute(
             select(
                 TailoringRunModel.run_status,
                 TailoringRunModel.application_status,
                 TailoringRunModel.pdf_ready,
-            )
+            ).where(TailoringRunModel.owner_id == user.id)
         )
     ).all()
     tailored_job_ids_sq = (
         select(TailoringRunModel.job_posting_id)
         .where(
+            TailoringRunModel.owner_id == user.id,
             TailoringRunModel.job_posting_id.is_not(None),
             TailoringRunModel.run_status.in_(("running", "completed")),
         )
@@ -1130,7 +1173,7 @@ async def api_list_runs(
 @router.post("/runs/tailor-matched", status_code=status.HTTP_202_ACCEPTED)
 async def api_tailor_matched_jobs(
     body: TailorMatchedRequest,
-    _admin: AdminUser = Depends(get_current_admin),
+    user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
     """Queue one or more >= 65% matched scraped jobs for background ResumeForge tailoring."""
@@ -1149,6 +1192,8 @@ async def api_tailor_matched_jobs(
                 )
                 .label("rn"),
             )
+            .join(ResumeProfile, JobMatch.resume_profile_id == ResumeProfile.id)
+            .where(ResumeProfile.owner_id == user.id)
             .subquery("tm_ranked_matches")
         )
         latest_match_sq = (
@@ -1162,6 +1207,7 @@ async def api_tailor_matched_jobs(
         tailored_sq = (
             select(TailoringRunModel.job_posting_id)
             .where(
+                TailoringRunModel.owner_id == user.id,
                 TailoringRunModel.job_posting_id.is_not(None),
                 TailoringRunModel.run_status.in_(("running", "completed")),
             )
@@ -1189,6 +1235,7 @@ async def api_tailor_matched_jobs(
         tailor_job_posting.delay(
             jid,
             profile_id=body.profile_id.strip() or None,
+            owner_id=user.id,
             trigger_source="auto_65",
             use_mock=body.use_mock,
         )
@@ -1199,12 +1246,12 @@ async def api_tailor_matched_jobs(
 @router.post("/runs/{run_id}/retry", status_code=status.HTTP_202_ACCEPTED)
 async def api_retry_run(
     run_id: str,
-    admin: AdminUser = Depends(get_current_admin),
+    user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
     """Retry a failed tailoring run linked to a scraped job posting."""
     row = await db.get(TailoringRunModel, run_id)
-    if not row:
+    if not row or row.owner_id != user.id:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Run not found")
     if row.job_posting_id is None:
         raise HTTPException(
@@ -1220,16 +1267,16 @@ async def api_retry_run(
         raw_jd="",
         force_new=True,
     )
-    return await api_start_run_async(req, admin=admin, db=db)
+    return await api_start_run_async(req, user=user, db=db)
 
 
 @router.post("/runs/preview-eval")
 async def api_preview_eval(
     body: CreateRunRequest,
-    admin: AdminUser = Depends(get_current_admin),
+    user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
-    prof, job, client, _match_score = await _resolve_inputs(db, admin, body)
+    prof, job, client, _match_score = await _resolve_inputs(db, user, body)
     try:
         analysis = await analyze_jd(client, job)
         baseline = baseline_from_profile(prof, job)
@@ -1255,10 +1302,10 @@ async def api_preview_eval(
 @router.post("/runs")
 async def api_create_run_sync(
     body: CreateRunRequest,
-    admin: AdminUser = Depends(get_current_admin),
+    user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
-    prof, job, client, match_score_snapshot = await _resolve_inputs(db, admin, body)
+    prof, job, client, match_score_snapshot = await _resolve_inputs(db, user, body)
     run_id = _new_id("run")
     events: list[dict[str, Any]] = []
 
@@ -1283,14 +1330,14 @@ async def api_create_run_sync(
 
     # Persist updated profile if Loop B clarified anything
     prof_row = await db.get(VerifiedCareerProfileModel, prof.id)
-    if prof_row:
+    if prof_row and prof_row.owner_id == user.id:
         prof_row.profile_json = prof.model_dump()
         prof_row.updated_at = utcnow()
 
     pdf_ready, pdf_page_count, compile_warn = _try_compile_both(run_id)
     row = TailoringRunModel(
         id=run_id,
-        owner_id=admin.id,
+        owner_id=user.id,
         profile_id=prof.id,
         job_posting_id=body.job_posting_id,
         company=job.company,
@@ -1329,6 +1376,7 @@ async def api_create_run_sync(
             quality_score=res.final_score.resume_quality.score,
             match_score=match_score_snapshot,
             source_url=job.source_url,
+            user_id=user.id,
         )
     except Exception as tg_exc:
         logger.warning("[Forge] Telegram delivery skipped/failed for %s: %s", run_id, tg_exc)
@@ -1338,17 +1386,18 @@ async def api_create_run_sync(
 @router.post("/runs/start", status_code=status.HTTP_202_ACCEPTED)
 async def api_start_run_async(
     body: CreateRunRequest,
-    admin: AdminUser = Depends(get_current_admin),
+    user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
-    prof, job, client, match_score_snapshot = await _resolve_inputs(db, admin, body)
+    prof, job, client, match_score_snapshot = await _resolve_inputs(db, user, body)
 
-    # Duplicate-run guard: reuse active running run for same (job_posting_id, profile_id)
+    # Duplicate-run guard: reuse active running run for same (owner_id, job_posting_id, profile_id)
     if body.job_posting_id is not None and not body.force_new:
         existing_running = (
             await db.execute(
                 select(TailoringRunModel)
                 .where(
+                    TailoringRunModel.owner_id == user.id,
                     TailoringRunModel.job_posting_id == body.job_posting_id,
                     TailoringRunModel.profile_id == prof.id,
                     TailoringRunModel.run_status == "running",
@@ -1368,10 +1417,11 @@ async def api_start_run_async(
     run_id = _new_id("run")
     started_at = utc_iso()
     model_used = client.model_name()
+    run_owner_id = user.id
 
     row = TailoringRunModel(
         id=run_id,
-        owner_id=admin.id,
+        owner_id=run_owner_id,
         profile_id=prof.id,
         job_posting_id=body.job_posting_id,
         company=job.company,
@@ -1457,6 +1507,7 @@ async def api_start_run_async(
                         quality_score=res.final_score.resume_quality.score,
                         match_score=match_score_snapshot,
                         source_url=job.source_url,
+                        user_id=run_owner_id,
                     )
                 except Exception as tg_exc:
                     logger.warning("[Forge] Telegram delivery skipped/failed for %s: %s", run_id, tg_exc)
@@ -1492,14 +1543,14 @@ async def api_start_run_async(
 @router.get("/runs/{run_id}/progress")
 async def api_get_run_progress(
     run_id: str,
-    _admin: AdminUser = Depends(get_current_admin),
+    user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
+    row = await db.get(TailoringRunModel, run_id)
+    if not row or row.owner_id != user.id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Run progress not found")
     if run_id in _LIVE_PROGRESS:
         return _LIVE_PROGRESS[run_id].model_dump()
-    row = await db.get(TailoringRunModel, run_id)
-    if not row:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Run progress not found")
     return RunProgress(
         run_id=row.id,
         company=row.company,
@@ -1517,11 +1568,11 @@ async def api_get_run_progress(
 @router.get("/runs/{run_id}")
 async def api_get_run(
     run_id: str,
-    _admin: AdminUser = Depends(get_current_admin),
+    user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
     row = await db.get(TailoringRunModel, run_id)
-    if not row:
+    if not row or row.owner_id != user.id:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Run not found")
     return _build_run_detail_payload(row)
 
@@ -1529,11 +1580,11 @@ async def api_get_run(
 @router.delete("/runs/{run_id}")
 async def api_delete_run(
     run_id: str,
-    _admin: AdminUser = Depends(get_current_admin),
+    user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, str]:
     row = await db.get(TailoringRunModel, run_id)
-    if not row:
+    if not row or row.owner_id != user.id:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Run not found")
     await db.delete(row)
     await db.flush()
@@ -1548,11 +1599,11 @@ async def api_delete_run(
 async def api_patch_run_status(
     run_id: str,
     body: PatchRunStatusRequest,
-    _admin: AdminUser = Depends(get_current_admin),
+    user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
     row = await db.get(TailoringRunModel, run_id)
-    if not row:
+    if not row or row.owner_id != user.id:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Run not found")
     row.application_status = body.status
     row.notes = body.notes
@@ -1571,11 +1622,11 @@ async def api_patch_run_status(
 async def api_sync_structured(
     run_id: str,
     body: SyncStructuredRequest,
-    _admin: AdminUser = Depends(get_current_admin),
+    user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
     row = await db.get(TailoringRunModel, run_id)
-    if not row or not row.result_json:
+    if not row or row.owner_id != user.id or not row.result_json:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Run not found")
     res = TailoringRunResult.model_validate(row.result_json)
     prof_row = await db.get(VerifiedCareerProfileModel, res.tailored_resume.profile_id)
@@ -1627,11 +1678,11 @@ async def api_sync_structured(
 async def api_sync_latex(
     run_id: str,
     body: SyncLatexRequest,
-    _admin: AdminUser = Depends(get_current_admin),
+    user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
     row = await db.get(TailoringRunModel, run_id)
-    if not row or not row.result_json:
+    if not row or row.owner_id != user.id or not row.result_json:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Run not found")
     try:
         validate_sandbox_source(body.review_tex)
@@ -1681,11 +1732,11 @@ async def api_sync_latex(
 async def api_compile_pdf(
     run_id: str,
     mode: str = Query(default="review"),
-    _admin: AdminUser = Depends(get_current_admin),
+    user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
     row = await db.get(TailoringRunModel, run_id)
-    if not row:
+    if not row or row.owner_id != user.id:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Run not found")
     target_mode = "clean" if mode == "clean" else "review"
     rdir = _run_dir(run_id)
@@ -1720,8 +1771,12 @@ async def api_download_pdf(
     run_id: str,
     mode: str = Query(default="clean"),
     download: str = Query(default="0"),
-    _admin: AdminUser = Depends(get_current_admin),
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
 ) -> FileResponse:
+    row = await db.get(TailoringRunModel, run_id)
+    if not row or row.owner_id != user.id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Run not found")
     target_mode = "review" if mode == "review" else "clean"
     pdf_path = _run_dir(run_id) / f"resume.{target_mode}.pdf"
     if not pdf_path.exists():
@@ -1740,8 +1795,12 @@ async def api_download_tex(
     run_id: str,
     mode: str = Query(default="clean"),
     download: str = Query(default="0"),
-    _admin: AdminUser = Depends(get_current_admin),
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
 ) -> FileResponse:
+    row = await db.get(TailoringRunModel, run_id)
+    if not row or row.owner_id != user.id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Run not found")
     target_mode = "review" if mode == "review" else "clean"
     tex_path = _run_dir(run_id) / f"resume.{target_mode}.tex"
     if not tex_path.exists():
@@ -1759,8 +1818,12 @@ async def api_unified_diff(
     run_id: str,
     from_rev: str = Query(default="", alias="from"),
     to_rev: str = Query(default="", alias="to"),
-    _admin: AdminUser = Depends(get_current_admin),
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
+    row = await db.get(TailoringRunModel, run_id)
+    if not row or row.owner_id != user.id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Run not found")
     hist_dir = _run_dir(run_id) / "history"
     if not hist_dir.exists():
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Git history not found")
@@ -1782,11 +1845,11 @@ async def api_unified_diff(
 async def api_rollback(
     run_id: str,
     body: RollbackRequest,
-    _admin: AdminUser = Depends(get_current_admin),
+    user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
     row = await db.get(TailoringRunModel, run_id)
-    if not row or not row.result_json:
+    if not row or row.owner_id != user.id or not row.result_json:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Run not found")
     rdir = _run_dir(run_id)
     hist_dir = rdir / "history"

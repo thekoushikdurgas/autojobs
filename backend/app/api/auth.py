@@ -1,58 +1,42 @@
-"""Single-administrator authentication endpoints."""
+"""Multi-user authentication, registration, and self-profile endpoints."""
 
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_current_admin
+from app.api.deps import get_current_user
 from app.config import settings
 from app.database import get_db
-from app.models.auth import AdminUser
-from app.schemas import AdminUserResponse, LoginRequest
+from app.models.auth import User
+from app.schemas import LoginRequest, ProfileUpdateRequest, RegisterRequest, UserResponse
 from app.services.auth_service import (
-    authenticate_admin,
+    EMAIL_RE,
+    authenticate_user,
     check_login_rate_limit,
     clear_login_failures,
     create_access_token,
+    hash_password,
     record_login_failure,
+    register_user,
+    verify_password,
 )
 
 router = APIRouter(prefix="/api/v1/auth", tags=["auth"])
 
 
-def _client_key(request: Request, username: str) -> str:
+def _client_host(request: Request) -> str:
     forwarded = request.headers.get("X-Forwarded-For", "").split(",")[0].strip()
-    host = forwarded or (request.client.host if request.client else "unknown")
-    return f"{host}:{username.strip().lower()}"
+    return forwarded or (request.client.host if request.client else "unknown")
 
 
-@router.post("/login", response_model=AdminUserResponse)
-async def login(
-    body: LoginRequest,
-    request: Request,
-    response: Response,
-    db: AsyncSession = Depends(get_db),
-) -> AdminUserResponse:
-    rl_key = _client_key(request, body.username)
-    allowed, retry_after = check_login_rate_limit(rl_key)
-    if not allowed:
-        raise HTTPException(
-            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-            detail=f"Too many failed login attempts. Try again in {retry_after} seconds.",
-            headers={"Retry-After": str(retry_after)},
-        )
+def _client_key(request: Request, username: str) -> str:
+    return f"{_client_host(request)}:{username.strip().lower()}"
 
-    user = await authenticate_admin(db, body.username, body.password)
-    if user is None:
-        record_login_failure(rl_key)
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid username or password",
-        )
 
-    clear_login_failures(rl_key)
-    token = create_access_token(user.id, user.username)
+def _set_session_cookie(response: Response, user: User) -> None:
+    token = create_access_token(user.id, user.username, user.role)
     response.set_cookie(
         key=settings.SESSION_COOKIE_NAME,
         value=token,
@@ -63,7 +47,69 @@ async def login(
         path="/",
         domain=settings.COOKIE_DOMAIN or None,
     )
-    return AdminUserResponse.model_validate(user)
+
+
+@router.post("/register", response_model=UserResponse, status_code=status.HTTP_201_CREATED)
+async def register(
+    body: RegisterRequest,
+    request: Request,
+    response: Response,
+    db: AsyncSession = Depends(get_db),
+) -> UserResponse:
+    rl_key = f"register:{_client_host(request)}"
+    allowed, retry_after = check_login_rate_limit(rl_key)
+    if not allowed:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=f"Too many registration attempts. Try again in {retry_after} seconds.",
+            headers={"Retry-After": str(retry_after)},
+        )
+
+    try:
+        user = await register_user(
+            db,
+            username=body.username,
+            email=body.email,
+            password=body.password,
+            full_name=body.full_name,
+        )
+    except ValueError as exc:
+        record_login_failure(rl_key)
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+
+    await db.commit()
+    _set_session_cookie(response, user)
+    return UserResponse.model_validate(user)
+
+
+@router.post("/login", response_model=UserResponse)
+async def login(
+    body: LoginRequest,
+    request: Request,
+    response: Response,
+    db: AsyncSession = Depends(get_db),
+) -> UserResponse:
+    rl_key = _client_key(request, body.username)
+    allowed, retry_after = check_login_rate_limit(rl_key)
+    if not allowed:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=f"Too many failed login attempts. Try again in {retry_after} seconds.",
+            headers={"Retry-After": str(retry_after)},
+        )
+
+    user = await authenticate_user(db, body.username, body.password)
+    if user is None:
+        record_login_failure(rl_key)
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid username/email or password",
+        )
+
+    clear_login_failures(rl_key)
+    await db.commit()
+    _set_session_cookie(response, user)
+    return UserResponse.model_validate(user)
 
 
 @router.post("/logout")
@@ -76,6 +122,51 @@ async def logout(response: Response) -> dict[str, bool]:
     return {"ok": True}
 
 
-@router.get("/me", response_model=AdminUserResponse)
-async def me(admin: AdminUser = Depends(get_current_admin)) -> AdminUserResponse:
-    return AdminUserResponse.model_validate(admin)
+@router.get("/me", response_model=UserResponse)
+async def me(user: User = Depends(get_current_user)) -> UserResponse:
+    return UserResponse.model_validate(user)
+
+
+@router.patch("/me", response_model=UserResponse)
+async def update_me(
+    body: ProfileUpdateRequest,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> UserResponse:
+    if body.full_name is not None:
+        user.full_name = body.full_name.strip() or None
+
+    if body.email is not None:
+        clean_email = body.email.strip().lower()
+        if clean_email and not EMAIL_RE.match(clean_email):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Please enter a valid email address.",
+            )
+        if clean_email:
+            dup = (
+                await db.execute(
+                    select(User.id).where(
+                        func.lower(User.email) == clean_email,
+                        User.id != user.id,
+                    )
+                )
+            ).scalar_one_or_none()
+            if dup is not None:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="An account with that email already exists.",
+                )
+        user.email = clean_email or None
+
+    if body.new_password is not None:
+        if not body.current_password or not verify_password(body.current_password, user.password_hash):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Current password is incorrect.",
+            )
+        user.password_hash = hash_password(body.new_password)
+
+    await db.commit()
+    await db.refresh(user)
+    return UserResponse.model_validate(user)

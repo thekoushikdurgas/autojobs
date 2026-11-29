@@ -27,6 +27,7 @@ import {
   buttonClasses,
 } from "@/components/ui/primitives";
 import { ApiError, apiFetch } from "@/lib/api";
+import { useAuthOrFetch } from "@/lib/auth";
 import { formatIST } from "@/lib/format";
 import {
   computeSelectionState,
@@ -105,6 +106,7 @@ function formatNextRunRelative(
 }
 
 export default function CompanyDetailPage() {
+  const { isAdmin } = useAuthOrFetch();
   const params = useParams<{ id: string }>();
   const router = useRouter();
   const [company, setCompany] = useState<Company | null>(null);
@@ -307,18 +309,22 @@ export default function CompanyDetailPage() {
                 <Briefcase className="w-3.5 h-3.5" />
                 View jobs
               </Link>
-              <Button variant="secondary" size="sm" onClick={() => setEditing((v) => !v)}>
-                {editing ? <X className="w-3.5 h-3.5" /> : <Pencil className="w-3.5 h-3.5" />}
-                {editing ? "Close edit" : "Edit"}
-              </Button>
-              <Button variant="primary" size="sm" onClick={handleCheckNow}>
-                <RefreshCw className="w-3.5 h-3.5" />
-                Check now
-              </Button>
-              <Button variant="danger" size="sm" onClick={() => setConfirmDeleteOpen(true)}>
-                <Trash2 className="w-3.5 h-3.5" />
-                Delete
-              </Button>
+              {isAdmin && (
+                <>
+                  <Button variant="secondary" size="sm" onClick={() => setEditing((v) => !v)}>
+                    {editing ? <X className="w-3.5 h-3.5" /> : <Pencil className="w-3.5 h-3.5" />}
+                    {editing ? "Close edit" : "Edit"}
+                  </Button>
+                  <Button variant="primary" size="sm" onClick={handleCheckNow}>
+                    <RefreshCw className="w-3.5 h-3.5" />
+                    Check now
+                  </Button>
+                  <Button variant="danger" size="sm" onClick={() => setConfirmDeleteOpen(true)}>
+                    <Trash2 className="w-3.5 h-3.5" />
+                    Delete
+                  </Button>
+                </>
+              )}
             </>
           )}
         </>

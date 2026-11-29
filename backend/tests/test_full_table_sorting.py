@@ -217,9 +217,11 @@ async def test_notifications_outbox_and_logs_full_dataset_sorting(
     db_session.add_all([j1, j2])
     await db_session.flush()
 
+    admin_id = (await api_client.get("/api/v1/auth/me")).json()["id"]
     db_session.add_all(
         [
             NotificationOutbox(
+                owner_id=admin_id,
                 job_posting_id=j1.id,
                 channel="telegram",
                 idempotency_key="k1",
@@ -229,6 +231,7 @@ async def test_notifications_outbox_and_logs_full_dataset_sorting(
                 created_at=now - timedelta(minutes=10),
             ),
             NotificationOutbox(
+                owner_id=admin_id,
                 job_posting_id=j2.id,
                 channel="telegram",
                 idempotency_key="k2",
@@ -242,18 +245,21 @@ async def test_notifications_outbox_and_logs_full_dataset_sorting(
     db_session.add_all(
         [
             NotificationLog(
+                owner_id=admin_id,
                 channel="telegram",
                 status="failed",
                 http_status=None,
                 sent_at=now - timedelta(minutes=15),
             ),
             NotificationLog(
+                owner_id=admin_id,
                 channel="telegram",
                 status="failed",
                 http_status=500,
                 sent_at=now - timedelta(minutes=10),
             ),
             NotificationLog(
+                owner_id=admin_id,
                 channel="telegram",
                 status="sent",
                 http_status=200,

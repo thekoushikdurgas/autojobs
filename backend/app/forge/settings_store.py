@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings as env_settings
 from app.models.base import utcnow
-from app.models.monitoring import AppSetting
+from app.models.monitoring import AppSetting, UserSetting
 from app.services.settings_service import _decrypt_secret, _encrypt_secret
 
 FORGE_LLM_CONFIG_KEY = "forge_llm_config"
@@ -121,15 +121,40 @@ def mask_secret(val: str) -> str:
     return f"{v[:4]}****{v[-4:]}"
 
 
-async def get_providers_config(db: AsyncSession) -> dict[str, Any]:
-    """Load persisted providers config or return a deep copy of defaults."""
+async def get_providers_config(
+    db: AsyncSession, *, user_id: int | None = None
+) -> dict[str, Any]:
+    """Load persisted providers config for a user (falling back to global/defaults)."""
+    if user_id is not None:
+        u_row = await db.get(UserSetting, (user_id, FORGE_LLM_CONFIG_KEY))
+        if u_row and isinstance(u_row.value_json, dict) and "providers" in u_row.value_json:
+            return copy.deepcopy(u_row.value_json)
     row = await db.get(AppSetting, FORGE_LLM_CONFIG_KEY)
     if row and isinstance(row.value_json, dict) and "providers" in row.value_json:
         return copy.deepcopy(row.value_json)
     return copy.deepcopy(DEFAULT_PROVIDERS_CONFIG)
 
 
-async def save_providers_config(db: AsyncSession, cfg: dict[str, Any]) -> None:
+async def save_providers_config(
+    db: AsyncSession, cfg: dict[str, Any], *, user_id: int | None = None
+) -> None:
+    if user_id is not None:
+        u_row = await db.get(UserSetting, (user_id, FORGE_LLM_CONFIG_KEY))
+        if u_row is None:
+            db.add(
+                UserSetting(
+                    user_id=user_id,
+                    key=FORGE_LLM_CONFIG_KEY,
+                    value_json=cfg,
+                    updated_at=utcnow(),
+                )
+            )
+        else:
+            u_row.value_json = cfg
+            u_row.updated_at = utcnow()
+        await db.flush()
+        return
+
     row = await db.get(AppSetting, FORGE_LLM_CONFIG_KEY)
     if row is None:
         db.add(AppSetting(key=FORGE_LLM_CONFIG_KEY, value_json=cfg, updated_at=utcnow()))
@@ -139,8 +164,14 @@ async def save_providers_config(db: AsyncSession, cfg: dict[str, Any]) -> None:
     await db.flush()
 
 
-async def _get_secrets_map(db: AsyncSession) -> dict[str, str]:
-    row = await db.get(AppSetting, FORGE_LLM_SECRETS_KEY)
+async def _get_secrets_map(
+    db: AsyncSession, *, user_id: int | None = None
+) -> dict[str, str]:
+    row = (
+        await db.get(UserSetting, (user_id, FORGE_LLM_SECRETS_KEY))
+        if user_id is not None
+        else await db.get(AppSetting, FORGE_LLM_SECRETS_KEY)
+    )
     if not row or not isinstance(row.value_json, dict):
         return {}
     out: dict[str, str] = {}
@@ -152,9 +183,32 @@ async def _get_secrets_map(db: AsyncSession) -> dict[str, str]:
     return out
 
 
-async def save_provider_secret(db: AsyncSession, env_key: str, raw_secret: str) -> None:
+async def save_provider_secret(
+    db: AsyncSession, env_key: str, raw_secret: str, *, user_id: int | None = None
+) -> None:
+    if user_id is not None:
+        u_row = await db.get(UserSetting, (user_id, FORGE_LLM_SECRETS_KEY))
+        current: dict[str, Any] = (
+            dict(u_row.value_json) if u_row and isinstance(u_row.value_json, dict) else {}
+        )
+        current[env_key] = _encrypt_secret(raw_secret.strip())
+        if u_row is None:
+            db.add(
+                UserSetting(
+                    user_id=user_id,
+                    key=FORGE_LLM_SECRETS_KEY,
+                    value_json=current,
+                    updated_at=utcnow(),
+                )
+            )
+        else:
+            u_row.value_json = current
+            u_row.updated_at = utcnow()
+        await db.flush()
+        return
+
     row = await db.get(AppSetting, FORGE_LLM_SECRETS_KEY)
-    current: dict[str, Any] = dict(row.value_json) if row and isinstance(row.value_json, dict) else {}
+    current = dict(row.value_json) if row and isinstance(row.value_json, dict) else {}
     current[env_key] = _encrypt_secret(raw_secret.strip())
     if row is None:
         db.add(AppSetting(key=FORGE_LLM_SECRETS_KEY, value_json=current, updated_at=utcnow()))
@@ -164,8 +218,14 @@ async def save_provider_secret(db: AsyncSession, env_key: str, raw_secret: str) 
     await db.flush()
 
 
-async def delete_provider_secret(db: AsyncSession, env_key: str) -> None:
-    row = await db.get(AppSetting, FORGE_LLM_SECRETS_KEY)
+async def delete_provider_secret(
+    db: AsyncSession, env_key: str, *, user_id: int | None = None
+) -> None:
+    row = (
+        await db.get(UserSetting, (user_id, FORGE_LLM_SECRETS_KEY))
+        if user_id is not None
+        else await db.get(AppSetting, FORGE_LLM_SECRETS_KEY)
+    )
     if not row or not isinstance(row.value_json, dict):
         return
     current = dict(row.value_json)
@@ -175,18 +235,26 @@ async def delete_provider_secret(db: AsyncSession, env_key: str) -> None:
     await db.flush()
 
 
-async def resolve_api_key(db: AsyncSession, api_key_env: str) -> str:
+async def resolve_api_key(
+    db: AsyncSession, api_key_env: str, *, user_id: int | None = None
+) -> str:
     if not api_key_env:
         return ""
+    if user_id is not None:
+        user_secrets = await _get_secrets_map(db, user_id=user_id)
+        if user_secrets.get(api_key_env):
+            return user_secrets[api_key_env]
     secrets_map = await _get_secrets_map(db)
     if secrets_map.get(api_key_env):
         return secrets_map[api_key_env]
     return os.environ.get(api_key_env, "").strip()
 
 
-async def build_settings_response(db: AsyncSession) -> dict[str, Any]:
-    cfg = await get_providers_config(db)
-    secrets_map = await _get_secrets_map(db)
+async def build_settings_response(
+    db: AsyncSession, *, user_id: int | None = None
+) -> dict[str, Any]:
+    cfg = await get_providers_config(db, user_id=user_id)
+    secrets_map = await _get_secrets_map(db, user_id=user_id)
     providers_dict: dict[str, Any] = cfg.get("providers", {})
 
     ollama = providers_dict.get("ollama", {})
@@ -244,8 +312,9 @@ async def update_forge_settings(
     default_model: str | None = None,
     ollama_num_ctx: float | None = None,
     temperature: float | None = None,
+    user_id: int | None = None,
 ) -> dict[str, Any]:
-    cfg = await get_providers_config(db)
+    cfg = await get_providers_config(db, user_id=user_id)
     if default_model and default_model.strip():
         cfg["default_model"] = default_model.strip()
 
@@ -261,8 +330,8 @@ async def update_forge_settings(
                     params["temperature"] = temperature
         cfg["providers"]["ollama"] = ollama
 
-    await save_providers_config(db, cfg)
-    return await build_settings_response(db)
+    await save_providers_config(db, cfg, user_id=user_id)
+    return await build_settings_response(db, user_id=user_id)
 
 
 def _normalize_model_id(provider: str, raw_id: str) -> str:
@@ -398,9 +467,10 @@ async def upsert_provider_endpoint(
     max_tokens: int | None = None,
     set_as_default: bool = False,
     auto_fetch_models: bool = True,
+    user_id: int | None = None,
 ) -> dict[str, Any]:
     prov_name = (provider or "nvidia").strip().lower()
-    cfg = await get_providers_config(db)
+    cfg = await get_providers_config(db, user_id=user_id)
     providers = cfg.setdefault("providers", {})
     entry: dict[str, Any] = copy.deepcopy(providers.get(prov_name) or {})
     entry.setdefault("models", {})
@@ -423,7 +493,7 @@ async def upsert_provider_endpoint(
         raise ValueError("base_url is required for custom providers")
 
     if api_key and api_key.strip() and entry.get("api_key_env"):
-        await save_provider_secret(db, entry["api_key_env"], api_key.strip())
+        await save_provider_secret(db, entry["api_key_env"], api_key.strip(), user_id=user_id)
 
     if add_model and add_model.strip():
         model_id = add_model.strip()
@@ -445,7 +515,7 @@ async def upsert_provider_endpoint(
         if api_key and api_key.strip():
             resolved_key = api_key.strip()
         elif entry.get("api_key_env"):
-            resolved_key = await resolve_api_key(db, str(entry["api_key_env"]))
+            resolved_key = await resolve_api_key(db, str(entry["api_key_env"]), user_id=user_id)
         should_fetch = bool(resolved_key) or prov_name == "ollama"
         if should_fetch:
             discovered, warn = await fetch_provider_models(
@@ -461,24 +531,26 @@ async def upsert_provider_endpoint(
             }
 
     providers[prov_name] = entry
-    await save_providers_config(db, cfg)
-    resp = await build_settings_response(db)
+    await save_providers_config(db, cfg, user_id=user_id)
+    resp = await build_settings_response(db, user_id=user_id)
     if model_sync is not None:
         resp["model_sync"] = model_sync
     return resp
 
 
-async def sync_provider_models(db: AsyncSession, provider: str) -> dict[str, Any]:
+async def sync_provider_models(
+    db: AsyncSession, provider: str, *, user_id: int | None = None
+) -> dict[str, Any]:
     """Explicitly refresh available chat models from a configured provider's /models endpoint."""
     prov_name = (provider or "").strip().lower()
-    cfg = await get_providers_config(db)
+    cfg = await get_providers_config(db, user_id=user_id)
     providers = cfg.setdefault("providers", {})
     entry = copy.deepcopy(providers.get(prov_name) or {})
     if not entry or not entry.get("base_url"):
         raise KeyError(f"provider {prov_name!r} is not configured")
 
     api_key_env = str(entry.get("api_key_env") or "")
-    resolved_key = await resolve_api_key(db, api_key_env) if api_key_env else ""
+    resolved_key = await resolve_api_key(db, api_key_env, user_id=user_id) if api_key_env else ""
     if api_key_env and not resolved_key:
         raise ValueError(f"Provider {prov_name!r} requires API key ({api_key_env}) before refreshing models")
 
@@ -487,8 +559,8 @@ async def sync_provider_models(db: AsyncSession, provider: str) -> dict[str, Any
     )
     added = _merge_discovered_models(entry, discovered)
     providers[prov_name] = entry
-    await save_providers_config(db, cfg)
-    resp = await build_settings_response(db)
+    await save_providers_config(db, cfg, user_id=user_id)
+    resp = await build_settings_response(db, user_id=user_id)
     resp["model_sync"] = {
         "provider": prov_name,
         "fetched_count": len(discovered),
@@ -499,11 +571,13 @@ async def sync_provider_models(db: AsyncSession, provider: str) -> dict[str, Any
     return resp
 
 
-async def remove_provider_key(db: AsyncSession, provider: str) -> dict[str, Any]:
+async def remove_provider_key(
+    db: AsyncSession, provider: str, *, user_id: int | None = None
+) -> dict[str, Any]:
     prov_name = provider.strip().lower()
-    cfg = await get_providers_config(db)
+    cfg = await get_providers_config(db, user_id=user_id)
     entry = cfg.get("providers", {}).get(prov_name)
     if not entry or not entry.get("api_key_env"):
         raise KeyError(f"provider {prov_name!r} has no api_key_env configured")
-    await delete_provider_secret(db, entry["api_key_env"])
-    return await build_settings_response(db)
+    await delete_provider_secret(db, entry["api_key_env"], user_id=user_id)
+    return await build_settings_response(db, user_id=user_id)

@@ -77,9 +77,9 @@ async def emit_trace(trace_hook: TraceHook | None, ev: TraceEvent) -> None:
 
 
 async def resolve_model_from_db(
-    db: AsyncSession, model_override: str | None = None
+    db: AsyncSession, model_override: str | None = None, *, user_id: int | None = None
 ) -> ResolvedModel:
-    cfg = await get_providers_config(db)
+    cfg = await get_providers_config(db, user_id=user_id)
     target = (model_override or "").strip()
     if not target:
         target = os.environ.get("RESUMEFORGE_MODEL", "").strip()
@@ -98,7 +98,7 @@ async def resolve_model_from_db(
             api_key_env = str(prov.get("api_key_env") or "")
             api_key = ""
             if api_key_env:
-                api_key = await resolve_api_key(db, api_key_env)
+                api_key = await resolve_api_key(db, api_key_env, user_id=user_id)
                 if not api_key:
                     raise ValueError(
                         f"Model {target!r} requires API key ({api_key_env}) to be configured in Settings"
@@ -413,11 +413,11 @@ class OpenAICompatibleClient:
 
 
 async def test_llm_connection(
-    db: AsyncSession, model_override: str | None = None
+    db: AsyncSession, model_override: str | None = None, *, user_id: int | None = None
 ) -> dict[str, Any]:
     """Send a lightweight JSON health check prompt to verify a model's live response."""
     t0 = time.monotonic()
-    resolved = await resolve_model_from_db(db, model_override)
+    resolved = await resolve_model_from_db(db, model_override, user_id=user_id)
     # Keep ping cheap & fast while respecting reasoning models
     ping_params = dict(resolved.params)
     ping_params["max_tokens"] = min(int(ping_params.get("max_tokens") or 512), 512)

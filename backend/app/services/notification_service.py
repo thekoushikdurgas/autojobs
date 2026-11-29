@@ -91,6 +91,7 @@ async def enqueue_job_notification_if_eligible(
     job: JobPosting,
     event: JobEvent,
     match: JobMatch,
+    owner_id: int | None = None,
     threshold: float = 65.0,
     notify_on_update: bool = False,
     display_timezone: str = "Asia/Kolkata",
@@ -106,21 +107,24 @@ async def enqueue_job_notification_if_eligible(
             if not notify_on_update:
                 if not allow_material_update_transition:
                     return None
-                # PRD FR-09: allow alert on material update if this posting has NEVER been notified yet
-                prior_sent = await db.execute(
-                    select(NotificationOutbox.id)
-                    .where(
-                        NotificationOutbox.job_posting_id == job.id,
-                        NotificationOutbox.status.in_(("pending", "processing", "sent")),
-                    )
-                    .limit(1)
+                # PRD FR-09: allow alert on material update if this posting has NEVER been notified yet for this user
+                prior_stmt = select(NotificationOutbox.id).where(
+                    NotificationOutbox.job_posting_id == job.id,
+                    NotificationOutbox.status.in_(("pending", "processing", "sent")),
                 )
+                if owner_id is not None:
+                    prior_stmt = prior_stmt.where(NotificationOutbox.owner_id == owner_id)
+                prior_sent = await db.execute(prior_stmt.limit(1))
                 if prior_sent.scalar_one_or_none() is not None:
                     return None
         else:
             return None
 
-    idempotency_key = f"telegram:event:{event.id}"
+    idempotency_key = (
+        f"telegram:user:{owner_id}:event:{event.id}"
+        if owner_id is not None
+        else f"telegram:event:{event.id}"
+    )
     existing = await db.execute(
         select(NotificationOutbox).where(NotificationOutbox.idempotency_key == idempotency_key)
     )
@@ -146,6 +150,7 @@ async def enqueue_job_notification_if_eligible(
         "context_date": format_display_timestamp(context_dt, display_timezone),
     }
     outbox = NotificationOutbox(
+        owner_id=owner_id,
         job_event_id=event.id,
         job_posting_id=job.id,
         channel="telegram",
@@ -159,11 +164,36 @@ async def enqueue_job_notification_if_eligible(
     return outbox
 
 
+def build_job_inline_keyboard(
+    job_id: int | None,
+    apply_url: str | None = None,
+    *,
+    include_details: bool = True,
+    include_force_tailor: bool = False,
+) -> dict[str, Any] | None:
+    """Build Telegram inline_keyboard markup for one-tap Details, Tailor, and Apply actions."""
+    if job_id is None:
+        return None
+    row1: list[dict[str, str]] = []
+    if include_details:
+        row1.append({"text": "Full Details", "callback_data": f"job:{job_id}"})
+    row1.append({"text": "Tailor Resume", "callback_data": f"tailor:{job_id}"})
+    if include_force_tailor:
+        row1.append({"text": "Force Re-Tailor", "callback_data": f"tailor_force:{job_id}"})
+
+    rows: list[list[dict[str, str]]] = [row1]
+    clean_url = (apply_url or "").strip()
+    if clean_url.startswith(("http://", "https://")):
+        rows.append([{"text": "Apply / View Job", "url": clean_url}])
+    return {"inline_keyboard": rows}
+
+
 async def send_telegram_message(
     text: str,
     *,
     token: str | None = None,
     chat_id: str | None = None,
+    reply_markup: dict[str, Any] | None = None,
     client: httpx.AsyncClient | None = None,
 ) -> tuple[bool, int | None, str | None, str | None]:
     """Send a message via Telegram Bot API. Returns (ok, http_status, message_id, error)."""
@@ -182,15 +212,15 @@ async def send_telegram_message(
     owns_client = client is None
     active_client = client or httpx.AsyncClient(timeout=15.0)
     try:
-        resp = await active_client.post(
-            url,
-            json={
-                "chat_id": resolved_chat_id,
-                "text": text,
-                "parse_mode": "HTML",
-                "disable_web_page_preview": True,
-            },
-        )
+        body: dict[str, Any] = {
+            "chat_id": resolved_chat_id,
+            "text": text,
+            "parse_mode": "HTML",
+            "disable_web_page_preview": True,
+        }
+        if reply_markup:
+            body["reply_markup"] = reply_markup
+        resp = await active_client.post(url, json=body)
         if resp.status_code == 200:
             data = resp.json()
             if data.get("ok"):
@@ -268,6 +298,7 @@ async def deliver_tailored_run_to_telegram(
     match_score: float | None = None,
     source_url: str | None = None,
     force_deliver: bool = False,
+    user_id: int | None = None,
 ) -> dict[str, bool]:
     """If enabled in settings (or force_deliver=True), send the finished tailored resume PDF and LaTeX (.tex) to Telegram."""
     import re
@@ -275,11 +306,11 @@ async def deliver_tailored_run_to_telegram(
 
     from app.services.settings_service import get_all_settings, get_telegram_credentials
 
-    app_cfg = await get_all_settings(db)
+    app_cfg = await get_all_settings(db, user_id=user_id)
     if not force_deliver and not bool(app_cfg.get("notify_on_tailoring_complete", True)):
         return {"pdf_sent": False, "tex_sent": False}
 
-    tg_token, tg_chat_id = await get_telegram_credentials(db)
+    tg_token, tg_chat_id = await get_telegram_credentials(db, user_id=user_id)
     if not tg_token or not tg_chat_id:
         return {"pdf_sent": False, "tex_sent": False}
 
@@ -388,15 +419,21 @@ async def deliver_outbox_item(
     await db.flush()
 
     text = format_telegram_message(outbox.payload_json, job_posting_id=outbox.job_posting_id)
+    resolved_job_id = outbox.payload_json.get("job_id") or outbox.job_posting_id
+    apply_url = str(
+        outbox.payload_json.get("apply_url") or outbox.payload_json.get("job_url") or ""
+    )
+    reply_markup = build_job_inline_keyboard(resolved_job_id, apply_url)
     from app.services.settings_service import get_telegram_credentials
 
-    tg_token, tg_chat_id = await get_telegram_credentials(db)
+    tg_token, tg_chat_id = await get_telegram_credentials(db, user_id=outbox.owner_id)
     ok, http_status, ext_msg_id, raw_error = await send_telegram_message(
-        text, token=tg_token, chat_id=tg_chat_id, client=client
+        text, token=tg_token, chat_id=tg_chat_id, reply_markup=reply_markup, client=client
     )
     safe_error = redact_secrets(raw_error) if raw_error else None
 
     log_entry = NotificationLog(
+        owner_id=outbox.owner_id,
         outbox_id=outbox.id,
         job_posting_id=outbox.job_posting_id,
         channel=outbox.channel,

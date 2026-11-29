@@ -185,18 +185,23 @@ def parse_resume_text(raw_text: str) -> dict[str, Any]:
     }
 
 
-async def get_active_resume(db: AsyncSession) -> ResumeProfile | None:
-    res = await db.execute(
-        select(ResumeProfile)
-        .where(ResumeProfile.is_active.is_(True))
-        .order_by(ResumeProfile.version.desc())
-        .limit(1)
-    )
+async def get_active_resume(
+    db: AsyncSession, *, owner_id: int | None = None
+) -> ResumeProfile | None:
+    stmt = select(ResumeProfile).where(ResumeProfile.is_active.is_(True))
+    if owner_id is not None:
+        stmt = stmt.where(ResumeProfile.owner_id == owner_id)
+    res = await db.execute(stmt.order_by(ResumeProfile.version.desc()).limit(1))
     return res.scalar_one_or_none()
 
 
-async def list_resume_versions(db: AsyncSession) -> list[ResumeProfile]:
-    res = await db.execute(select(ResumeProfile).order_by(ResumeProfile.version.desc()))
+async def list_resume_versions(
+    db: AsyncSession, *, owner_id: int | None = None
+) -> list[ResumeProfile]:
+    stmt = select(ResumeProfile)
+    if owner_id is not None:
+        stmt = stmt.where(ResumeProfile.owner_id == owner_id)
+    res = await db.execute(stmt.order_by(ResumeProfile.version.desc()))
     return list(res.scalars().all())
 
 
@@ -212,10 +217,16 @@ async def create_resume_version(
     filename: str | None = None,
     owner_id: int | None = None,
 ) -> ResumeProfile:
-    max_ver_res = await db.execute(select(func.max(ResumeProfile.version)))
+    max_ver_stmt = select(func.max(ResumeProfile.version))
+    if owner_id is not None:
+        max_ver_stmt = max_ver_stmt.where(ResumeProfile.owner_id == owner_id)
+    max_ver_res = await db.execute(max_ver_stmt)
     next_version = int(max_ver_res.scalar() or 0) + 1
 
-    await db.execute(update(ResumeProfile).values(is_active=False))
+    deactivate_stmt = update(ResumeProfile).values(is_active=False)
+    if owner_id is not None:
+        deactivate_stmt = deactivate_stmt.where(ResumeProfile.owner_id == owner_id)
+    await db.execute(deactivate_stmt)
 
     profile = ResumeProfile(
         owner_id=owner_id,
@@ -234,19 +245,26 @@ async def create_resume_version(
     return profile
 
 
-async def activate_resume_version(db: AsyncSession, profile_id: int) -> ResumeProfile | None:
-    """Activate an existing resume profile version by ID."""
+async def activate_resume_version(
+    db: AsyncSession, profile_id: int, *, owner_id: int | None = None
+) -> ResumeProfile | None:
+    """Activate an existing resume profile version by ID (scoped to owner_id when provided)."""
     target = await db.get(ResumeProfile, profile_id)
     if target is None:
         return None
-    await db.execute(update(ResumeProfile).values(is_active=False))
+    if owner_id is not None and target.owner_id != owner_id:
+        return None
+    deactivate_stmt = update(ResumeProfile).values(is_active=False)
+    if owner_id is not None:
+        deactivate_stmt = deactivate_stmt.where(ResumeProfile.owner_id == owner_id)
+    await db.execute(deactivate_stmt)
     target.is_active = True
     await db.flush()
     return target
 
 
 async def ensure_default_resume(db: AsyncSession, owner_id: int | None = None) -> ResumeProfile:
-    existing = await get_active_resume(db)
+    existing = await get_active_resume(db, owner_id=owner_id)
     if existing is not None:
         return existing
     return await create_resume_version(

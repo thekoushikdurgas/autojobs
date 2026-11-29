@@ -18,9 +18,11 @@ import {
   StatusPill,
 } from "@/components/ui/primitives";
 import { ApiError, apiFetch } from "@/lib/api";
+import { useAuthOrFetch } from "@/lib/auth";
 import type { AppSettings } from "@/lib/types";
 
 export default function SettingsPage() {
+  const { isAdmin } = useAuthOrFetch();
   const [cfg, setCfg] = useState<AppSettings | null>(null);
   const [loadErr, setLoadErr] = useState<string | null>(null);
   const [customLocText, setCustomLocText] = useState("");
@@ -51,22 +53,24 @@ export default function SettingsPage() {
     if (!cfg) return;
     setSaving(true);
     const payload: Record<string, unknown> = {
-      monitoring_interval_seconds: cfg.monitoring_interval_seconds,
       match_threshold: cfg.match_threshold,
       score_weights: cfg.score_weights,
-      location_policy: {
+      notify_on_material_update: cfg.notify_on_material_update,
+      notify_on_tailoring_complete: cfg.notify_on_tailoring_complete ?? true,
+      display_timezone: cfg.display_timezone,
+    };
+    if (isAdmin) {
+      payload.monitoring_interval_seconds = cfg.monitoring_interval_seconds;
+      payload.closure_confirmation_runs = cfg.closure_confirmation_runs;
+      payload.telegram_bot_commands_enabled = cfg.telegram_bot_commands_enabled ?? true;
+      payload.location_policy = {
         ...cfg.location_policy,
         custom_allowed_locations: customLocText
           .split(",")
           .map((s) => s.trim())
           .filter(Boolean),
-      },
-      closure_confirmation_runs: cfg.closure_confirmation_runs,
-      notify_on_material_update: cfg.notify_on_material_update,
-      notify_on_tailoring_complete: cfg.notify_on_tailoring_complete ?? true,
-      telegram_bot_commands_enabled: cfg.telegram_bot_commands_enabled ?? true,
-      display_timezone: cfg.display_timezone,
-    };
+      };
+    }
     const trimmedToken = telegramToken.trim();
     if (trimmedToken) {
       payload.telegram_bot_token = trimmedToken;
@@ -177,25 +181,31 @@ export default function SettingsPage() {
             <form onSubmit={handleSave} className="space-y-6">
               <Card>
                 <CardHeader
-                  title="Monitoring and thresholds"
-                  description="Polling cadence, match alert threshold, and closure confirmation policy"
+                  title={isAdmin ? "Monitoring and thresholds" : "Matching and alert preferences"}
+                  description={
+                    isAdmin
+                      ? "Polling cadence, match alert threshold, and closure confirmation policy"
+                      : "Your personal match alert threshold, timezone, and notification preferences"
+                  }
                 />
                 <div className="p-6 space-y-4">
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                    <div>
-                      <FieldLabel htmlFor="set-interval">Global interval (seconds)</FieldLabel>
-                      <Input
-                        id="set-interval"
-                        type="number"
-                        min={60}
-                        max={86400}
-                        value={cfg.monitoring_interval_seconds}
-                        onChange={(e) =>
-                          setCfg({ ...cfg, monitoring_interval_seconds: Number(e.target.value) })
-                        }
-                        className="tabular-nums"
-                      />
-                    </div>
+                    {isAdmin && (
+                      <div>
+                        <FieldLabel htmlFor="set-interval">Global interval (seconds)</FieldLabel>
+                        <Input
+                          id="set-interval"
+                          type="number"
+                          min={60}
+                          max={86400}
+                          value={cfg.monitoring_interval_seconds}
+                          onChange={(e) =>
+                            setCfg({ ...cfg, monitoring_interval_seconds: Number(e.target.value) })
+                          }
+                          className="tabular-nums"
+                        />
+                      </div>
+                    )}
                     <div>
                       <FieldLabel htmlFor="set-threshold">Match threshold (%)</FieldLabel>
                       <Input
@@ -210,20 +220,33 @@ export default function SettingsPage() {
                         className="tabular-nums"
                       />
                     </div>
-                    <div>
-                      <FieldLabel htmlFor="set-closure">Closure confirm runs</FieldLabel>
-                      <Input
-                        id="set-closure"
-                        type="number"
-                        min={1}
-                        max={20}
-                        value={cfg.closure_confirmation_runs}
-                        onChange={(e) =>
-                          setCfg({ ...cfg, closure_confirmation_runs: Number(e.target.value) })
-                        }
-                        className="tabular-nums"
-                      />
-                    </div>
+                    {isAdmin ? (
+                      <div>
+                        <FieldLabel htmlFor="set-closure">Closure confirm runs</FieldLabel>
+                        <Input
+                          id="set-closure"
+                          type="number"
+                          min={1}
+                          max={20}
+                          value={cfg.closure_confirmation_runs}
+                          onChange={(e) =>
+                            setCfg({ ...cfg, closure_confirmation_runs: Number(e.target.value) })
+                          }
+                          className="tabular-nums"
+                        />
+                      </div>
+                    ) : (
+                      <div>
+                        <FieldLabel htmlFor="set-tz">Display timezone (IANA)</FieldLabel>
+                        <Input
+                          id="set-tz"
+                          value={cfg.display_timezone}
+                          onChange={(e) => setCfg({ ...cfg, display_timezone: e.target.value })}
+                          placeholder="Asia/Kolkata"
+                          className="font-mono text-xs"
+                        />
+                      </div>
+                    )}
                   </div>
                   <label className="flex items-center gap-2.5 text-sm text-[var(--ink-secondary)] cursor-pointer select-none">
                     <input
@@ -247,17 +270,19 @@ export default function SettingsPage() {
                     />
                     Send tailored resume PDF &amp; LaTeX (.tex) to Telegram when a tailoring run finishes
                   </label>
-                  <label className="flex items-center gap-2.5 text-sm text-[var(--ink-secondary)] cursor-pointer select-none">
-                    <input
-                      type="checkbox"
-                      checked={cfg.telegram_bot_commands_enabled ?? true}
-                      onChange={(e) =>
-                        setCfg({ ...cfg, telegram_bot_commands_enabled: e.target.checked })
-                      }
-                      className="accent-[var(--signal)] w-4 h-4"
-                    />
-                    Enable interactive Telegram bot commands (/latest, /job &lt;id&gt;, /tailor &lt;id&gt;)
-                  </label>
+                  {isAdmin && (
+                    <label className="flex items-center gap-2.5 text-sm text-[var(--ink-secondary)] cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={cfg.telegram_bot_commands_enabled ?? true}
+                        onChange={(e) =>
+                          setCfg({ ...cfg, telegram_bot_commands_enabled: e.target.checked })
+                        }
+                        className="accent-[var(--signal)] w-4 h-4"
+                      />
+                      Enable interactive Telegram bot commands (/latest, /search, /job &lt;id&gt;, /tailor &lt;id&gt;, /status)
+                    </label>
+                  )}
                 </div>
               </Card>
 
@@ -413,6 +438,7 @@ export default function SettingsPage() {
                 </div>
               </Card>
 
+              {isAdmin && (
               <Card>
                 <CardHeader
                   title="Location filter policy"
@@ -507,6 +533,7 @@ export default function SettingsPage() {
                   </div>
                 </div>
               </Card>
+              )}
 
               <div className="flex flex-wrap items-center gap-3">
                 <Button type="submit" variant="primary" disabled={!weightSumValid || saving}>

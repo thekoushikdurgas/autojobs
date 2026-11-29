@@ -15,6 +15,9 @@ class NotificationOutbox(Base, TimestampMixin):
     __tablename__ = "notification_outbox"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    owner_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("admin_users.id", ondelete="CASCADE"), nullable=True, index=True
+    )
     job_event_id: Mapped[int | None] = mapped_column(
         Integer, ForeignKey("job_events.id", ondelete="SET NULL"), nullable=True, index=True
     )
@@ -41,6 +44,9 @@ class NotificationLog(Base):
     __tablename__ = "notification_logs"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    owner_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("admin_users.id", ondelete="CASCADE"), nullable=True, index=True
+    )
     outbox_id: Mapped[int | None] = mapped_column(
         Integer, ForeignKey("notification_outbox.id", ondelete="SET NULL"), nullable=True, index=True
     )
