@@ -10,11 +10,10 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.main import app
-from app.models.auth import User
 from app.models.company import Company, CompanySource
 from app.models.job import JobEvent, JobPosting
-from app.models.matching import JobMatch, ResumeProfile
-from app.models.notification import NotificationLog, NotificationOutbox
+from app.models.matching import ResumeProfile
+from app.models.notification import NotificationLog
 from app.services.auth_service import reset_memory_rate_limiter
 from app.services.matching_service import score_and_persist_job
 from app.services.notification_service import enqueue_job_notification_if_eligible
