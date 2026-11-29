@@ -80,7 +80,7 @@ def test_unverified_generic_html_timeouts_auto_pause_immediately():
     )
     assert pause_wd is False
 
-    # HTTP 429 rate-limit should NEVER permanently auto-pause; let adaptive backoff slow it down
+    # HTTP 429 rate-limit on structured ATS should NEVER permanently auto-pause; let adaptive backoff slow it down
     pause_429, _ = should_auto_pause_source(
         "HTTPStatusError: Client error '429 Too Many Requests'",
         5,
@@ -88,6 +88,32 @@ def test_unverified_generic_html_timeouts_auto_pause_immediately():
         never_succeeded=False,
     )
     assert pause_429 is False
+
+    # Hard DNS Errno -5, 400 Bad Request, 422 Unprocessable Entity, and 307 redirect auto-pause immediately
+    for hard_err in (
+        "ConnectError: [Errno -5] No address associated with hostname",
+        "HTTPStatusError: Client error '400 Bad Request'",
+        "HTTPStatusError: Client error '422 Unprocessable Entity'",
+        "HTTPStatusError: Client error '307 Temporary Redirect'",
+    ):
+        paused, why = should_auto_pause_source(
+            hard_err,
+            1,
+            source_type="generic_html",
+            never_succeeded=True,
+        )
+        assert paused is True
+        assert why == "hard_error"
+
+    # Unverified generic_html stuck on WAF 429 auto-pauses after threshold
+    pause_waf, waf_reason = should_auto_pause_source(
+        "TransientHTTPError: HTTP 429 from https://example.com/careers",
+        3,
+        source_type="generic_html",
+        never_succeeded=True,
+    )
+    assert pause_waf is True
+    assert waf_reason == "unverified_generic_html_waf_429"
 
 
 def test_individual_company_poll_interval_override_and_reset():

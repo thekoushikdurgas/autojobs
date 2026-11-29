@@ -122,10 +122,16 @@ def update_adaptive_backoff(
     return cfg
 
 _HARD_ERROR_PATTERNS: tuple[re.Pattern[str], ...] = (
-    re.compile(r"\b(401|403|404|406|410|451|522|526)\b"),
-    re.compile(r"forbidden|not found|not acceptable|gone|unauthorized", re.IGNORECASE),
-    re.compile(r"TooManyRedirects|too many redirects", re.IGNORECASE),
-    re.compile(r"name or service not known|getaddrinfo|nodename nor servname", re.IGNORECASE),
+    re.compile(r"\b(400|401|403|404|405|406|410|422|451|522|526)\b"),
+    re.compile(
+        r"bad request|forbidden|not found|method not allowed|not acceptable|gone|unauthorized|unprocessable",
+        re.IGNORECASE,
+    ),
+    re.compile(r"TooManyRedirects|too many redirects|\b307\b|\b308\b", re.IGNORECASE),
+    re.compile(
+        r"name or service not known|getaddrinfo|nodename nor servname|no address associated with hostname|errno -5|errno -2",
+        re.IGNORECASE,
+    ),
     re.compile(
         r"certificate_verify_failed|tlsv1_unrecognized_name|sslv3_alert_handshake_failure|sslerror|ssl:",
         re.IGNORECASE,
@@ -135,14 +141,14 @@ _HARD_ERROR_PATTERNS: tuple[re.Pattern[str], ...] = (
 
 _GENERIC_UNVERIFIED_HARD_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(
-        r"ConnectTimeout|ReadTimeout|TimeoutError|All connection attempts failed|RemoteProtocolError|HTTP (500|502|503|504)",
+        r"ConnectTimeout|ReadTimeout|TimeoutError|ConnectError|ReadError|All connection attempts failed|RemoteProtocolError|HTTP (500|502|503|504)",
         re.IGNORECASE,
     ),
 )
 
 
 def is_hard_source_error(error_message: str | None) -> bool:
-    """Return True if an error indicates a permanent/hard failure (403/404/410/DNS/SSL)."""
+    """Return True if an error indicates a permanent/hard failure (400/403/404/410/422/DNS/SSL)."""
     if not error_message:
         return False
     return any(p.search(error_message) for p in _HARD_ERROR_PATTERNS)
@@ -158,22 +164,43 @@ def should_auto_pause_source(
     never_succeeded: bool = False,
 ) -> tuple[bool, str | None]:
     """Determine if a source should be auto-paused and return (should_pause, reason)."""
+    hard_match = is_hard_source_error(error_message)
+    result: tuple[bool, str | None]
     if error_message and ("429" in error_message or "too many requests" in error_message.lower()):
-        # Rate-limited sources should back off exponentially rather than being permanently paused.
-        return False, None
-    if auto_pause_on_hard_error and is_hard_source_error(error_message):
-        return True, "hard_error"
-    if (
+        # Rate-limited structured ATS sources should back off exponentially rather than pause.
+        # Unverified generic_html pages that repeatedly 429 are WAF bot-blocks and should pause after threshold.
+        if (
+            auto_pause_on_hard_error
+            and source_type == "generic_html"
+            and never_succeeded
+            and consecutive_failures >= max(3, int(transient_failure_threshold))
+        ):
+            result = (True, "unverified_generic_html_waf_429")
+        else:
+            result = (False, None)
+    elif auto_pause_on_hard_error and hard_match:
+        result = (True, "hard_error")
+    elif (
         auto_pause_on_hard_error
         and source_type == "generic_html"
         and never_succeeded
         and error_message
         and any(p.search(error_message) for p in _GENERIC_UNVERIFIED_HARD_PATTERNS)
     ):
-        return True, "unverified_generic_html_error"
-    if consecutive_failures >= max(1, int(transient_failure_threshold)):
-        return True, f"consecutive_failures>={transient_failure_threshold}"
-    return False, None
+        result = (True, "unverified_generic_html_error")
+    elif consecutive_failures >= max(1, int(transient_failure_threshold)):
+        result = (True, f"consecutive_failures>={transient_failure_threshold}")
+    else:
+        result = (False, None)
+    # region agent log
+    import json as _dbg_json, time as _dbg_time
+    try:
+        with open(r"e:\durgas\durgas_ai\Autojobs\.cursor\debug-2d4c55.log", "a", encoding="utf-8") as _df:
+            _df.write(_dbg_json.dumps({"sessionId": "2d4c55", "runId": "post-fix", "hypothesisId": "C", "location": "maintenance_service.py:194", "message": "auto_pause_eval", "data": {"source_type": source_type, "consecutive_failures": consecutive_failures, "never_succeeded": never_succeeded, "hard_match": hard_match, "should_pause": result[0], "reason": result[1], "error_snippet": (error_message or "")[:120]}, "timestamp": int(_dbg_time.time() * 1000)}) + "\n")
+    except Exception:
+        pass
+    # endregion
+    return result
 
 
 async def auto_pause_failing_companies(

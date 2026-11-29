@@ -62,7 +62,8 @@ class Settings(BaseSettings):
     DEFAULT_MONITORING_INTERVAL_SECONDS: int = 300
     HTTP_TIMEOUT_SECONDS: int = 20
     SCRAPER_USER_AGENT: str = (
-        "Mozilla/5.0 (compatible; AutoJobsBot/1.0; +https://localhost)"
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+        "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
     )
     MAX_IMPORT_BYTES: int = 10 * 1024 * 1024  # 10 MB
 

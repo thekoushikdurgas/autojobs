@@ -527,6 +527,22 @@ async def _probe_public_ats_for_company(
                     )
         except Exception:
             pass
+
+        # SmartRecruiters
+        try:
+            r = await client.get(
+                f"https://api.smartrecruiters.com/v1/companies/{tok}/postings?limit=1"
+            )
+            if r.status_code == 200:
+                content = r.json().get("content") or []
+                if len(content) > 0:
+                    return (
+                        "smartrecruiters",
+                        f"https://careers.smartrecruiters.com/{tok}",
+                        {"company_identifier": tok},
+                    )
+        except Exception:
+            pass
     return None
 
 
@@ -651,9 +667,9 @@ CURATED_SOURCE_MIGRATIONS: dict[str, dict[str, Any]] = {
         "notes": "Migrated from intel.com/careers to Workday CXS",
     },
     "walmart": {
-        "careers_url": "https://walmart.wd5.myworkdayjobs.com/WalmartExternal",
-        "source_type": "workday",
-        "notes": "Migrated from walmart.com/careers to Workday CXS",
+        "careers_url": "https://careers.walmart.com/us/en/home",
+        "source_type": "generic_html",
+        "notes": "Migrated from WalmartExternal (422) to careers.walmart.com",
     },
     "cardinal-health": {
         "careers_url": "https://cardinalhealth.wd1.myworkdayjobs.com/EXT",
@@ -695,6 +711,10 @@ DEFUNCT_DOMAINS: set[str] = {
     "techdata.com",
     "maximintegrated.com",
     "timewarner.com",
+    "aschulman.com",
+    "aglresources.com",
+    "ahgp.com",
+    "aointl.com",
 }
 
 

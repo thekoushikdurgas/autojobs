@@ -85,14 +85,19 @@ class WorkdayCareerAdapter(BaseCareerAdapter):
         external_path: str,
         sem: asyncio.Semaphore,
         extra_headers: dict[str, str] | None = None,
+        rate_limited_event: asyncio.Event | None = None,
     ) -> dict[str, Any] | None:
         if not external_path:
             return None
+        if rate_limited_event is not None and rate_limited_event.is_set():
+            return None
         detail_url = f"{detail_api_base.rstrip('/')}/{external_path.lstrip('/')}"
         async with sem:
+            if rate_limited_event is not None and rate_limited_event.is_set():
+                return None
             try:
-                await asyncio.sleep(0.3)
-                hdrs = {"Accept": "application/json"}
+                await asyncio.sleep(0.35)
+                hdrs = {"Accept": "application/json", "Accept-Language": "en-US"}
                 if extra_headers:
                     hdrs.update(extra_headers)
                 resp = await safe_request(
@@ -103,6 +108,11 @@ class WorkdayCareerAdapter(BaseCareerAdapter):
                 )
                 data = resp.json()
                 return data.get("jobPostingInfo") if isinstance(data, dict) else None
+            except TransientHTTPError as exc:
+                if "429" in str(exc) and rate_limited_event is not None:
+                    rate_limited_event.set()
+                    logger.warning("[Workday] 429 during detail fetch; aborting remaining details for %s", detail_api_base)
+                return None
             except Exception as exc:
                 logger.debug("[Workday] Detail fetch skipped for %s: %s", external_path, exc)
                 return None
@@ -111,7 +121,7 @@ class WorkdayCareerAdapter(BaseCareerAdapter):
         api_url, detail_api_base, portal_base = self._resolve_endpoints()
         parsed_api = urlparse(api_url)
         origin = f"{parsed_api.scheme}://{parsed_api.netloc}" if parsed_api.netloc else ""
-        wd_headers: dict[str, str] = {}
+        wd_headers: dict[str, str] = {"Accept-Language": "en-US"}
         if origin:
             wd_headers["Origin"] = origin
             wd_headers["Referer"] = portal_base or origin
@@ -119,14 +129,38 @@ class WorkdayCareerAdapter(BaseCareerAdapter):
         page_size = int(self.config.get("page_size", 20))
         max_pages = int(self.config.get("max_pages", 3))
         search_text = str(self.config.get("search_text", ""))
-        fetch_details = bool(self.config.get("fetch_details", True))
+        if "enrich_details" in self.config:
+            fetch_details = bool(self.config.get("enrich_details"))
+        else:
+            fetch_details = bool(self.config.get("fetch_details", True))
         max_detail_fetches = int(self.config.get("max_detail_fetches", 20))
+        # region agent log
+        import time as _dbg_time
+        try:
+            with open(r"e:\durgas\durgas_ai\Autojobs\.cursor\debug-2d4c55.log", "a", encoding="utf-8") as _df:
+                _df.write(json.dumps({"sessionId": "2d4c55", "runId": "post-fix", "hypothesisId": "A,B", "location": "workday.py:137", "message": "workday_fetch_start", "data": {"source_url": self.source_url, "api_url": api_url, "config_enrich_details": self.config.get("enrich_details"), "config_fetch_details": self.config.get("fetch_details"), "effective_fetch_details": fetch_details, "max_pages": max_pages, "max_detail_fetches": max_detail_fetches}, "timestamp": int(_dbg_time.time() * 1000)}) + "\n")
+        except Exception:
+            pass
+        # endregion
 
         postings: list[dict[str, Any]] = []
         async with create_safe_client() as client:
+            # Warm up Cloudflare/Workday session cookies (__cf_bm, PLAY_SESSION, wday_vps_cookie)
+            # before posting to the CXS JSON endpoint; even a non-200 warmup can establish __cf_bm.
+            warmup_url = portal_base or origin
+            if warmup_url:
+                try:
+                    await client.get(
+                        warmup_url,
+                        headers={"Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8", "Accept-Language": "en-US"},
+                    )
+                    await asyncio.sleep(0.3)
+                except Exception as exc:
+                    logger.debug("[Workday] Session warmup skipped for %s: %s", warmup_url, exc)
+
             for page in range(max_pages):
                 if page > 0:
-                    await asyncio.sleep(0.4)
+                    await asyncio.sleep(0.5)
                 payload = {
                     "appliedFacets": self.config.get("applied_facets", {}),
                     "limit": page_size,
@@ -182,6 +216,7 @@ class WorkdayCareerAdapter(BaseCareerAdapter):
 
             if fetch_details and postings:
                 sem = asyncio.Semaphore(2)
+                rate_limited_event = asyncio.Event()
                 targets = postings[:max_detail_fetches]
                 detail_results = await asyncio.gather(
                     *(
@@ -191,6 +226,7 @@ class WorkdayCareerAdapter(BaseCareerAdapter):
                             str(p.get("externalPath") or ""),
                             sem,
                             extra_headers=wd_headers,
+                            rate_limited_event=rate_limited_event,
                         )
                         for p in targets
                     )

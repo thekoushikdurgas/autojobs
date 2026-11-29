@@ -28,6 +28,8 @@ PROCESS_HEARTBEAT_REDIS_KEY = "autojobs:worker:heartbeat:process"
 QUEUED_LOCK_PREFIX = "autojobs:monitor:queued:"
 STALE_RUN_MINUTES = 10
 MAX_DISPATCH_PER_TICK = 40
+MAX_WORKDAY_DISPATCH_PER_TICK = 3
+WORKDAY_SOURCE_TYPES = {"workday", "nvidia"}
 STRUCTURED_ATS_TYPES = {
     "nvidia",
     "google",
@@ -107,14 +109,30 @@ async def _dispatch_due_checks_async() -> int:
             s.id,
         )
     )
-    batch = due_sources[:MAX_DISPATCH_PER_TICK]
+    # Cap concurrent Workday tenants per tick to avoid cross-tenant Cloudflare IP 429 bursts
+    batch: list[CompanySource] = []
+    workday_picked = 0
+    for src in due_sources:
+        if len(batch) >= MAX_DISPATCH_PER_TICK:
+            break
+        if src.source_type in WORKDAY_SOURCE_TYPES:
+            if workday_picked >= MAX_WORKDAY_DISPATCH_PER_TICK:
+                continue
+            workday_picked += 1
+        batch.append(src)
 
     redis_client = _get_redis()
     # Stagger checks across a window to prevent synchronized request bursts
     stagger_window = min(max(10, interval_sec // 3), 55)
     dispatched = 0
+    workday_slot = 0
     for idx, src in enumerate(batch):
-        countdown = int((idx / max(1, len(batch))) * stagger_window) + random.randint(0, 3)
+        if src.source_type in WORKDAY_SOURCE_TYPES:
+            # Spread Workday tenants evenly (~18s apart) across the beat window
+            countdown = int(workday_slot * max(15, stagger_window // max(1, workday_picked))) + random.randint(0, 3)
+            workday_slot += 1
+        else:
+            countdown = int((idx / max(1, len(batch))) * stagger_window) + random.randint(0, 3)
         if redis_client is not None:
             lock_key = f"{QUEUED_LOCK_PREFIX}{src.id}"
             lock_ttl = max(180, countdown + 180)
