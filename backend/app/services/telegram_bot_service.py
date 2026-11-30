@@ -19,7 +19,7 @@ from app.models.forge import TailoringRunModel, VerifiedCareerProfileModel
 from app.models.job import JobPosting
 from app.models.matching import JobMatch
 from app.models.monitoring import AppSetting
-from app.models.notification import NotificationOutbox
+from app.models.notification import NotificationOutbox, TelegramCommandLog
 from app.services.notification_service import (
     build_job_inline_keyboard,
     format_display_timestamp,
@@ -28,13 +28,52 @@ from app.services.notification_service import (
 from app.services.settings_service import (
     find_user_id_by_telegram_chat_id,
     get_all_settings,
-    get_telegram_credentials,
+    list_configured_telegram_bot_targets,
 )
 
 logger = logging.getLogger(__name__)
 
 TELEGRAM_LAST_UPDATE_ID_KEY = "telegram_last_update_id"
 TELEGRAM_MAX_MESSAGE_CHARS = 3900
+
+TELEGRAM_BOT_COMMANDS: list[dict[str, str]] = [
+    {
+        "command": "/latest",
+        "syntax": "/latest [count]",
+        "description": "Show the latest open eligible jobs with Job IDs and match scores.",
+        "example": "/latest 10",
+    },
+    {
+        "command": "/search",
+        "syntax": "/search <keyword>",
+        "description": "Search open jobs by role title or company name.",
+        "example": "/search machine learning",
+    },
+    {
+        "command": "/job",
+        "syntax": "/job <id>  (or just #<id>)",
+        "description": "Fetch full job details, skills breakdown, and quick action buttons.",
+        "example": "/job 42",
+    },
+    {
+        "command": "/tailor",
+        "syntax": "/tailor <id> [force]",
+        "description": "Tailor your resume for a job and send the PDF + LaTeX (.tex) to Telegram.",
+        "example": "/tailor 42",
+    },
+    {
+        "command": "/status",
+        "syntax": "/status",
+        "description": "Show live monitoring health, open/eligible jobs, tailoring runs, and outbox queue.",
+        "example": "/status",
+    },
+    {
+        "command": "/help",
+        "syntax": "/help",
+        "description": "List all interactive Telegram bot commands and usage tips.",
+        "example": "/help",
+    },
+]
 
 
 def parse_telegram_command(raw_text: str) -> tuple[str, list[str]]:
@@ -443,6 +482,7 @@ async def handle_telegram_command(
 
     replies: list[str]
     reply_markup: dict[str, Any] | None = None
+    is_unknown = False
     if cmd in ("start", "help"):
         replies = [_format_help_message()]
     elif cmd == "status":
@@ -468,11 +508,13 @@ async def handle_telegram_command(
             force_new = any(a.lower() in ("force", "new", "fresh") for a in args[1:])
             replies = await _handle_tailor(db, job_id, owner_id=owner_id, force_new=force_new)
     else:
+        is_unknown = True
         replies = [
             f"Unknown command <code>/{html.escape(cmd)}</code>.\n\n{_format_help_message()}"
         ]
 
     sent_count = 0
+    last_err: str | None = None
     for idx, msg in enumerate(replies):
         msg_markup = reply_markup if idx == 0 else None
         ok, _, _, err = await send_telegram_message(
@@ -481,13 +523,41 @@ async def handle_telegram_command(
         if ok:
             sent_count += 1
         else:
+            last_err = err
             logger.warning("[TelegramBot] Failed sending reply for /%s: %s", cmd, err)
+
+    preview_raw = re.sub(r"<[^>]+>", " ", replies[0] if replies else "")
+    preview_clean = " ".join(preview_raw.split())[:300] or None
+    cmd_status = "failed" if (replies and sent_count == 0) else ("unknown" if is_unknown else "ok")
+    db.add(
+        TelegramCommandLog(
+            owner_id=owner_id,
+            chat_id=str(chat_id),
+            command=f"/{cmd}",
+            raw_text=(text or "")[:500],
+            status=cmd_status,
+            replies_sent=sent_count,
+            response_preview=preview_clean,
+            error_message=last_err[:500] if last_err else None,
+            created_at=utcnow(),
+        )
+    )
+    await db.flush()
 
     return {"handled": True, "command": cmd, "replies_sent": sent_count}
 
 
-async def _get_last_update_id(db: AsyncSession) -> int:
-    row = await db.get(AppSetting, TELEGRAM_LAST_UPDATE_ID_KEY)
+def _update_id_key(token: str, *, multi_target: bool) -> str:
+    if not multi_target:
+        return TELEGRAM_LAST_UPDATE_ID_KEY
+    import hashlib
+
+    digest = hashlib.sha256(token.encode("utf-8")).hexdigest()[:12]
+    return f"{TELEGRAM_LAST_UPDATE_ID_KEY}:{digest}"
+
+
+async def _get_last_update_id(db: AsyncSession, key: str = TELEGRAM_LAST_UPDATE_ID_KEY) -> int:
+    row = await db.get(AppSetting, key)
     if row is None or not isinstance(row.value_json, dict):
         return 0
     try:
@@ -496,12 +566,14 @@ async def _get_last_update_id(db: AsyncSession) -> int:
         return 0
 
 
-async def _set_last_update_id(db: AsyncSession, update_id: int) -> None:
-    row = await db.get(AppSetting, TELEGRAM_LAST_UPDATE_ID_KEY)
+async def _set_last_update_id(
+    db: AsyncSession, update_id: int, key: str = TELEGRAM_LAST_UPDATE_ID_KEY
+) -> None:
+    row = await db.get(AppSetting, key)
     if row is None:
         db.add(
             AppSetting(
-                key=TELEGRAM_LAST_UPDATE_ID_KEY,
+                key=key,
                 value_json={"value": update_id},
                 updated_at=utcnow(),
             )
@@ -517,124 +589,145 @@ async def poll_and_process_telegram_updates(
     *,
     client: httpx.AsyncClient | None = None,
 ) -> dict[str, Any]:
-    """Poll Telegram getUpdates once and process commands from the configured chat_id."""
+    """Poll Telegram getUpdates across all configured global/per-user bots and process authorized commands."""
     app_cfg = await get_all_settings(db)
     if not bool(app_cfg.get("telegram_bot_commands_enabled", True)):
         return {"status": "disabled", "processed": 0}
 
-    token, allowed_chat_id = await get_telegram_credentials(db)
-    if not token or not allowed_chat_id:
+    targets = await list_configured_telegram_bot_targets(db)
+    if not targets:
         return {"status": "unconfigured", "processed": 0}
 
-    last_update_id = await _get_last_update_id(db)
-    params: dict[str, Any] = {
-        "timeout": 0,
-        "limit": 20,
-        "allowed_updates": '["message", "callback_query"]',
-    }
-    if last_update_id > 0:
-        params["offset"] = last_update_id + 1
-
-    url = f"https://api.telegram.org/bot{token}/getUpdates"
     owns_client = client is None
     active_client = client or httpx.AsyncClient(timeout=15.0)
+    total_processed = 0
+    last_max_uid = 0
+    multi_target = len(targets) > 1
+    display_tz = str(app_cfg.get("display_timezone") or "Asia/Kolkata")
+
     try:
-        resp = await active_client.get(url, params=params)
-        if resp.status_code != 200:
-            logger.warning("[TelegramBot] getUpdates HTTP %s", resp.status_code)
-            return {"status": "http_error", "http_status": resp.status_code, "processed": 0}
-        data = resp.json()
-        if not data.get("ok"):
-            err = redact_secrets(str(data.get("description") or "ok=false")).replace(
-                token, "[REDACTED_TG_TOKEN]"
-            )
-            logger.warning("[TelegramBot] getUpdates error: %s", err)
-            return {"status": "api_error", "error": err, "processed": 0}
+        for target in targets:
+            token = str(target["token"])
+            allowed_chat_ids: set[str] = set(target["allowed_chat_ids"])
+            chat_owners: dict[str, int] = dict(target["chat_owners"])
+            offset_key = _update_id_key(token, multi_target=multi_target)
+            last_update_id = await _get_last_update_id(db, offset_key)
+            params: dict[str, Any] = {
+                "timeout": 0,
+                "limit": 20,
+                "allowed_updates": '["message", "callback_query"]',
+            }
+            if last_update_id > 0:
+                params["offset"] = last_update_id + 1
 
-        updates = data.get("result") or []
-        if not updates:
-            return {"status": "ok", "processed": 0}
-
-        max_update_id = last_update_id
-        processed = 0
-        display_tz = str(app_cfg.get("display_timezone") or "Asia/Kolkata")
-
-        for upd in updates:
-            uid = int(upd.get("update_id") or 0)
-            if uid > max_update_id:
-                max_update_id = uid
-
-            cb = upd.get("callback_query")
-            if isinstance(cb, dict):
-                cb_id = str(cb.get("id") or "")
-                cb_msg = cb.get("message") or {}
-                cb_chat_id = str((cb_msg.get("chat") or {}).get("id") or "").strip()
-                cb_data = str(cb.get("data") or "").strip()
-                if cb_id:
-                    try:
-                        await active_client.post(
-                            f"https://api.telegram.org/bot{token}/answerCallbackQuery",
-                            json={"callback_query_id": cb_id},
-                        )
-                    except Exception:
-                        pass
-                cb_owner_id = await find_user_id_by_telegram_chat_id(db, cb_chat_id)
-                if cb_owner_id is None and cb_chat_id != allowed_chat_id:
-                    logger.info("[TelegramBot] Ignoring callback from unauthorized chat_id=%s", cb_chat_id)
+            url = f"https://api.telegram.org/bot{token}/getUpdates"
+            try:
+                resp = await active_client.get(url, params=params)
+                if resp.status_code != 200:
+                    logger.warning("[TelegramBot] getUpdates HTTP %s", resp.status_code)
+                    if not multi_target:
+                        return {"status": "http_error", "http_status": resp.status_code, "processed": 0}
                     continue
-                mapped_cmd = ""
-                if cb_data.startswith("job:"):
-                    mapped_cmd = f"/job {cb_data.split(':', 1)[1]}"
-                elif cb_data.startswith("tailor_force:"):
-                    mapped_cmd = f"/tailor {cb_data.split(':', 1)[1]} force"
-                elif cb_data.startswith("tailor:"):
-                    mapped_cmd = f"/tailor {cb_data.split(':', 1)[1]}"
-                if mapped_cmd:
+                data = resp.json()
+                if not data.get("ok"):
+                    err = redact_secrets(str(data.get("description") or "ok=false")).replace(
+                        token, "[REDACTED_TG_TOKEN]"
+                    )
+                    logger.warning("[TelegramBot] getUpdates error: %s", err)
+                    if not multi_target:
+                        return {"status": "api_error", "error": err, "processed": 0}
+                    continue
+
+                updates = data.get("result") or []
+                if not updates:
+                    continue
+
+                max_update_id = last_update_id
+                for upd in updates:
+                    uid = int(upd.get("update_id") or 0)
+                    if uid > max_update_id:
+                        max_update_id = uid
+
+                    cb = upd.get("callback_query")
+                    if isinstance(cb, dict):
+                        cb_id = str(cb.get("id") or "")
+                        cb_msg = cb.get("message") or {}
+                        cb_chat_id = str((cb_msg.get("chat") or {}).get("id") or "").strip()
+                        cb_data = str(cb.get("data") or "").strip()
+                        if cb_id:
+                            try:
+                                await active_client.post(
+                                    f"https://api.telegram.org/bot{token}/answerCallbackQuery",
+                                    json={"callback_query_id": cb_id},
+                                )
+                            except Exception:
+                                pass
+                        cb_owner_id = chat_owners.get(cb_chat_id)
+                        if cb_owner_id is None:
+                            cb_owner_id = await find_user_id_by_telegram_chat_id(db, cb_chat_id)
+                        if cb_owner_id is None and cb_chat_id not in allowed_chat_ids:
+                            logger.info("[TelegramBot] Ignoring callback from unauthorized chat_id=%s", cb_chat_id)
+                            continue
+                        mapped_cmd = ""
+                        if cb_data.startswith("job:"):
+                            mapped_cmd = f"/job {cb_data.split(':', 1)[1]}"
+                        elif cb_data.startswith("tailor_force:"):
+                            mapped_cmd = f"/tailor {cb_data.split(':', 1)[1]} force"
+                        elif cb_data.startswith("tailor:"):
+                            mapped_cmd = f"/tailor {cb_data.split(':', 1)[1]}"
+                        if mapped_cmd:
+                            res = await handle_telegram_command(
+                                db,
+                                mapped_cmd,
+                                token=token,
+                                chat_id=cb_chat_id,
+                                owner_id=cb_owner_id,
+                                display_timezone=display_tz,
+                                client=active_client,
+                            )
+                            if res.get("handled"):
+                                total_processed += 1
+                        continue
+
+                    msg = upd.get("message") or {}
+                    msg_chat_id = str((msg.get("chat") or {}).get("id") or "").strip()
+                    text = str(msg.get("text") or "").strip()
+                    if not text:
+                        continue
+                    msg_owner_id = chat_owners.get(msg_chat_id)
+                    if msg_owner_id is None:
+                        msg_owner_id = await find_user_id_by_telegram_chat_id(db, msg_chat_id)
+                    if msg_owner_id is None and msg_chat_id not in allowed_chat_ids:
+                        logger.info("[TelegramBot] Ignoring message from unauthorized chat_id=%s", msg_chat_id)
+                        continue
+
                     res = await handle_telegram_command(
                         db,
-                        mapped_cmd,
+                        text,
                         token=token,
-                        chat_id=cb_chat_id,
-                        owner_id=cb_owner_id,
+                        chat_id=msg_chat_id,
+                        owner_id=msg_owner_id,
                         display_timezone=display_tz,
                         client=active_client,
                     )
                     if res.get("handled"):
-                        processed += 1
-                continue
+                        total_processed += 1
 
-            msg = upd.get("message") or {}
-            msg_chat_id = str((msg.get("chat") or {}).get("id") or "").strip()
-            text = str(msg.get("text") or "").strip()
-            if not text:
-                continue
-            msg_owner_id = await find_user_id_by_telegram_chat_id(db, msg_chat_id)
-            if msg_owner_id is None and msg_chat_id != allowed_chat_id:
-                logger.info("[TelegramBot] Ignoring message from unauthorized chat_id=%s", msg_chat_id)
-                continue
+                if max_update_id > last_update_id:
+                    await _set_last_update_id(db, max_update_id, offset_key)
+                    last_max_uid = max_update_id
+            except Exception as exc:
+                safe_err = redact_secrets(f"{type(exc).__name__}: {exc}").replace(
+                    token, "[REDACTED_TG_TOKEN]"
+                )
+                logger.warning("[TelegramBot] Poll failed: %s", safe_err)
+                if not multi_target:
+                    return {"status": "error", "error": safe_err, "processed": 0}
 
-            res = await handle_telegram_command(
-                db,
-                text,
-                token=token,
-                chat_id=msg_chat_id,
-                owner_id=msg_owner_id,
-                display_timezone=display_tz,
-                client=active_client,
-            )
-            if res.get("handled"):
-                processed += 1
-
-        if max_update_id > last_update_id:
-            await _set_last_update_id(db, max_update_id)
-
-        return {"status": "ok", "processed": processed, "last_update_id": max_update_id}
-    except Exception as exc:
-        safe_err = redact_secrets(f"{type(exc).__name__}: {exc}").replace(
-            token, "[REDACTED_TG_TOKEN]"
-        )
-        logger.warning("[TelegramBot] Poll failed: %s", safe_err)
-        return {"status": "error", "error": safe_err, "processed": 0}
+        result: dict[str, Any] = {"status": "ok", "processed": total_processed}
+        if last_max_uid > 0:
+            result["last_update_id"] = last_max_uid
+        return result
     finally:
         if owns_client:
             await active_client.aclose()

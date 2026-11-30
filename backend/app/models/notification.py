@@ -63,3 +63,24 @@ class NotificationLog(Base):
     )
 
     outbox: Mapped["NotificationOutbox | None"] = relationship(back_populates="logs")
+
+
+class TelegramCommandLog(Base):
+    """Audit log of interactive Telegram bot commands executed by users."""
+
+    __tablename__ = "telegram_command_logs"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    owner_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("admin_users.id", ondelete="CASCADE"), nullable=True, index=True
+    )
+    chat_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    command: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    raw_text: Mapped[str] = mapped_column(Text, nullable=False)
+    status: Mapped[str] = mapped_column(String(32), default="ok", nullable=False, index=True)
+    replies_sent: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    response_preview: Mapped[str | None] = mapped_column(Text, nullable=True)
+    error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False, index=True
+    )

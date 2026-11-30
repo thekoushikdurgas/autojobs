@@ -304,12 +304,36 @@ class NotificationLogResponse(BaseModel):
     id: int
     outbox_id: int | None = None
     job_posting_id: int | None = None
+    job_title: str | None = None
+    company_name: str | None = None
     channel: str
     status: str
     http_status: int | None = None
     external_message_id: str | None = None
     error_message: str | None = None
     sent_at: datetime
+
+
+class TelegramCommandInfo(BaseModel):
+    command: str
+    syntax: str
+    description: str
+    example: str
+
+
+class TelegramCommandLogResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    owner_id: int | None = None
+    chat_id: str
+    command: str
+    raw_text: str
+    status: str
+    replies_sent: int
+    response_preview: str | None = None
+    error_message: str | None = None
+    created_at: datetime
 
 
 class NotificationOutboxResponse(BaseModel):

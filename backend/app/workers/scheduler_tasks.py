@@ -242,14 +242,6 @@ def touch_worker_heartbeats(queues: set[str] | list[str] | tuple[str, ...]) -> d
             client.close()
         except Exception:
             pass
-    # region agent log
-    import json as _dbg_json, time as _dbg_time
-    try:
-        with open(r"e:\durgas\durgas_ai\Autojobs\.cursor\debug-2d4c55.log", "a", encoding="utf-8") as _df:
-            _df.write(_dbg_json.dumps({"sessionId": "2d4c55", "runId": "post-fix", "hypothesisId": "1,2,3", "location": "scheduler_tasks.py:225", "message": "touch_worker_heartbeats", "data": {"queues": sorted(qset), "written": written}, "timestamp": int(_dbg_time.time() * 1000)}) + "\n")
-    except Exception:
-        pass
-    # endregion
     return written
 
 
@@ -262,7 +254,7 @@ def get_worker_heartbeat() -> dict[str, object]:
         raw_proc = client.get(PROCESS_HEARTBEAT_REDIS_KEY)
         mon_ts = raw_mon.decode("utf-8") if raw_mon else None
         proc_ts = raw_proc.decode("utf-8") if raw_proc else None
-        res = {
+        return {
             "alive": bool(mon_ts),
             "last_heartbeat": mon_ts,
             "workers": {
@@ -270,15 +262,6 @@ def get_worker_heartbeat() -> dict[str, object]:
                 "process": {"alive": bool(proc_ts), "last_heartbeat": proc_ts},
             },
         }
-        # region agent log
-        import json as _dbg_json, time as _dbg_time
-        try:
-            with open(r"e:\durgas\durgas_ai\Autojobs\.cursor\debug-2d4c55.log", "a", encoding="utf-8") as _df:
-                _df.write(_dbg_json.dumps({"sessionId": "2d4c55", "runId": "post-fix", "hypothesisId": "1,2,3", "location": "scheduler_tasks.py:252", "message": "get_worker_heartbeat", "data": res, "timestamp": int(_dbg_time.time() * 1000)}) + "\n")
-        except Exception:
-            pass
-        # endregion
-        return res
     except Exception as exc:
         return {
             "alive": False,

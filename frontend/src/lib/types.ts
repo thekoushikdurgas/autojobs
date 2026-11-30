@@ -184,12 +184,34 @@ export interface NotificationLog {
   id: number;
   outbox_id: number | null;
   job_posting_id: number | null;
+  job_title?: string | null;
+  company_name?: string | null;
   channel: string;
   status: string;
   http_status: number | null;
   external_message_id: string | null;
   error_message: string | null;
   sent_at: string;
+}
+
+export interface TelegramCommandInfo {
+  command: string;
+  syntax: string;
+  description: string;
+  example: string;
+}
+
+export interface TelegramCommandLog {
+  id: number;
+  owner_id: number | null;
+  chat_id: string;
+  command: string;
+  raw_text: string;
+  status: string;
+  replies_sent: number;
+  response_preview: string | null;
+  error_message: string | null;
+  created_at: string;
 }
 
 export interface NotificationOutbox {

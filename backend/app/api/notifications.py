@@ -5,20 +5,37 @@ from __future__ import annotations
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import asc, desc, func, select
+from sqlalchemy import asc, desc, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
 from app.api.deps import get_current_user
 from app.database import get_db
 from app.models.auth import User
 from app.models.base import utcnow
 from app.models.job import JobPosting
-from app.models.notification import NotificationLog, NotificationOutbox
-from app.schemas import NotificationLogResponse, NotificationOutboxResponse
-from app.services.notification_service import send_telegram_message
-from app.services.settings_service import get_telegram_config_status, get_telegram_credentials
+from app.models.notification import NotificationLog, NotificationOutbox, TelegramCommandLog
+from app.schemas import (
+    NotificationLogResponse,
+    NotificationOutboxResponse,
+    TelegramCommandInfo,
+    TelegramCommandLogResponse,
+)
+from app.services.notification_service import deliver_outbox_item, send_telegram_message
+from app.services.settings_service import (
+    get_all_settings,
+    get_telegram_config_status,
+    get_telegram_credentials,
+)
+from app.services.telegram_bot_service import TELEGRAM_BOT_COMMANDS
 
 router = APIRouter(prefix="/api/v1/notifications", tags=["notifications"])
+
+
+def _owner_filter(column, user: User):
+    if user.role == "admin":
+        return or_(column == user.id, column.is_(None))
+    return column == user.id
 
 
 @router.get("/logs", response_model=list[NotificationLogResponse])
@@ -30,7 +47,11 @@ async def api_list_notification_logs(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> list[NotificationLogResponse]:
-    stmt = select(NotificationLog).where(NotificationLog.owner_id == user.id)
+    stmt = (
+        select(NotificationLog)
+        .options(selectinload(NotificationLog.outbox))
+        .where(_owner_filter(NotificationLog.owner_id, user))
+    )
     if status_filter:
         stmt = stmt.where(NotificationLog.status == status_filter)
     order_fn = asc if sort_dir == "asc" else desc
@@ -44,7 +65,45 @@ async def api_list_notification_logs(
     sort_col = sort_map.get((sort_by or "sent_at").strip().lower(), NotificationLog.sent_at)
     stmt = stmt.order_by(order_fn(sort_col).nullslast(), desc(NotificationLog.id)).limit(limit)
     res = await db.execute(stmt)
-    return [NotificationLogResponse.model_validate(row) for row in res.scalars().all()]
+    rows = list(res.scalars().all())
+
+    # Batch-fetch job titles/companies for logs linked to a JobPosting
+    job_ids = {r.job_posting_id for r in rows if r.job_posting_id is not None}
+    jobs_by_id: dict[int, tuple[str | None, str | None]] = {}
+    if job_ids:
+        jres = await db.execute(
+            select(JobPosting)
+            .options(selectinload(JobPosting.company))
+            .where(JobPosting.id.in_(job_ids))
+        )
+        for jp in jres.scalars().all():
+            jobs_by_id[jp.id] = (jp.title, jp.company.name if jp.company else None)
+
+    out: list[NotificationLogResponse] = []
+    for row in rows:
+        j_title: str | None = None
+        c_name: str | None = None
+        if row.job_posting_id is not None and row.job_posting_id in jobs_by_id:
+            j_title, c_name = jobs_by_id[row.job_posting_id]
+        elif row.outbox is not None and isinstance(row.outbox.payload_json, dict):
+            j_title = row.outbox.payload_json.get("title")
+            c_name = row.outbox.payload_json.get("company_name")
+        out.append(
+            NotificationLogResponse(
+                id=row.id,
+                outbox_id=row.outbox_id,
+                job_posting_id=row.job_posting_id,
+                job_title=j_title,
+                company_name=c_name,
+                channel=row.channel,
+                status=row.status,
+                http_status=row.http_status,
+                external_message_id=row.external_message_id,
+                error_message=row.error_message,
+                sent_at=row.sent_at,
+            )
+        )
+    return out
 
 
 @router.get("/outbox", response_model=list[NotificationOutboxResponse])
@@ -56,7 +115,7 @@ async def api_list_outbox(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> list[NotificationOutboxResponse]:
-    stmt = select(NotificationOutbox).where(NotificationOutbox.owner_id == user.id)
+    stmt = select(NotificationOutbox).where(_owner_filter(NotificationOutbox.owner_id, user))
     if status_filter:
         stmt = stmt.where(NotificationOutbox.status == status_filter)
     order_fn = asc if sort_dir == "asc" else desc
@@ -86,6 +145,48 @@ async def api_telegram_status(
     return await get_telegram_config_status(db, user_id=user.id)
 
 
+@router.get("/commands")
+async def api_list_telegram_commands(
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, object]:
+    """Return the list of available interactive Telegram bot commands."""
+    app_cfg = await get_all_settings(db, user_id=user.id)
+    return {
+        "enabled": bool(app_cfg.get("telegram_bot_commands_enabled", True)),
+        "commands": [TelegramCommandInfo(**c).model_dump() for c in TELEGRAM_BOT_COMMANDS],
+    }
+
+
+@router.get("/command-history", response_model=list[TelegramCommandLogResponse])
+async def api_list_telegram_command_history(
+    limit: int = Query(default=100, ge=1, le=200),
+    status_filter: str | None = Query(default=None, alias="status"),
+    command_filter: str | None = Query(default=None, alias="command"),
+    sort_by: str = Query(default="created_at"),
+    sort_dir: Literal["asc", "desc"] = Query(default="desc"),
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> list[TelegramCommandLogResponse]:
+    """Return interactive Telegram command history for the current user."""
+    stmt = select(TelegramCommandLog).where(_owner_filter(TelegramCommandLog.owner_id, user))
+    if status_filter:
+        stmt = stmt.where(TelegramCommandLog.status == status_filter)
+    if command_filter:
+        stmt = stmt.where(TelegramCommandLog.command == command_filter)
+    order_fn = asc if sort_dir == "asc" else desc
+    sort_map = {
+        "created_at": TelegramCommandLog.created_at,
+        "command": func.lower(TelegramCommandLog.command),
+        "status": func.lower(TelegramCommandLog.status),
+        "replies_sent": TelegramCommandLog.replies_sent,
+    }
+    sort_col = sort_map.get((sort_by or "created_at").strip().lower(), TelegramCommandLog.created_at)
+    stmt = stmt.order_by(order_fn(sort_col).nullslast(), desc(TelegramCommandLog.id)).limit(limit)
+    res = await db.execute(stmt)
+    return [TelegramCommandLogResponse.model_validate(row) for row in res.scalars().all()]
+
+
 @router.post("/outbox/{outbox_id}/retry")
 async def api_retry_outbox(
     outbox_id: int,
@@ -93,46 +194,19 @@ async def api_retry_outbox(
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, object]:
     outbox = await db.get(NotificationOutbox, outbox_id)
-    # region agent log
-    try:
-        import json as _dbg_json, time as _dbg_time
-        from app.config import settings as _dbg_settings
-        with open(r"e:\durgas\durgas_ai\Autojobs\.cursor\debug-13ccb2.log", "a", encoding="utf-8") as _dbg_f:
-            _dbg_f.write(_dbg_json.dumps({"sessionId":"13ccb2","runId":"pre-fix","hypothesisId":"A,C,D","location":"api/notifications.py:api_retry_outbox:entry","message":"Retry API called","data":{"outbox_id":outbox_id,"user_id":user.id,"found":outbox is not None,"outbox_owner_id":getattr(outbox,"owner_id",None),"status":getattr(outbox,"status",None),"attempts":getattr(outbox,"attempt_count",None),"broker_url":(_dbg_settings.CELERY_BROKER_URL or "").split("@")[-1]},"timestamp":int(_dbg_time.time()*1000)}) + "\n")
-    except Exception:
-        pass
-    # endregion
-    if outbox is None or outbox.owner_id != user.id:
+    if outbox is None or (
+        outbox.owner_id != user.id and not (user.role == "admin" and outbox.owner_id is None)
+    ):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Outbox item not found")
     if outbox.status == "sent":
-        return {"status": "already_sent"}
+        return {"status": "already_sent", "outbox_id": outbox.id}
     outbox.status = "pending"
     outbox.next_retry_at = utcnow()
+    await db.flush()
+
+    result = await deliver_outbox_item(db, outbox.id)
     await db.commit()
-
-    from app.workers.notify_tasks import deliver_notification
-
-    try:
-        async_res = deliver_notification.delay(outbox.id)
-        # region agent log
-        try:
-            import json as _dbg_json, time as _dbg_time
-            with open(r"e:\durgas\durgas_ai\Autojobs\.cursor\debug-13ccb2.log", "a", encoding="utf-8") as _dbg_f:
-                _dbg_f.write(_dbg_json.dumps({"sessionId":"13ccb2","runId":"pre-fix","hypothesisId":"A,D","location":"api/notifications.py:api_retry_outbox:queued","message":"Celery delay succeeded","data":{"outbox_id":outbox.id,"task_id":getattr(async_res,"id",None)},"timestamp":int(_dbg_time.time()*1000)}) + "\n")
-        except Exception:
-            pass
-        # endregion
-    except Exception as exc:
-        # region agent log
-        try:
-            import json as _dbg_json, time as _dbg_time
-            with open(r"e:\durgas\durgas_ai\Autojobs\.cursor\debug-13ccb2.log", "a", encoding="utf-8") as _dbg_f:
-                _dbg_f.write(_dbg_json.dumps({"sessionId":"13ccb2","runId":"pre-fix","hypothesisId":"A,D","location":"api/notifications.py:api_retry_outbox:delay_err","message":"Celery delay raised","data":{"outbox_id":outbox.id,"error":f"{type(exc).__name__}: {exc}"},"timestamp":int(_dbg_time.time()*1000)}) + "\n")
-        except Exception:
-            pass
-        # endregion
-        raise
-    return {"status": "queued", "outbox_id": outbox.id}
+    return {"outbox_id": outbox.id, **result}
 
 
 @router.post("/test")

@@ -207,6 +207,51 @@ async def find_user_id_by_telegram_chat_id(db: AsyncSession, chat_id: str) -> in
     return None
 
 
+async def list_configured_telegram_bot_targets(db: AsyncSession) -> list[dict[str, Any]]:
+    """Return all distinct Telegram bot tokens + authorized chat_ids across global/env and per-user settings."""
+    by_token: dict[str, dict[str, Any]] = {}
+
+    def _register(token: str, chat_id: str, owner_id: int | None) -> None:
+        tok = (token or "").strip()
+        cid = (chat_id or "").strip()
+        if not tok or not cid:
+            return
+        entry = by_token.setdefault(tok, {"token": tok, "allowed_chat_ids": set(), "chat_owners": {}})
+        entry["allowed_chat_ids"].add(cid)
+        if owner_id is not None and cid not in entry["chat_owners"]:
+            entry["chat_owners"][cid] = owner_id
+
+    # 1. Global / env credentials
+    global_tok, global_chat = await get_telegram_credentials(db, user_id=None)
+    if global_tok and global_chat:
+        _register(global_tok, global_chat, None)
+
+    # 2. Per-user credentials saved via Settings UI (user_settings)
+    user_rows = (
+        await db.execute(
+            select(UserSetting).where(
+                UserSetting.key.in_((TELEGRAM_BOT_TOKEN_KEY, TELEGRAM_CHAT_ID_KEY))
+            )
+        )
+    ).scalars().all()
+    per_user: dict[int, dict[str, str]] = {}
+    for row in user_rows:
+        bucket = per_user.setdefault(int(row.user_id), {})
+        raw_val = (row.value_json or {}).get("value")
+        if row.key == TELEGRAM_BOT_TOKEN_KEY:
+            bucket["token"] = _decrypt_secret(raw_val)
+        elif row.key == TELEGRAM_CHAT_ID_KEY:
+            bucket["chat_id"] = str(raw_val or "").strip()
+
+    for uid, creds in per_user.items():
+        tok = creds.get("token") or global_tok
+        cid = creds.get("chat_id") or ""
+        if tok and cid:
+            _register(tok, cid, uid)
+
+    return list(by_token.values())
+
+
 async def get_all_settings(
     db: AsyncSession, *, user_id: int | None = None
 ) -> dict[str, Any]:

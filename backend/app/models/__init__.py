@@ -7,7 +7,7 @@ from app.models.forge import TailoringRunModel, VerifiedCareerProfileModel
 from app.models.job import JobEvent, JobPosting, JobSnapshot
 from app.models.matching import JobMatch, ResumeProfile
 from app.models.monitoring import AppSetting, MonitoringRun, UserSetting
-from app.models.notification import NotificationLog, NotificationOutbox
+from app.models.notification import NotificationLog, NotificationOutbox, TelegramCommandLog
 
 __all__ = [
     "AdminUser",
@@ -24,6 +24,7 @@ __all__ = [
     "NotificationOutbox",
     "ResumeProfile",
     "TailoringRunModel",
+    "TelegramCommandLog",
     "TimestampMixin",
     "User",
     "UserSetting",

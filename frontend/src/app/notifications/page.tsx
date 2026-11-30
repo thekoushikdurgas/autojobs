@@ -31,7 +31,12 @@ import {
   toggleSort,
   type SortState,
 } from "@/lib/table";
-import type { NotificationLog, NotificationOutbox } from "@/lib/types";
+import type {
+  NotificationLog,
+  NotificationOutbox,
+  TelegramCommandInfo,
+  TelegramCommandLog,
+} from "@/lib/types";
 
 type OutboxSortKey = "job" | "status" | "attempt_count" | "last_error" | "created_at";
 type LogSortKey = "sent_at" | "status" | "http_status" | "external_message_id" | "error_message";
@@ -39,6 +44,10 @@ type LogSortKey = "sent_at" | "status" | "http_status" | "external_message_id" |
 export default function NotificationsPage() {
   const [logs, setLogs] = useState<NotificationLog[]>([]);
   const [outbox, setOutbox] = useState<NotificationOutbox[]>([]);
+  const [commands, setCommands] = useState<TelegramCommandInfo[]>([]);
+  const [commandsEnabled, setCommandsEnabled] = useState<boolean>(true);
+  const [cmdHistory, setCmdHistory] = useState<TelegramCommandLog[]>([]);
+  const [cmdStatus, setCmdStatus] = useState("");
   const [outboxStatus, setOutboxStatus] = useState("");
   const [logStatus, setLogStatus] = useState("");
   const [cfg, setCfg] = useState<{
@@ -48,6 +57,7 @@ export default function NotificationsPage() {
   const [err, setErr] = useState<string | null>(null);
   const [loadingOutbox, setLoadingOutbox] = useState(true);
   const [loadingLogs, setLoadingLogs] = useState(true);
+  const [loadingCmdHistory, setLoadingCmdHistory] = useState(true);
   const [bulkBusy, setBulkBusy] = useState(false);
 
   const [outboxSort, setOutboxSort] = useState<SortState<OutboxSortKey> | null>({
@@ -95,15 +105,40 @@ export default function NotificationsPage() {
     }
   }, [logStatus, logSort]);
 
+  const loadCmdHistory = useCallback(async () => {
+    setLoadingCmdHistory(true);
+    try {
+      const sp = new URLSearchParams();
+      if (cmdStatus) sp.set("status", cmdStatus);
+      const rows = await apiFetch<TelegramCommandLog[]>(
+        `/api/v1/notifications/command-history?${sp.toString()}`
+      );
+      setCmdHistory(rows);
+    } catch {
+      // Non-fatal if command history endpoint is empty or unavailable
+    } finally {
+      setLoadingCmdHistory(false);
+    }
+  }, [cmdStatus]);
+
   async function loadAll() {
     setErr(null);
     await Promise.all([
       loadLogs(),
       loadOutbox(),
+      loadCmdHistory(),
       apiFetch<{ telegram_token_configured: boolean; telegram_chat_id_configured: boolean }>(
         "/api/v1/notifications/config-status"
       )
         .then(setCfg)
+        .catch(() => { }),
+      apiFetch<{ enabled: boolean; commands: TelegramCommandInfo[] }>(
+        "/api/v1/notifications/commands"
+      )
+        .then((res) => {
+          setCommandsEnabled(Boolean(res.enabled));
+          setCommands(res.commands || []);
+        })
         .catch(() => { }),
     ]);
   }
@@ -113,6 +148,14 @@ export default function NotificationsPage() {
       "/api/v1/notifications/config-status"
     )
       .then(setCfg)
+      .catch(() => { });
+    apiFetch<{ enabled: boolean; commands: TelegramCommandInfo[] }>(
+      "/api/v1/notifications/commands"
+    )
+      .then((res) => {
+        setCommandsEnabled(Boolean(res.enabled));
+        setCommands(res.commands || []);
+      })
       .catch(() => { });
   }, []);
 
@@ -124,7 +167,11 @@ export default function NotificationsPage() {
     void loadLogs();
   }, [loadLogs]);
 
-  const loading = loadingOutbox || loadingLogs;
+  useEffect(() => {
+    void loadCmdHistory();
+  }, [loadCmdHistory]);
+
+  const loading = loadingOutbox || loadingLogs || loadingCmdHistory;
 
   const outboxIds = useMemo(() => outbox.map((i) => i.id), [outbox]);
   const outboxSelection = useMemo(
@@ -163,20 +210,11 @@ export default function NotificationsPage() {
 
   async function handleRetry(id: number) {
     setErr(null);
-    // #region agent log
-    fetch('http://127.0.0.1:7365/ingest/2dab4fb2-9c3a-43a3-ba56-b5c49369b7fe', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Debug-Session-Id': '13ccb2' }, body: JSON.stringify({ sessionId: '13ccb2', runId: 'pre-fix', hypothesisId: 'D', location: 'notifications/page.tsx:handleRetry:start', message: 'User clicked Retry', data: { outboxId: id }, timestamp: Date.now() }) }).catch(() => { });
-    // #endregion
     try {
-      const res = await apiFetch<Record<string, unknown>>(`/api/v1/notifications/outbox/${id}/retry`, { method: "POST" });
-      // #region agent log
-      fetch('http://127.0.0.1:7365/ingest/2dab4fb2-9c3a-43a3-ba56-b5c49369b7fe', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Debug-Session-Id': '13ccb2' }, body: JSON.stringify({ sessionId: '13ccb2', runId: 'pre-fix', hypothesisId: 'A,D', location: 'notifications/page.tsx:handleRetry:ok', message: 'Retry API succeeded', data: { outboxId: id, res }, timestamp: Date.now() }) }).catch(() => { });
-      // #endregion
+      await apiFetch(`/api/v1/notifications/outbox/${id}/retry`, { method: "POST" });
       toast.success(`Queued retry for outbox #${id}.`);
       await loadAll();
     } catch (error) {
-      // #region agent log
-      fetch('http://127.0.0.1:7365/ingest/2dab4fb2-9c3a-43a3-ba56-b5c49369b7fe', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Debug-Session-Id': '13ccb2' }, body: JSON.stringify({ sessionId: '13ccb2', runId: 'pre-fix', hypothesisId: 'D', location: 'notifications/page.tsx:handleRetry:err', message: 'Retry API failed', data: { outboxId: id, error: error instanceof Error ? error.message : String(error) }, timestamp: Date.now() }) }).catch(() => { });
-      // #endregion
       toast.error(error instanceof ApiError ? error.message : `Failed to retry outbox #${id}.`);
     }
   }
@@ -378,8 +416,8 @@ export default function NotificationsPage() {
                       <tr
                         key={item.id}
                         className={`transition-colors duration-100 ${isSelected
-                            ? "bg-[var(--signal-soft)]/55 hover:bg-[var(--signal-soft)]/75"
-                            : "hover:bg-[var(--surface-subtle)]/50"
+                          ? "bg-[var(--signal-soft)]/55 hover:bg-[var(--signal-soft)]/75"
+                          : "hover:bg-[var(--surface-subtle)]/50"
                           }`}
                       >
                         <td className="px-4 py-3">
@@ -490,6 +528,9 @@ export default function NotificationsPage() {
                     direction={logSort?.key === "sent_at" ? logSort.direction : null}
                     onSort={() => setLogSort((s) => toggleSort(s, "sent_at"))}
                   />
+                  <th scope="col" className="px-4 py-3 font-medium">
+                    Job / Alert
+                  </th>
                   <SortableTh
                     label="Status"
                     direction={logSort?.key === "status" ? logSort.direction : null}
@@ -514,10 +555,10 @@ export default function NotificationsPage() {
               </thead>
               <tbody className="divide-y divide-[var(--border)]">
                 {loadingLogs && logs.length === 0 ? (
-                  <TableSkeleton rows={4} cols={6} />
+                  <TableSkeleton rows={4} cols={7} />
                 ) : logs.length === 0 ? (
                   <tr>
-                    <td colSpan={6}>
+                    <td colSpan={7}>
                       <EmptyState
                         title="No delivery attempts logged yet"
                         description="Click Send test alert to verify Telegram delivery end to end."
@@ -527,12 +568,16 @@ export default function NotificationsPage() {
                 ) : (
                   logs.map((log) => {
                     const isSelected = selectedLogIds.has(log.id);
+                    const jobLabel =
+                      log.company_name && log.job_title
+                        ? `${log.company_name} — ${log.job_title}`
+                        : log.job_title || (log.job_posting_id ? `Job #${log.job_posting_id}` : "Test / System alert");
                     return (
                       <tr
                         key={log.id}
                         className={`transition-colors duration-100 ${isSelected
-                            ? "bg-[var(--signal-soft)]/55 hover:bg-[var(--signal-soft)]/75"
-                            : "hover:bg-[var(--surface-subtle)]/50"
+                          ? "bg-[var(--signal-soft)]/55 hover:bg-[var(--signal-soft)]/75"
+                          : "hover:bg-[var(--surface-subtle)]/50"
                           }`}
                       >
                         <td className="px-4 py-3">
@@ -546,6 +591,19 @@ export default function NotificationsPage() {
                         </td>
                         <td className="px-4 py-3 font-mono text-xs text-[var(--ink-muted)] tabular-nums whitespace-nowrap">
                           {formatIST(log.sent_at)}
+                        </td>
+                        <td className="px-4 py-3 max-w-[260px]">
+                          {log.job_posting_id ? (
+                            <Link
+                              href={`/jobs/${log.job_posting_id}`}
+                              className="text-[var(--ink)] hover:text-[var(--signal)] hover:underline font-medium block truncate"
+                              title={jobLabel}
+                            >
+                              {jobLabel}
+                            </Link>
+                          ) : (
+                            <span className="text-xs text-[var(--ink-muted)]">{jobLabel}</span>
+                          )}
                         </td>
                         <td className="px-4 py-3">
                           <StatusPill status={log.status} />
@@ -565,6 +623,142 @@ export default function NotificationsPage() {
                       </tr>
                     );
                   })
+                )}
+              </tbody>
+            </table>
+          </div>
+        </Card>
+
+        <Card className="overflow-hidden">
+          <CardHeader
+            title={`Telegram bot commands (${commands.length})`}
+            description="Interactive commands you can send directly to your configured Telegram bot"
+            action={
+              <StatusPill
+                status={commandsEnabled ? "online" : "paused"}
+                label={commandsEnabled ? "Commands enabled" : "Commands disabled"}
+              />
+            }
+          />
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm text-left">
+              <thead className="bg-[var(--surface-subtle)] border-b border-[var(--border)] text-xs font-medium text-[var(--ink-secondary)]">
+                <tr>
+                  <th scope="col" className="px-4 py-3 font-medium">Command</th>
+                  <th scope="col" className="px-4 py-3 font-medium">Syntax</th>
+                  <th scope="col" className="px-4 py-3 font-medium">Description</th>
+                  <th scope="col" className="px-4 py-3 font-medium">Example</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[var(--border)]">
+                {commands.length === 0 ? (
+                  <tr>
+                    <td colSpan={4}>
+                      <EmptyState
+                        title="No commands loaded"
+                        description="Refresh to load available Telegram bot commands."
+                      />
+                    </td>
+                  </tr>
+                ) : (
+                  commands.map((item) => (
+                    <tr key={item.command} className="hover:bg-[var(--surface-subtle)]/50">
+                      <td className="px-4 py-3 font-mono text-xs font-semibold text-[var(--signal)] whitespace-nowrap">
+                        {item.command}
+                      </td>
+                      <td className="px-4 py-3 font-mono text-xs text-[var(--ink)] whitespace-nowrap">
+                        {item.syntax}
+                      </td>
+                      <td className="px-4 py-3 text-xs text-[var(--ink-secondary)]">
+                        {item.description}
+                      </td>
+                      <td className="px-4 py-3 font-mono text-xs text-[var(--ink-muted)] whitespace-nowrap">
+                        {item.example}
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        </Card>
+
+        <Card className="overflow-hidden">
+          <CardHeader
+            title={`Telegram command history (${cmdHistory.length})`}
+            description="Recent interactive commands received from your Telegram chat"
+            action={
+              <div className="w-36">
+                <Select
+                  aria-label="Filter command history by status"
+                  value={cmdStatus}
+                  onChange={(e) => setCmdStatus(e.target.value)}
+                  className="py-1.5 text-xs"
+                >
+                  <option value="">All statuses</option>
+                  <option value="ok">OK</option>
+                  <option value="unknown">Unknown</option>
+                  <option value="failed">Failed</option>
+                </Select>
+              </div>
+            }
+          />
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm text-left">
+              <thead className="bg-[var(--surface-subtle)] border-b border-[var(--border)] text-xs font-medium text-[var(--ink-secondary)]">
+                <tr>
+                  <th scope="col" className="px-4 py-3 font-medium">Time (IST)</th>
+                  <th scope="col" className="px-4 py-3 font-medium">Command</th>
+                  <th scope="col" className="px-4 py-3 font-medium">Input</th>
+                  <th scope="col" className="px-4 py-3 font-medium">Status</th>
+                  <th scope="col" className="px-4 py-3 font-medium">Replies</th>
+                  <th scope="col" className="px-4 py-3 font-medium">Response / Error</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[var(--border)]">
+                {loadingCmdHistory && cmdHistory.length === 0 ? (
+                  <TableSkeleton rows={3} cols={6} />
+                ) : cmdHistory.length === 0 ? (
+                  <tr>
+                    <td colSpan={6}>
+                      <EmptyState
+                        title="No Telegram commands recorded yet"
+                        description="Send /latest, /status, or /help to your Telegram bot to see command history here."
+                      />
+                    </td>
+                  </tr>
+                ) : (
+                  cmdHistory.map((item) => (
+                    <tr key={item.id} className="hover:bg-[var(--surface-subtle)]/50">
+                      <td className="px-4 py-3 font-mono text-xs text-[var(--ink-muted)] tabular-nums whitespace-nowrap">
+                        {formatIST(item.created_at)}
+                      </td>
+                      <td className="px-4 py-3 font-mono text-xs font-semibold text-[var(--signal)] whitespace-nowrap">
+                        {item.command}
+                      </td>
+                      <td className="px-4 py-3 font-mono text-xs text-[var(--ink)] max-w-[200px] truncate" title={item.raw_text}>
+                        {item.raw_text}
+                      </td>
+                      <td className="px-4 py-3">
+                        <StatusPill status={item.status === "ok" ? "sent" : item.status === "unknown" ? "warn" : "failed"} label={item.status} />
+                      </td>
+                      <td className="px-4 py-3 font-mono text-xs tabular-nums text-[var(--ink-secondary)]">
+                        {item.replies_sent}
+                      </td>
+                      <td className="px-4 py-3 text-xs text-[var(--ink-secondary)] max-w-[320px]">
+                        {item.error_message ? (
+                          <ErrorDetailButton
+                            error={item.error_message}
+                            title={`Command ${item.command} error`}
+                          />
+                        ) : (
+                          <span className="block truncate" title={item.response_preview || ""}>
+                            {item.response_preview || "—"}
+                          </span>
+                        )}
+                      </td>
+                    </tr>
+                  ))
                 )}
               </tbody>
             </table>

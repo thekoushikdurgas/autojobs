@@ -346,7 +346,7 @@ async def deliver_tailored_run_to_telegram(
     tex_sent = False
     async with httpx.AsyncClient(timeout=30.0) as client:
         if clean_pdf.exists():
-            ok, _, _, err = await send_telegram_document(
+            ok, http_status, msg_id, err = await send_telegram_document(
                 str(clean_pdf),
                 filename=f"{base_name}.pdf",
                 caption=caption,
@@ -356,6 +356,19 @@ async def deliver_tailored_run_to_telegram(
                 client=client,
             )
             pdf_sent = ok
+            db.add(
+                NotificationLog(
+                    owner_id=user_id,
+                    outbox_id=None,
+                    job_posting_id=job_posting_id,
+                    channel="telegram",
+                    status="sent" if ok else "failed",
+                    http_status=http_status,
+                    external_message_id=msg_id,
+                    error_message=err,
+                    sent_at=utcnow(),
+                )
+            )
             if not ok:
                 logger.warning("[Telegram] Tailored PDF delivery failed: %s", err)
 
@@ -366,7 +379,7 @@ async def deliver_tailored_run_to_telegram(
             )
             if job_posting_id is not None:
                 tex_caption += f"\n<b>Job ID:</b> <code>{job_posting_id}</code>"
-            ok, _, _, err = await send_telegram_document(
+            ok, http_status, msg_id, err = await send_telegram_document(
                 str(clean_tex),
                 filename=f"{base_name}.tex",
                 caption=tex_caption if pdf_sent else caption,
@@ -376,6 +389,19 @@ async def deliver_tailored_run_to_telegram(
                 client=client,
             )
             tex_sent = ok
+            db.add(
+                NotificationLog(
+                    owner_id=user_id,
+                    outbox_id=None,
+                    job_posting_id=job_posting_id,
+                    channel="telegram",
+                    status="sent" if ok else "failed",
+                    http_status=http_status,
+                    external_message_id=msg_id,
+                    error_message=err,
+                    sent_at=utcnow(),
+                )
+            )
             if not ok:
                 logger.warning("[Telegram] Tailored LaTeX delivery failed: %s", err)
 
