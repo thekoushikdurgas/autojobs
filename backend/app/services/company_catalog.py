@@ -752,17 +752,19 @@ async def remediate_failing_sources(
         if host.startswith("www."):
             host = host[4:]
 
-        # 1. Defunct / acquired domain cleanup
+        # 1. Defunct / acquired domain cleanup (skip already-disabled unless deleting)
         if host in DEFUNCT_DOMAINS:
-            defunct_handled += 1
-            if not dry_run:
-                if delete_defunct:
-                    await db.delete(comp)
-                else:
-                    comp.is_enabled = False
-                    for s in comp.sources:
-                        s.is_enabled = False
-                    comp.notes = f"Defunct/acquired domain ({host}) — disabled by remediate-sources"
+            already_disabled = (not comp.is_enabled) and all(not s.is_enabled for s in comp.sources)
+            if delete_defunct or not already_disabled:
+                defunct_handled += 1
+                if not dry_run:
+                    if delete_defunct:
+                        await db.delete(comp)
+                    else:
+                        comp.is_enabled = False
+                        for s in comp.sources:
+                            s.is_enabled = False
+                        comp.notes = f"Defunct/acquired domain ({host}) — disabled by remediate-sources"
             continue
 
         # 2. Curated ATS / canonical URL migrations

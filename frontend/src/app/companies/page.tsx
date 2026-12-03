@@ -36,6 +36,7 @@ import {
   toggleSort,
   type SortState,
 } from "@/lib/table";
+import { companyHasLiveError } from "@/lib/company-status";
 import type { Company, ImportReport } from "@/lib/types";
 
 const PAGE_SIZE = 50;
@@ -83,12 +84,10 @@ export default function CompaniesPage() {
     void load();
   }, []);
 
-  const hasError = (c: Company) =>
-    c.sources.some((s) => Boolean(s.last_error) || s.consecutive_failures > 0);
-
   const activeCount = useMemo(() => companies.filter((c) => c.is_enabled).length, [companies]);
   const pausedCount = companies.length - activeCount;
-  const errorCount = useMemo(() => companies.filter(hasError).length, [companies]);
+  // Errors chip = live failures only (enabled company + enabled source), not paused sticky history.
+  const errorCount = useMemo(() => companies.filter(companyHasLiveError).length, [companies]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -96,7 +95,7 @@ export default function CompaniesPage() {
       .filter((c) => {
         if (statusFilter === "active" && !c.is_enabled) return false;
         if (statusFilter === "paused" && c.is_enabled) return false;
-        if (statusFilter === "error" && !hasError(c)) return false;
+        if (statusFilter === "error" && !companyHasLiveError(c)) return false;
         const src = c.sources[0];
         const srcType = src?.source_type || "";
         if (adapterFilter && srcType !== adapterFilter) return false;
@@ -226,8 +225,7 @@ export default function CompaniesPage() {
         )
       );
       toast.success(
-        `Queued immediate monitoring check for ${selectedCompanies.length} selected ${
-          selectedCompanies.length === 1 ? "company" : "companies"
+        `Queued immediate monitoring check for ${selectedCompanies.length} selected ${selectedCompanies.length === 1 ? "company" : "companies"
         }.`
       );
       setSelectedIds(new Set());
@@ -251,8 +249,7 @@ export default function CompaniesPage() {
         )
       );
       toast.success(
-        `${enabled ? "Resumed" : "Paused"} ${selectedCompanies.length} selected ${
-          selectedCompanies.length === 1 ? "company" : "companies"
+        `${enabled ? "Resumed" : "Paused"} ${selectedCompanies.length} selected ${selectedCompanies.length === 1 ? "company" : "companies"
         }.`
       );
       setSelectedIds(new Set());
@@ -530,11 +527,10 @@ export default function CompaniesPage() {
                   return (
                     <tr
                       key={c.id}
-                      className={`transition-colors duration-100 ${
-                        isSelected
+                      className={`transition-colors duration-100 ${isSelected
                           ? "bg-[var(--signal-soft)]/55 hover:bg-[var(--signal-soft)]/75"
                           : "hover:bg-[var(--surface-subtle)]/60"
-                      }`}
+                        }`}
                     >
                       <td className="px-4 py-3.5">
                         <IndeterminateCheckbox

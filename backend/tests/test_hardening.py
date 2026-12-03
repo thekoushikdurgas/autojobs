@@ -518,3 +518,76 @@ async def test_remediate_failing_sources_dry_run_and_apply(db_session):
     assert intel.is_enabled is True
     assert fox.is_enabled is False
     assert fox_src.is_enabled is False
+
+    # Idempotent: already-migrated Intel should not re-count as a curated migration
+    # once source_url/type match curated and last_error is cleared.
+    second = await remediate_failing_sources(db_session, dry_run=False)
+    assert second["migrated_curated"] == 0
+    assert second["defunct_handled"] == 0
+
+
+@pytest.mark.asyncio
+async def test_auto_pause_unverified_generic_html_waf_429_like_ametek(db_session):
+    """Never-succeeded generic_html stuck on HTTP 429 pauses after threshold (Ametek-shaped)."""
+    from app.services.maintenance_service import auto_pause_failing_companies, should_auto_pause_source
+
+    pause, reason = should_auto_pause_source(
+        "TransientHTTPError: HTTP 429 from https://ametek.com/careers",
+        3,
+        source_type="generic_html",
+        never_succeeded=True,
+    )
+    assert pause is True
+    assert reason == "unverified_generic_html_waf_429"
+
+    co = await create_company(
+        db_session,
+        name="AmetekLike",
+        careers_url="https://ametek-like.example.com/careers",
+        source_type="generic_html",
+    )
+    co.sources[0].consecutive_failures = 3
+    co.sources[0].last_success_at = None
+    co.sources[0].last_error = "TransientHTTPError: HTTP 429 from https://ametek-like.example.com/careers"
+    await db_session.flush()
+
+    report = await auto_pause_failing_companies(
+        db_session, auto_pause_on_hard_error=True, transient_failure_threshold=3
+    )
+    assert report["paused_companies"] >= 1
+    assert co.is_enabled is False
+    assert co.sources[0].is_enabled is False
+
+
+@pytest.mark.asyncio
+async def test_check_now_enqueues_source_ids(api_client, db_session, monkeypatch):
+    from app.services.company_service import create_company
+
+    company = await create_company(
+        db_session,
+        name="CheckNowCo",
+        careers_url="https://checknow.example.com/careers",
+        source_type="generic_html",
+    )
+    await db_session.commit()
+
+    queued: list[int] = []
+
+    class _FakeDelay:
+        @staticmethod
+        def delay(source_id: int) -> None:
+            queued.append(source_id)
+
+    monkeypatch.setattr("app.workers.monitor_tasks.monitor_company_source", _FakeDelay)
+
+    login = await api_client.post(
+        "/api/v1/auth/login",
+        json={"username": "admin", "password": "SuperSecret123!"},
+    )
+    assert login.status_code == 200
+
+    resp = await api_client.post(f"/api/v1/companies/{company.id}/check-now")
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["queued_source_ids"] == [company.sources[0].id]
+    assert queued == [company.sources[0].id]

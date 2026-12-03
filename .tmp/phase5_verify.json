@@ -1,0 +1,79 @@
+{
+  "before_audit": {
+    "errors_sticky": 439,
+    "failing_sources": 22,
+    "active": 606
+  },
+  "after": {
+    "total": 1023,
+    "active": 612,
+    "paused": 411,
+    "errors_sticky_old_metric": 418,
+    "errors_live_new_metric": 8,
+    "failing_sources_overview": 8,
+    "worker_heartbeat": {
+      "alive": true,
+      "last_heartbeat": "2026-12-03T01:05:03.671798+00:00",
+      "workers": {
+        "monitor": {
+          "alive": true,
+          "last_heartbeat": "2026-12-03T01:05:03.671798+00:00"
+        },
+        "process": {
+          "alive": false,
+          "last_heartbeat": null
+        }
+      }
+    }
+  },
+  "live_failing_companies": [
+    {
+      "name": "Broadridge Financial Solutions",
+      "adapter": "generic_html",
+      "error": "TransientHTTPError: HTTP 429 from https://broadridge.com/careers",
+      "last_success": "2026-11-27T16:38:56.651419Z"
+    },
+    {
+      "name": "Farmers Insurance Exchange",
+      "adapter": "generic_html",
+      "error": "ReadTimeout: ",
+      "last_success": "2026-11-29T16:42:41.504500Z"
+    },
+    {
+      "name": "Flowers Foods",
+      "adapter": "generic_html",
+      "error": "RemoteProtocolError: Server disconnected without sending a response.",
+      "last_success": "2026-11-28T09:59:31.374835Z"
+    },
+    {
+      "name": "General Motors",
+      "adapter": "workday",
+      "error": "TransientHTTPError: HTTP 429 from https://generalmotors.wd5.myworkdayjobs.com/wday/cxs/generalmotors",
+      "last_success": "2026-12-03T00:43:37.456286Z"
+    },
+    {
+      "name": "IHS",
+      "adapter": "generic_html",
+      "error": "TransientHTTPError: HTTP 429 from https://ihs.com/careers",
+      "last_success": "2026-11-27T16:43:35.323861Z"
+    },
+    {
+      "name": "PNC Financial Services Group",
+      "adapter": "generic_html",
+      "error": "ReadTimeout: ",
+      "last_success": "2026-11-29T13:32:09.998878Z"
+    },
+    {
+      "name": "Prudential Financial",
+      "adapter": "generic_html",
+      "error": "TransientHTTPError: HTTP 429 from https://prudential.com/careers",
+      "last_success": "2026-11-28T06:55:27.742432Z"
+    },
+    {
+      "name": "Stanley Black & Decker",
+      "adapter": "generic_html",
+      "error": "ReadTimeout: ",
+      "last_success": "2026-11-29T13:49:37.335938Z"
+    }
+  ]
+}

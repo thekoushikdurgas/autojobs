@@ -1,0 +1,554 @@
+{
+  "connect_error": [
+    {
+      "name": "A. Schulman",
+      "adapter": "generic_html",
+      "enabled": false,
+      "failures": 1,
+      "last_success": null,
+      "url": "https://aschulman.com/careers",
+      "error": "ConnectError: All connection attempts failed"
+    },
+    {
+      "name": "AGL Resources",
+      "adapter": "generic_html",
+      "enabled": false,
+      "failures": 1,
+      "last_success": null,
+      "url": "https://aglresources.com/careers",
+      "error": "ConnectError: [Errno -5] No address associated with hostname"
+    },
+    {
+      "name": "AK Steel Holding",
+      "adapter": "generic_html",
+      "enabled": false,
+      "failures": 1,
+      "last_success": null,
+      "url": "https://aksteel.com/careers",
+      "error": "ConnectError: [Errno -5] No address associated with hostname"
+    },
+    {
+      "name": "ANN",
+      "adapter": "generic_html",
+      "enabled": false,
+      "failures": 1,
+      "last_success": null,
+      "url": "https://anninc.com/careers",
+      "error": "ConnectTimeout: "
+    },
+    {
+      "name": "Aleris",
+      "adapter": "generic_html",
+      "enabled": false,
+      "failures": 1,
+      "last_success": null,
+      "url": "https://aleris.com/careers",
+      "error": "ConnectError: [SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: Hostname mismatch, certificate is not valid for 'aleris.com'. (_ssl.c:1011)"
+    },
+    {
+      "name": "Alliance Data Systems",
+      "adapter": "generic_html",
+      "enabled": false,
+      "failures": 1,
+      "last_success": null,
+      "url": "https://alliancedata.com/careers",
+      "error": "ConnectError: [SSL: TLSV1_UNRECOGNIZED_NAME] tlsv1 unrecognized name (_ssl.c:1011)"
+    },
+    {
+      "name": "Alliance Holdings",
+      "adapter": "generic_html",
+      "enabled": false,
+      "failures": 1,
+      "last_success": null,
+      "url": "https://ahgp.com/careers",
+      "error": "ConnectError: [Errno -5] No address associated with hostname"
+    },
+    {
+      "name": "Alliance One International",
+      "adapter": "generic_html",
+      "enabled": false,
+      "failures": 1,
+      "last_success": null,
+      "url": "https://aointl.com/careers",
+      "error": "ConnectError: [Errno -5] No address associated with hostname"
+    }
+  ],
+  "HTTP_403_forbidden": [
+    {
+      "name": "ABM Industries",
+      "adapter": "generic_html",
+      "enabled": false,
+      "failures": 1,
+      "last_success": "2026-11-29T15:16:26.695922Z",
+      "url": "https://abm.com/careers",
+      "error": "HTTPStatusError: Client error '403 Forbidden' for url 'https://abm.com/careers'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/403"
+    },
+    {
+      "name": "ADT",
+      "adapter": "generic_html",
+      "enabled": false,
+      "failures": 1,
+      "last_success": null,
+      "url": "https://adt.com/careers",
+      "error": "HTTPStatusError: Client error '403 Forbidden' for url 'https://www.adt.com/careers'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/403"
+    },
+    {
+      "name": "Acuity Brands",
+      "adapter": "generic_html",
+      "enabled": false,
+      "failures": 1,
+      "last_success": null,
+      "url": "https://acuitybrands.com/careers",
+      "error": "HTTPStatusError: Client error '403 Forbidden' for url 'https://www.acuitybrands.com/careers'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/40"
+    },
+    {
+      "name": "Aflac",
+      "adapter": "generic_html",
+      "enabled": false,
+      "failures": 1,
+      "last_success": "2026-11-29T12:56:53.969378Z",
+      "url": "https://aflac.com/careers",
+      "error": "HTTPStatusError: Client error '403 Forbidden' for url 'https://aflac.com/careers'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/403"
+    },
+    {
+      "name": "Agilent Technologies",
+      "adapter": "generic_html",
+      "enabled": false,
+      "failures": 1,
+      "last_success": null,
+      "url": "https://agilent.com/careers",
+      "error": "HTTPStatusError: Client error '403 Forbidden' for url 'https://www.agilent.com/careers'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/403"
+    },
+    {
+      "name": "Alliant Energy",
+      "adapter": "generic_html",
+      "enabled": false,
+      "failures": 1,
+      "last_success": null,
+      "url": "https://alliantenergy.com/careers",
+      "error": "HTTPStatusError: Client error '403 Forbidden' for url 'https://alliantenergy.com/careers'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/403"
+    },
+    {
+      "name": "American Airlines Group",
+      "adapter": "generic_html",
+      "enabled": false,
+      "failures": 1,
+      "last_success": null,
+      "url": "https://aa.com/careers",
+      "error": "HTTPStatusError: Client error '403 Forbidden' for url 'https://aa.com/careers'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/403"
+    },
+    {
+      "name": "American Financial Group",
+      "adapter": "generic_html",
+      "enabled": false,
+      "failures": 1,
+      "last_success": null,
+      "url": "https://afginc.com/careers",
+      "error": "HTTPStatusError: Client error '403 Forbidden' for url 'https://www.afginc.com/'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/403"
+    }
+  ],
+  "HTTP_404": [
+    {
+      "name": "A-Mark Precious Metals",
+      "adapter": "generic_html",
+      "enabled": false,
+      "failures": 1,
+      "last_success": null,
+      "url": "https://amark.com/careers",
+      "error": "HTTPStatusError: Client error '404 Not Found' for url 'https://www.amark.com/careers'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/404"
+    },
+    {
+      "name": "AGCO",
+      "adapter": "generic_html",
+      "enabled": false,
+      "failures": 1,
+      "last_success": null,
+      "url": "https://agcocorp.com/careers",
+      "error": "HTTPStatusError: Client error '404 Not Found' for url 'https://www.agcocorp.com/careers'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/404"
+    },
+    {
+      "name": "Aaron's",
+      "adapter": "generic_html",
+      "enabled": false,
+      "failures": 1,
+      "last_success": null,
+      "url": "https://aarons.com/careers",
+      "error": "HTTPStatusError: Client error '404 Not Found' for url 'https://www.aarons.com/careers'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/404"
+    },
+    {
+      "name": "Adams Resources & Energy",
+      "adapter": "generic_html",
+      "enabled": false,
+      "failures": 1,
+      "last_success": null,
+      "url": "https://adamsresources.com/careers",
+      "error": "HTTPStatusError: Client error '404 Not Found' for url 'https://www.adamsresources.com/careers'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/"
+    },
+    {
+      "name": "Aetna",
+      "adapter": "generic_html",
+      "enabled": false,
+      "failures": 1,
+      "last_success": null,
+      "url": "https://aetna.com/careers",
+      "error": "HTTPStatusError: Client error '404 Not Found' for url 'https://www.aetna.com/careers'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/404"
+    },
+    {
+      "name": "Alere",
+      "adapter": "generic_html",
+      "enabled": false,
+      "failures": 1,
+      "last_success": null,
+      "url": "https://alere.com/careers",
+      "error": "HTTPStatusError: Client error '404 Not Found' for url 'https://alere.com/careers'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/404"
+    },
+    {
+      "name": "Alexion Pharmaceuticals",
+      "adapter": "generic_html",
+      "enabled": false,
+      "failures": 1,
+      "last_success": null,
+      "url": "https://alexion.com/careers",
+      "error": "HTTPStatusError: Client error '404 Not Found' for url 'https://alexion.com/careers'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/404"
+    },
+    {
+      "name": "Alleghany",
+      "adapter": "generic_html",
+      "enabled": false,
+      "failures": 1,
+      "last_success": null,
+      "url": "https://alleghany.com/careers",
+      "error": "HTTPStatusError: Client error '404 Not Found' for url 'https://alleghany.com/careers/'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/404"
+    }
+  ],
+  "timeout": [
+    {
+      "name": "Best Buy",
+      "adapter": "generic_html",
+      "enabled": false,
+      "failures": 1,
+      "last_success": null,
+      "url": "https://bestbuy.com/careers",
+      "error": "ReadTimeout: "
+    },
+    {
+      "name": "Farmers Insurance Exchange",
+      "adapter": "generic_html",
+      "enabled": true,
+      "failures": 1,
+      "last_success": "2026-11-29T16:42:41.504500Z",
+      "url": "https://farmers.com/careers",
+      "error": "ReadTimeout: "
+    },
+    {
+      "name": "KeyCorp",
+      "adapter": "generic_html",
+      "enabled": false,
+      "failures": 1,
+      "last_success": null,
+      "url": "https://key.com/careers",
+      "error": "ReadTimeout: "
+    },
+    {
+      "name": "MGM Resorts International",
+      "adapter": "generic_html",
+      "enabled": false,
+      "failures": 1,
+      "last_success": null,
+      "url": "https://mgmresorts.com/careers",
+      "error": "ReadTimeout: "
+    },
+    {
+      "name": "PNC Financial Services Group",
+      "adapter": "generic_html",
+      "enabled": true,
+      "failures": 1,
+      "last_success": "2026-11-29T13:32:09.998878Z",
+      "url": "https://pnc.com/careers",
+      "error": "ReadTimeout: "
+    },
+    {
+      "name": "Raymond James Financial",
+      "adapter": "generic_html",
+      "enabled": false,
+      "failures": 1,
+      "last_success": null,
+      "url": "https://raymondjames.com/careers",
+      "error": "ReadTimeout: "
+    },
+    {
+      "name": "Sigma-Aldrich",
+      "adapter": "generic_html",
+      "enabled": false,
+      "failures": 1,
+      "last_success": null,
+      "url": "https://sigma-aldrich.com/careers",
+      "error": "ReadTimeout: "
+    },
+    {
+      "name": "Stanley Black & Decker",
+      "adapter": "generic_html",
+      "enabled": true,
+      "failures": 1,
+      "last_success": "2026-11-29T13:49:37.335938Z",
+      "url": "https://stanleyblackanddecker.com/careers",
+      "error": "ReadTimeout: "
+    }
+  ],
+  "HTTP_429_rate_limit": [
+    {
+      "name": "Ametek",
+      "adapter": "generic_html",
+      "enabled": true,
+      "failures": 1,
+      "last_success": null,
+      "url": "https://ametek.com/careers",
+      "error": "TransientHTTPError: HTTP 429 from https://ametek.com/careers"
+    },
+    {
+      "name": "Asbury Automotive Group",
+      "adapter": "generic_html",
+      "enabled": true,
+      "failures": 1,
+      "last_success": null,
+      "url": "https://asburyauto.com/careers",
+      "error": "TransientHTTPError: HTTP 429 from https://asburyauto.com/careers"
+    },
+    {
+      "name": "Broadridge Financial Solutions",
+      "adapter": "generic_html",
+      "enabled": true,
+      "failures": 1,
+      "last_success": "2026-11-27T16:38:56.651419Z",
+      "url": "https://broadridge.com/careers",
+      "error": "TransientHTTPError: HTTP 429 from https://broadridge.com/careers"
+    },
+    {
+      "name": "Constellation Brands",
+      "adapter": "generic_html",
+      "enabled": true,
+      "failures": 1,
+      "last_success": null,
+      "url": "https://cbrands.com/careers",
+      "error": "TransientHTTPError: HTTP 429 from https://cbrands.com/careers"
+    },
+    {
+      "name": "Cracker Barrel Old Country Store",
+      "adapter": "generic_html",
+      "enabled": true,
+      "failures": 1,
+      "last_success": null,
+      "url": "https://crackerbarrel.com/careers",
+      "error": "TransientHTTPError: HTTP 429 from https://crackerbarrel.com/careers"
+    },
+    {
+      "name": "IHS",
+      "adapter": "generic_html",
+      "enabled": true,
+      "failures": 1,
+      "last_success": "2026-11-27T16:43:35.323861Z",
+      "url": "https://ihs.com/careers",
+      "error": "TransientHTTPError: HTTP 429 from https://ihs.com/careers"
+    },
+    {
+      "name": "Intuit",
+      "adapter": "generic_html",
+      "enabled": true,
+      "failures": 1,
+      "last_success": "2026-11-30T07:47:46.972076Z",
+      "url": "https://intuit.com/careers",
+      "error": "TransientHTTPError: HTTP 429 from https://intuit.com/careers"
+    },
+    {
+      "name": "Iron Mountain",
+      "adapter": "generic_html",
+      "enabled": true,
+      "failures": 1,
+      "last_success": null,
+      "url": "https://ironmountain.com/careers",
+      "error": "TransientHTTPError: HTTP 429 from https://ironmountain.com/careers"
+    }
+  ],
+  "HTTP_5xx": [
+    {
+      "name": "Envision Healthcare Holdings",
+      "adapter": "generic_html",
+      "enabled": false,
+      "failures": 1,
+      "last_success": null,
+      "url": "https://evhc.net/careers",
+      "error": "TransientHTTPError: HTTP 500 from https://evhc.net/careers"
+    },
+    {
+      "name": "PriceSmart",
+      "adapter": "generic_html",
+      "enabled": false,
+      "failures": 1,
+      "last_success": null,
+      "url": "https://pricesmart.com/careers",
+      "error": "TransientHTTPError: HTTP 500 from https://pricesmart.com/careers"
+    },
+    {
+      "name": "Tech Data",
+      "adapter": "generic_html",
+      "enabled": false,
+      "failures": 1,
+      "last_success": null,
+      "url": "https://techdata.com/careers",
+      "error": "TransientHTTPError: HTTP 503 from https://techdata.com/careers"
+    },
+    {
+      "name": "United States Steel",
+      "adapter": "generic_html",
+      "enabled": true,
+      "failures": 1,
+      "last_success": "2026-12-02T09:35:02.325425Z",
+      "url": "https://ussteel.com/careers",
+      "error": "TransientHTTPError: HTTP 503 from https://ussteel.com/careers"
+    }
+  ],
+  "read_error": [
+    {
+      "name": "Cameron International",
+      "adapter": "generic_html",
+      "enabled": true,
+      "failures": 1,
+      "last_success": "2026-12-01T12:24:45.211905Z",
+      "url": "https://c-a-m.com/careers",
+      "error": "ReadError: "
+    },
+    {
+      "name": "Cerner",
+      "adapter": "generic_html",
+      "enabled": false,
+      "failures": 1,
+      "last_success": null,
+      "url": "https://cerner.com/careers",
+      "error": "ReadError: "
+    },
+    {
+      "name": "Teradata",
+      "adapter": "generic_html",
+      "enabled": false,
+      "failures": 1,
+      "last_success": null,
+      "url": "https://teradata.com/careers",
+      "error": "ReadError: "
+    }
+  ],
+  "cloudflare_origin_down": [
+    {
+      "name": "Cimarex Energy",
+      "adapter": "generic_html",
+      "enabled": false,
+      "failures": 1,
+      "last_success": null,
+      "url": "https://cimarex.com/careers",
+      "error": "TransientHTTPError: HTTP 526 from https://cimarex.com/careers"
+    },
+    {
+      "name": "MDU Resources Group",
+      "adapter": "generic_html",
+      "enabled": false,
+      "failures": 1,
+      "last_success": "2026-12-02T23:55:11.914398Z",
+      "url": "https://mdu.com/careers",
+      "error": "TransientHTTPError: HTTP 522 from https://mdu.com/careers"
+    },
+    {
+      "name": "Maxim Integrated Products",
+      "adapter": "generic_html",
+      "enabled": false,
+      "failures": 1,
+      "last_success": null,
+      "url": "https://maximintegrated.com/careers",
+      "error": "TransientHTTPError: HTTP 522 from https://maximintegrated.com/careers"
+    }
+  ],
+  "other": [
+    {
+      "name": "Cooper-Standard Holdings",
+      "adapter": "generic_html",
+      "enabled": false,
+      "failures": 1,
+      "last_success": null,
+      "url": "https://cooperstandard.com/careers",
+      "error": "HTTPStatusError: Redirect response '307 Temporary Redirect' for url 'https://cooperstandard.com/careers'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HT"
+    },
+    {
+      "name": "Graybar Electric",
+      "adapter": "generic_html",
+      "enabled": true,
+      "failures": 1,
+      "last_success": "2026-12-01T13:04:41.776852Z",
+      "url": "https://graybar.com/careers",
+      "error": "TransientHTTPError: HTTP 525 from https://graybar.com/careers"
+    }
+  ],
+  "remote_disconnect": [
+    {
+      "name": "Flowers Foods",
+      "adapter": "generic_html",
+      "enabled": true,
+      "failures": 1,
+      "last_success": "2026-11-28T09:59:31.374835Z",
+      "url": "https://flowersfoods.com/careers",
+      "error": "RemoteProtocolError: Server disconnected without sending a response."
+    }
+  ],
+  "HTTP_406": [
+    {
+      "name": "KBR",
+      "adapter": "generic_html",
+      "enabled": false,
+      "failures": 1,
+      "last_success": "2026-11-30T09:58:16.712227Z",
+      "url": "https://kbr.com/careers",
+      "error": "HTTPStatusError: Client error '406 Not Acceptable' for url 'https://www.kbr.com/careers'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/406"
+    }
+  ],
+  "HTTP_401": [
+    {
+      "name": "State Farm Insurance Cos.",
+      "adapter": "generic_html",
+      "enabled": false,
+      "failures": 1,
+      "last_success": "2026-11-28T09:09:34.735407Z",
+      "url": "https://statefarm.com/careers",
+      "error": "HTTPStatusError: Client error '401 Unauthorized' for url 'https://www.statefarm.com/careers'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/40"
+    }
+  ],
+  "unsafe_url": [
+    {
+      "name": "Tesoro",
+      "adapter": "generic_html",
+      "enabled": false,
+      "failures": 1,
+      "last_success": null,
+      "url": "https://tsocorp.com/careers",
+      "error": "UnsafeURLError: Blocked non-public IP address: 1:1:1:1:1:1:1:1"
+    }
+  ],
+  "redirect_loop": [
+    {
+      "name": "Universal American",
+      "adapter": "generic_html",
+      "enabled": false,
+      "failures": 1,
+      "last_success": null,
+      "url": "https://universalamerican.com/careers",
+      "error": "TooManyRedirects: Exceeded maximum allowed redirects."
+    }
+  ],
+  "HTTP_422": [
+    {
+      "name": "Walmart",
+      "adapter": "workday",
+      "enabled": false,
+      "failures": 1,
+      "last_success": null,
+      "url": "https://walmart.wd5.myworkdayjobs.com/WalmartExternal",
+      "error": "HTTPStatusError: Client error '422 Unprocessable Entity' for url 'https://walmart.wd5.myworkdayjobs.com/wday/cxs/walmart/WalmartExternal/jobs'\nFor more information check: https://d"
+    }
+  ]
+}
