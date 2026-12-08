@@ -131,9 +131,9 @@ services:
       - app.workers.celery_app
       - worker
       - -Q
-      - monitor,process,notify,forge
+      - monitor,process,notify,forge,outreach
       - --loglevel=info
-      - --autoscale=${CELERY_AUTOSCALE_MAX:-1000},${CELERY_AUTOSCALE_MIN:-1}
+      - --autoscale=${CELERY_AUTOSCALE_MAX:-4},${CELERY_AUTOSCALE_MIN:-1}
       - --max-tasks-per-child=50
 
   beat:

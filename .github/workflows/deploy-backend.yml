@@ -8,6 +8,7 @@ on:
       - "docker-compose.prod.yml"
       - "nginx/api.conf"
       - "scripts/backup_db.sh"
+      - "scripts/backup_mails.sh"
       - ".github/workflows/deploy-backend.yml"
   workflow_dispatch:
     inputs:
@@ -126,6 +127,7 @@ jobs:
           scp $SSH_OPTS docker-compose.prod.yml "${EC2_USER}@${EC2_HOST}:/srv/autojobs/docker-compose.prod.yml"
           scp $SSH_OPTS nginx/api.conf "${EC2_USER}@${EC2_HOST}:/srv/autojobs/nginx/api.conf"
           scp $SSH_OPTS scripts/backup_db.sh "${EC2_USER}@${EC2_HOST}:/srv/autojobs/scripts/backup_db.sh"
+          scp $SSH_OPTS scripts/backup_mails.sh "${EC2_USER}@${EC2_HOST}:/srv/autojobs/scripts/backup_mails.sh"
 
       - name: Sync backend/.env from GitHub secret (when configured)
         env:
@@ -157,7 +159,20 @@ jobs:
           set -euo pipefail
 
           cd /srv/autojobs
-          chmod +x scripts/backup_db.sh
+          sed -i 's/\r$//' scripts/backup_db.sh scripts/backup_mails.sh
+          chmod +x scripts/backup_db.sh scripts/backup_mails.sh
+
+          if sudo -n true 2>/dev/null; then
+            printf '%s\n' \
+              'SHELL=/bin/bash' \
+              'PATH=/usr/local/sbin:/usr/local/bin:/sbin:/bin:/usr/sbin:/usr/bin' \
+              '0 2 * * * root S3_BUCKET=autojobss AWS_DEFAULT_REGION=us-east-1 [ -x /srv/autojobs/scripts/backup_db.sh ] && /srv/autojobs/scripts/backup_db.sh >> /var/log/autojobs-backup.log 2>&1' \
+              '15 2 * * * root S3_BUCKET=autojobss AWS_DEFAULT_REGION=us-east-1 [ -x /srv/autojobs/scripts/backup_mails.sh ] && /srv/autojobs/scripts/backup_mails.sh >> /var/log/autojobs-backup.log 2>&1' \
+              '0 3 * * 0 root docker image prune -f >> /var/log/autojobs-prune.log 2>&1' \
+              | sudo tee /etc/cron.d/autojobs-maintenance >/dev/null
+            sudo chmod 644 /etc/cron.d/autojobs-maintenance
+            sudo rm -f /etc/cron.d/autojobs-backup
+          fi
 
           if [ ! -f backend/.env ]; then
             echo "ERROR: /srv/autojobs/backend/.env is missing on EC2." >&2
@@ -204,6 +219,15 @@ jobs:
           if [ "$HEALTHY" -ne 1 ]; then
             echo "ERROR: API failed local health check." >&2
             docker compose -f docker-compose.prod.yml --env-file ./backend/.env logs --tail=80 api
+            exit 1
+          fi
+
+          echo "[Deploy] Verifying Alembic head and Celery worker stability..."
+          docker compose -f docker-compose.prod.yml --env-file ./backend/.env exec -T api alembic current
+          sleep 6
+          if [ "$(docker inspect -f '{{.State.Running}}' autojobs_worker)" != "true" ] || [ "$(docker inspect -f '{{.State.Running}}' autojobs_beat)" != "true" ]; then
+            echo "ERROR: Celery worker or beat failed to stay running." >&2
+            docker compose -f docker-compose.prod.yml --env-file ./backend/.env logs --tail=80 worker beat
             exit 1
           fi
 

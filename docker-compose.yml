@@ -124,7 +124,7 @@ services:
     depends_on:
       api:
         condition: service_healthy
-    command: celery -A app.workers.celery_app worker -Q process,notify --loglevel=info --concurrency=4
+    command: celery -A app.workers.celery_app worker -Q process,notify,outreach --loglevel=info --concurrency=4
     restart: unless-stopped
 
   worker-forge:

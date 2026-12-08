@@ -199,3 +199,31 @@ p {
     transition: opacity 150ms ease !important;
   }
 }
+
+/* Native <dialog> modal scroll containment (modern-web-guidance: dialog) */
+dialog:modal {
+  overscroll-behavior: contain;
+}
+
+dialog::backdrop {
+  overflow: hidden;
+  overscroll-behavior: contain;
+  background: rgba(20, 22, 25, 0.45);
+}
+
+/* Post-interaction form validation feedback without premature errors */
+.mwg-field :is(input, select, textarea):user-invalid {
+  border-color: var(--status-danger);
+  background-color: var(--status-danger-bg);
+}
+
+.mwg-field :is(input, select, textarea):user-valid {
+  border-color: var(--status-ok-border);
+}
+
+/* Keyboard-scrollable responsive table container */
+.responsive-table-wrap {
+  overflow-x: auto;
+  max-inline-size: 100%;
+  container-type: inline-size;
+}

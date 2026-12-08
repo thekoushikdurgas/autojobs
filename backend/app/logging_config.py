@@ -9,17 +9,28 @@ import sys
 from app.config import settings
 
 _TELEGRAM_TOKEN_RE = re.compile(r"bot\d+:[A-Za-z0-9_-]{20,}")
+_AUTH_HEADER_RE = re.compile(
+    r"(?i)(authorization\s*:\s*bearer\s+|auth\s+(?:plain|login)\s+)[^\s\r\n]+",
+)
+_PASS_KV_RE = re.compile(
+    r"(?i)((?:app_password|password|secret|token|credential)\s*[=:]\s*)([^\s,;'\"]+)"
+)
 
 
-def redact_secrets(text: str | None) -> str:
-    """Strip Telegram bot tokens and SECRET_KEY from any log or persisted error string."""
+def redact_secrets(text: str | None, *, extra_secrets: tuple[str, ...] = ()) -> str:
+    """Strip Telegram tokens, email/auth credentials, and SECRET_KEY from logs or errors."""
     if not text:
         return ""
     redacted = _TELEGRAM_TOKEN_RE.sub("bot[REDACTED]", str(text))
+    redacted = _AUTH_HEADER_RE.sub(r"\1[REDACTED]", redacted)
+    redacted = _PASS_KV_RE.sub(r"\1[REDACTED]", redacted)
     if settings.TELEGRAM_BOT_TOKEN:
         redacted = redacted.replace(settings.TELEGRAM_BOT_TOKEN, "[REDACTED_TG_TOKEN]")
     if settings.SECRET_KEY and len(settings.SECRET_KEY) >= 8:
         redacted = redacted.replace(settings.SECRET_KEY, "[REDACTED_SECRET]")
+    for secret in extra_secrets:
+        if secret and len(secret) >= 4:
+            redacted = redacted.replace(secret, "[REDACTED]")
     return redacted
 
 

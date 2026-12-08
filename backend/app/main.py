@@ -21,7 +21,9 @@ from app.api.users import router as users_router
 from app.config import assert_secure_secret_key, settings
 from app.database import AsyncSessionLocal, engine
 from app.logging_config import configure_logging
+from app.mail.api import router as mail_router
 from app.models import Base
+from app.outreach.api import router as outreach_router
 from app.services.settings_service import ensure_default_settings
 
 configure_logging()
@@ -72,3 +74,5 @@ app.include_router(notifications_router)
 app.include_router(settings_router)
 app.include_router(forge_router)
 app.include_router(users_router)
+app.include_router(mail_router)
+app.include_router(outreach_router)

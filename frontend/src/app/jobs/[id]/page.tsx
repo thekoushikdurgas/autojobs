@@ -1,9 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { useParams } from "next/navigation";
-import { useEffect, useState } from "react";
-import { AlertTriangle, ArrowLeft, ExternalLink, FileCode2 } from "lucide-react";
+import { useParams, useRouter } from "next/navigation";
+import { useEffect, useId, useRef, useState } from "react";
+import { AlertTriangle, ArrowLeft, ExternalLink, FileCode2, Send } from "lucide-react";
 import { AppShell } from "@/components/shell/AppShell";
 import { EligibilityBadge, ScoreBadge } from "@/components/ui/ScoreBadge";
 import { ScoreBar } from "@/components/ui/ScoreBar";
@@ -18,6 +18,7 @@ import {
 } from "@/components/ui/primitives";
 import { ApiError, apiFetch } from "@/lib/api";
 import { forgeApi } from "@/lib/forge-api";
+import { outreachApi } from "@/lib/outreach-api";
 import type { RunListItem } from "@/lib/forge-types";
 import { formatIST } from "@/lib/format";
 import type { JobDetail, JobMatch } from "@/lib/types";
@@ -45,10 +46,66 @@ function parseWeights(match: JobMatch): {
 
 export default function JobDetailPage() {
   const params = useParams<{ id: string }>();
+  const router = useRouter();
   const [job, setJob] = useState<JobDetail | null>(null);
   const [linkedRuns, setLinkedRuns] = useState<RunListItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const referralDialogRef = useRef<HTMLDialogElement | null>(null);
+  const referralTitleId = useId();
+  const [quickSendingMode, setQuickSendingMode] = useState<"manual_approval" | "authorized_automatic">("manual_approval");
+  const [quickCreating, setQuickCreating] = useState(false);
+  const [quickError, setQuickError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const dialog = referralDialogRef.current;
+    if (!dialog || "closedBy" in HTMLDialogElement.prototype) return;
+    let pressedOutside = false;
+    const isOutside = (e: PointerEvent) => {
+      const r = dialog.getBoundingClientRect();
+      return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+    };
+    const onDown = (e: PointerEvent) => {
+      pressedOutside = isOutside(e);
+    };
+    const onUp = (e: PointerEvent) => {
+      if (pressedOutside && isOutside(e)) dialog.close();
+    };
+    dialog.addEventListener("pointerdown", onDown);
+    dialog.addEventListener("pointerup", onUp);
+    return () => {
+      dialog.removeEventListener("pointerdown", onDown);
+      dialog.removeEventListener("pointerup", onUp);
+    };
+  }, []);
+
+  async function handleQuickCreateCampaign() {
+    if (!job) return;
+    setQuickCreating(true);
+    setQuickError(null);
+    try {
+      const camp = await outreachApi.createCampaign({
+        name: `${job.company_name} — ${job.title}`.slice(0, 120),
+        campaign_type: "job_referral",
+        sending_mode: quickSendingMode,
+        attach_tailored_pdf: linkedRuns.length > 0,
+        company_ids: [job.company_id],
+      });
+      await outreachApi.activateCampaign(camp.id);
+      if (quickSendingMode === "authorized_automatic") {
+        await outreachApi.authorizeAutoSend(camp.id, {
+          reason: `Authorized from job #${job.id} detail quick-start`,
+        });
+      }
+      await outreachApi.runDiscovery(camp.id, true, false);
+      referralDialogRef.current?.close();
+      router.push(`/outreach/campaigns/${camp.id}`);
+    } catch (err) {
+      setQuickError(err instanceof ApiError ? err.message : "Could not create referral campaign.");
+    } finally {
+      setQuickCreating(false);
+    }
+  }
 
   useEffect(() => {
     if (!params?.id) return;
@@ -100,6 +157,14 @@ export default function JobDetailPage() {
                 <FileCode2 className="w-3.5 h-3.5" />
                 Tailor resume
               </Link>
+              <button
+                type="button"
+                onClick={() => referralDialogRef.current?.showModal()}
+                className={buttonClasses("secondary", "sm")}
+              >
+                <Send className="w-3.5 h-3.5" />
+                Start referral outreach
+              </button>
               {job.apply_url && (
                 <a
                   href={job.apply_url}
@@ -417,6 +482,75 @@ export default function JobDetailPage() {
           </div>
         )
       )}
+
+      <dialog
+        ref={referralDialogRef}
+        aria-labelledby={referralTitleId}
+        {...({ closedby: "any" } as Record<string, string>)}
+        className="m-auto w-full max-w-md rounded-[var(--radius-lg)] border border-[var(--border)] bg-[var(--surface)] p-0 shadow-[var(--shadow-elevated)] text-[var(--ink)]"
+      >
+        <div className="p-6 space-y-4">
+          <h1 id={referralTitleId} className="text-base font-semibold">
+            Start Referral Outreach
+          </h1>
+          <p className="text-xs text-[var(--ink-secondary)]">
+            Launch a 30-day weekly referral campaign for{" "}
+            <strong>{job?.company_name}</strong> (minimum 65% match, top qualifying role per verified employee).
+          </p>
+          {quickError && <StatusBanner tone="danger">{quickError}</StatusBanner>}
+          <fieldset className="space-y-2">
+            <legend className="text-xs font-medium text-[var(--ink)] mb-1">Sending mode</legend>
+            <label className="flex items-start gap-2 text-xs text-[var(--ink-secondary)] cursor-pointer">
+              <input
+                type="radio"
+                name="quick-sending-mode"
+                checked={quickSendingMode === "manual_approval"}
+                onChange={() => setQuickSendingMode("manual_approval")}
+                className="accent-[var(--signal)] mt-0.5"
+                autoFocus
+              />
+              <span>
+                <strong className="text-[var(--ink)]">Manual Approval</strong> — review and approve every draft before sending
+              </span>
+            </label>
+            <label className="flex items-start gap-2 text-xs text-[var(--ink-secondary)] cursor-pointer">
+              <input
+                type="radio"
+                name="quick-sending-mode"
+                checked={quickSendingMode === "authorized_automatic"}
+                onChange={() => setQuickSendingMode("authorized_automatic")}
+                className="accent-[var(--signal)] mt-0.5"
+              />
+              <span>
+                <strong className="text-[var(--ink)]">Authorized Auto-Send</strong> — automatically send safe drafts and due follow-ups
+              </span>
+            </label>
+          </fieldset>
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--border)]">
+            <Link
+              href={job ? `/outreach/campaigns/new?companyId=${job.company_id}&jobId=${job.id}` : "/outreach/campaigns/new"}
+              className="text-xs font-medium text-[var(--signal)] hover:underline"
+            >
+              Open full campaign setup →
+            </Link>
+            <div className="flex items-center gap-2">
+              <form method="dialog">
+                <button type="submit" value="cancel" className={buttonClasses("secondary", "sm")}>
+                  Cancel
+                </button>
+              </form>
+              <button
+                type="button"
+                disabled={quickCreating}
+                onClick={handleQuickCreateCampaign}
+                className={buttonClasses("primary", "sm")}
+              >
+                {quickCreating ? "Launching…" : "Launch & Discover"}
+              </button>
+            </div>
+          </div>
+        </div>
+      </dialog>
     </AppShell>
   );
 }

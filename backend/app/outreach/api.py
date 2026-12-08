@@ -1,0 +1,1823 @@
+"""FastAPI endpoints for contacts, suppressions, campaigns, approvals, follow-ups, and analytics."""
+
+from __future__ import annotations
+
+import json
+from typing import Any
+
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
+from sqlalchemy import desc, func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
+
+from app.api.deps import get_current_user
+from app.config import settings as env_settings
+from app.database import get_db
+from app.mail.adapters import MailProviderAdapter
+from app.mail.api import get_mail_adapter
+from app.mail.models import EmailAccount, EmailJobAssociation
+from app.models.auth import User
+from app.models.base import utcnow
+from app.models.company import Company
+from app.models.matching import ResumeProfile
+from app.outreach.campaign_service import (
+    activate_campaign,
+    approve_message,
+    authorize_auto_send,
+    cancel_campaign,
+    create_campaign,
+    pause_campaign,
+    record_audit,
+    reject_message,
+    resume_campaign,
+    revoke_auto_send,
+)
+from app.outreach.contact_service import (
+    add_suppression,
+    get_contact_timeline,
+    import_contacts_csv,
+    promote_contact,
+    reject_contact,
+    revoke_suppression,
+    upsert_contact,
+)
+from app.outreach.delivery_service import deliver_outreach_message
+from app.outreach.followup_engine import cancel_pending_followups, process_due_followups
+from app.outreach.models import (
+    Contact,
+    OutreachAuditLog,
+    OutreachCampaign,
+    OutreachCampaignCompany,
+    OutreachCampaignRun,
+    OutreachFollowup,
+    OutreachMessage,
+    OutreachOutcome,
+    OutreachRecipient,
+    OutreachSuppression,
+    ReferralCampaignJobMatch,
+)
+from app.outreach.personalizer import _render_html_from_text, generate_personalized_draft
+from app.outreach.policy_engine import OutreachPolicyEngine, compute_payload_hash
+from app.outreach.referral_engine import run_referral_discovery
+from app.outreach.schemas import (
+    ApproveBatchRequest,
+    AuthorizeAutoSendRequest,
+    CampaignCreate,
+    CampaignPatch,
+    CampaignResponse,
+    ContactBulkRequest,
+    ContactCreate,
+    ContactEmailResponse,
+    ContactEvidenceResponse,
+    ContactPatch,
+    ContactPromoteRequest,
+    ContactResponse,
+    ContactTimelineResponse,
+    GenerateMessagesRequest,
+    MessageDecisionRequest,
+    OutreachAuditLogResponse,
+    OutreachCampaignRunResponse,
+    OutreachFollowupResponse,
+    OutreachMessagePatch,
+    OutreachMessageResponse,
+    OutreachOutcomeCreate,
+    OutreachOutcomeResponse,
+    OutreachRecipientResponse,
+    ReferralJobMatchResponse,
+    SuppressionCreate,
+    SuppressionResponse,
+)
+
+router = APIRouter(prefix="/api/v1/outreach", tags=["outreach"])
+
+
+async def _get_owned_campaign(
+    db: AsyncSession, campaign_id: int, owner_id: int
+) -> OutreachCampaign:
+    camp = (
+        await db.execute(
+            select(OutreachCampaign)
+            .options(selectinload(OutreachCampaign.companies))
+            .where(
+                OutreachCampaign.id == campaign_id,
+                OutreachCampaign.owner_id == owner_id,
+            )
+        )
+    ).scalar_one_or_none()
+    if camp is None:
+        raise HTTPException(status_code=404, detail="Campaign not found")
+    return camp
+
+
+async def _get_owned_contact(
+    db: AsyncSession, contact_id: int, owner_id: int
+) -> Contact:
+    contact = (
+        await db.execute(
+            select(Contact)
+            .options(selectinload(Contact.emails))
+            .where(Contact.id == contact_id, Contact.owner_id == owner_id)
+        )
+    ).scalar_one_or_none()
+    if contact is None:
+        raise HTTPException(status_code=404, detail="Contact not found")
+    return contact
+
+
+async def _get_owned_message(
+    db: AsyncSession, message_id: int, owner_id: int
+) -> OutreachMessage:
+    msg = (
+        await db.execute(
+            select(OutreachMessage).where(
+                OutreachMessage.id == message_id,
+                OutreachMessage.owner_id == owner_id,
+            )
+        )
+    ).scalar_one_or_none()
+    if msg is None:
+        raise HTTPException(status_code=404, detail="Outreach message not found")
+    return msg
+
+
+def _contact_to_response(
+    c: Contact,
+    company_names: dict[int, str],
+    suppressed_emails: set[str],
+) -> ContactResponse:
+    emails = [
+        ContactEmailResponse(
+            id=ce.id,
+            email=ce.email,
+            normalized_email=ce.normalized_email,
+            is_primary=ce.is_primary,
+            verification_status=ce.verification_status,
+            verified_at=ce.verified_at,
+        )
+        for ce in c.emails
+    ]
+    is_sup = any(ce.normalized_email in suppressed_emails for ce in c.emails)
+    return ContactResponse(
+        id=c.id,
+        owner_id=c.owner_id,
+        company_id=c.company_id,
+        company_name=company_names.get(c.company_id) if c.company_id else None,
+        full_name=c.full_name,
+        first_name=c.first_name,
+        job_title=c.job_title,
+        department=c.department,
+        linkedin_url=c.linkedin_url,
+        source=c.source,
+        eligibility_status=c.eligibility_status,
+        relationship_label=c.relationship_label,
+        notes=c.notes,
+        last_contacted_at=c.last_contacted_at,
+        emails=emails,
+        is_suppressed=is_sup,
+        created_at=c.created_at,
+        updated_at=c.updated_at,
+    )
+
+
+async def _build_campaign_responses(
+    db: AsyncSession, campaigns: list[OutreachCampaign]
+) -> list[CampaignResponse]:
+    if not campaigns:
+        return []
+    camp_ids = [c.id for c in campaigns]
+    cids = {cc.company_id for c in campaigns for cc in c.companies}
+    company_names: dict[int, str] = {}
+    if cids:
+        for cid, cname in (
+            await db.execute(select(Company.id, Company.name).where(Company.id.in_(cids)))
+        ).all():
+            company_names[cid] = cname
+
+    rec_counts = dict(
+        (
+            await db.execute(
+                select(OutreachRecipient.campaign_id, func.count(OutreachRecipient.id))
+                .where(OutreachRecipient.campaign_id.in_(camp_ids))
+                .group_by(OutreachRecipient.campaign_id)
+            )
+        ).all()
+    )
+    replied_counts = dict(
+        (
+            await db.execute(
+                select(OutreachRecipient.campaign_id, func.count(OutreachRecipient.id))
+                .where(
+                    OutreachRecipient.campaign_id.in_(camp_ids),
+                    OutreachRecipient.reply_received_at.isnot(None),
+                )
+                .group_by(OutreachRecipient.campaign_id)
+            )
+        ).all()
+    )
+    pending_counts = dict(
+        (
+            await db.execute(
+                select(OutreachMessage.campaign_id, func.count(OutreachMessage.id))
+                .where(
+                    OutreachMessage.campaign_id.in_(camp_ids),
+                    OutreachMessage.status == "needs_approval",
+                )
+                .group_by(OutreachMessage.campaign_id)
+            )
+        ).all()
+    )
+    sent_counts = dict(
+        (
+            await db.execute(
+                select(OutreachMessage.campaign_id, func.count(OutreachMessage.id))
+                .where(
+                    OutreachMessage.campaign_id.in_(camp_ids),
+                    OutreachMessage.status == "sent",
+                )
+                .group_by(OutreachMessage.campaign_id)
+            )
+        ).all()
+    )
+
+    out: list[CampaignResponse] = []
+    for c in campaigns:
+        comp_ids = [cc.company_id for cc in c.companies]
+        out.append(
+            CampaignResponse(
+                id=c.id,
+                owner_id=c.owner_id,
+                name=c.name,
+                campaign_type=c.campaign_type,
+                objective=c.objective,
+                description=c.description,
+                status=c.status,
+                sending_mode=c.sending_mode,
+                sender_email_account_id=c.sender_email_account_id,
+                resume_profile_id=c.resume_profile_id,
+                attach_tailored_pdf=c.attach_tailored_pdf,
+                timezone=c.timezone,
+                minimum_match_score=c.minimum_match_score,
+                max_job_age_days=c.max_job_age_days,
+                weekly_interval_days=c.weekly_interval_days,
+                campaign_lifetime_days=c.campaign_lifetime_days,
+                recipient_cooldown_days=c.recipient_cooldown_days,
+                location_scope=c.location_scope,
+                target_all_matching_companies=c.target_all_matching_companies,
+                followup_policy_json=c.followup_policy_json or {},
+                started_at=c.started_at,
+                expires_at=c.expires_at,
+                completed_at=c.completed_at,
+                last_discovery_at=c.last_discovery_at,
+                next_discovery_at=c.next_discovery_at,
+                auto_send_authorized=c.auto_send_authorized,
+                auto_send_authorized_at=c.auto_send_authorized_at,
+                auto_send_revoked_at=c.auto_send_revoked_at,
+                auto_send_daily_limit=c.auto_send_daily_limit,
+                company_ids=comp_ids,
+                company_names=[company_names[cid] for cid in comp_ids if cid in company_names],
+                recipient_count=int(rec_counts.get(c.id, 0)),
+                pending_approval_count=int(pending_counts.get(c.id, 0)),
+                sent_count=int(sent_counts.get(c.id, 0)),
+                replied_count=int(replied_counts.get(c.id, 0)),
+                created_at=c.created_at,
+                updated_at=c.updated_at,
+            )
+        )
+    return out
+
+
+# ---------------- Overview ----------------
+
+
+@router.get("/overview")
+async def outreach_overview(
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    active_accounts = int(
+        (
+            await db.execute(
+                select(func.count(EmailAccount.id)).where(
+                    EmailAccount.owner_id == user.id, EmailAccount.status == "active"
+                )
+            )
+        ).scalar()
+        or 0
+    )
+    active_campaigns = int(
+        (
+            await db.execute(
+                select(func.count(OutreachCampaign.id)).where(
+                    OutreachCampaign.owner_id == user.id,
+                    OutreachCampaign.status == "active",
+                )
+            )
+        ).scalar()
+        or 0
+    )
+    pending_approvals = int(
+        (
+            await db.execute(
+                select(func.count(OutreachMessage.id)).where(
+                    OutreachMessage.owner_id == user.id,
+                    OutreachMessage.status == "needs_approval",
+                )
+            )
+        ).scalar()
+        or 0
+    )
+    pending_review_contacts = int(
+        (
+            await db.execute(
+                select(func.count(Contact.id)).where(
+                    Contact.owner_id == user.id,
+                    Contact.eligibility_status == "pending_review",
+                )
+            )
+        ).scalar()
+        or 0
+    )
+    verified_contacts = int(
+        (
+            await db.execute(
+                select(func.count(Contact.id)).where(
+                    Contact.owner_id == user.id,
+                    Contact.eligibility_status == "verified",
+                )
+            )
+        ).scalar()
+        or 0
+    )
+    sent_messages = int(
+        (
+            await db.execute(
+                select(func.count(OutreachMessage.id)).where(
+                    OutreachMessage.owner_id == user.id,
+                    OutreachMessage.status == "sent",
+                )
+            )
+        ).scalar()
+        or 0
+    )
+    replies_received = int(
+        (
+            await db.execute(
+                select(func.count(OutreachRecipient.id)).where(
+                    OutreachRecipient.owner_id == user.id,
+                    OutreachRecipient.reply_received_at.isnot(None),
+                )
+            )
+        ).scalar()
+        or 0
+    )
+    due_followups = int(
+        (
+            await db.execute(
+                select(func.count(OutreachFollowup.id)).where(
+                    OutreachFollowup.owner_id == user.id,
+                    OutreachFollowup.status.in_(("planned", "due", "needs_approval")),
+                )
+            )
+        ).scalar()
+        or 0
+    )
+    referrals_recorded = int(
+        (
+            await db.execute(
+                select(func.count(OutreachOutcome.id)).where(
+                    OutreachOutcome.owner_id == user.id,
+                    OutreachOutcome.outcome_type.in_(("referral_offered", "referral_submitted")),
+                )
+            )
+        ).scalar()
+        or 0
+    )
+    ambiguous_email_links = int(
+        (
+            await db.execute(
+                select(func.count(EmailJobAssociation.id)).where(
+                    EmailJobAssociation.owner_id == user.id,
+                    EmailJobAssociation.review_status == "pending_review",
+                )
+            )
+        ).scalar()
+        or 0
+    )
+
+    recent_audit = (
+        (
+            await db.execute(
+                select(OutreachAuditLog)
+                .where(OutreachAuditLog.owner_id == user.id)
+                .order_by(desc(OutreachAuditLog.id))
+                .limit(12)
+            )
+        )
+        .scalars()
+        .all()
+    )
+
+    return {
+        "active_email_accounts": active_accounts,
+        "active_campaigns": active_campaigns,
+        "pending_approvals": pending_approvals,
+        "pending_review_contacts": pending_review_contacts,
+        "verified_contacts": verified_contacts,
+        "sent_messages": sent_messages,
+        "replies_received": replies_received,
+        "due_followups": due_followups,
+        "referrals_recorded": referrals_recorded,
+        "ambiguous_email_links": ambiguous_email_links,
+        "recent_audit": [
+            {
+                "id": a.id,
+                "campaign_id": a.campaign_id,
+                "event_type": a.event_type,
+                "summary": a.summary,
+                "created_at": a.created_at,
+            }
+            for a in recent_audit
+        ],
+    }
+
+
+# ---------------- Contacts & Suppressions ----------------
+
+
+@router.get("/contacts", response_model=list[ContactResponse])
+async def list_contacts(
+    company_id: int | None = None,
+    eligibility_status: str | None = None,
+    source: str | None = None,
+    q: str | None = None,
+    limit: int = Query(default=100, ge=1, le=500),
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> list[ContactResponse]:
+    stmt = (
+        select(Contact)
+        .options(selectinload(Contact.emails))
+        .where(Contact.owner_id == user.id)
+    )
+    if company_id is not None:
+        stmt = stmt.where(Contact.company_id == company_id)
+    if eligibility_status:
+        stmt = stmt.where(Contact.eligibility_status == eligibility_status)
+    if source:
+        stmt = stmt.where(Contact.source == source)
+    stmt = stmt.order_by(desc(Contact.id)).limit(limit)
+    contacts = (await db.execute(stmt)).scalars().unique().all()
+
+    if q and q.strip():
+        needle = q.strip().lower()
+        contacts = [
+            c
+            for c in contacts
+            if needle in (c.full_name or "").lower()
+            or needle in (c.job_title or "").lower()
+            or any(needle in ce.normalized_email for ce in c.emails)
+        ]
+
+    cids = {c.company_id for c in contacts if c.company_id is not None}
+    company_names: dict[int, str] = {}
+    if cids:
+        for cid, cname in (
+            await db.execute(select(Company.id, Company.name).where(Company.id.in_(cids)))
+        ).all():
+            company_names[cid] = cname
+
+    sup_emails = {
+        r.normalized_email
+        for r in (
+            await db.execute(
+                select(OutreachSuppression).where(OutreachSuppression.owner_id == user.id)
+            )
+        )
+        .scalars()
+        .all()
+    }
+    return [_contact_to_response(c, company_names, sup_emails) for c in contacts]
+
+
+@router.post("/contacts", response_model=ContactResponse, status_code=201)
+async def create_contact_endpoint(
+    payload: ContactCreate,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> ContactResponse:
+    if payload.company_id is not None:
+        comp = await db.get(Company, payload.company_id)
+        if comp is None:
+            raise HTTPException(status_code=404, detail="Company not found")
+    try:
+        contact, _ = await upsert_contact(
+            db,
+            owner_id=user.id,
+            email=str(payload.email),
+            full_name=payload.full_name,
+            company_id=payload.company_id,
+            job_title=payload.job_title,
+            department=payload.department,
+            linkedin_url=payload.linkedin_url,
+            source="user_supplied",
+            eligibility_status="verified",
+            relationship_label=payload.relationship_label,
+            notes=payload.notes,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return await _load_contact_response(db, contact.id, user.id)
+
+
+async def _load_contact_response(
+    db: AsyncSession, contact_id: int, owner_id: int
+) -> ContactResponse:
+    c = await _get_owned_contact(db, contact_id, owner_id)
+    cnames: dict[int, str] = {}
+    if c.company_id:
+        comp = await db.get(Company, c.company_id)
+        if comp:
+            cnames[comp.id] = comp.name
+    sup_emails = {
+        r.normalized_email
+        for r in (
+            await db.execute(
+                select(OutreachSuppression).where(OutreachSuppression.owner_id == owner_id)
+            )
+        )
+        .scalars()
+        .all()
+    }
+    return _contact_to_response(c, cnames, sup_emails)
+
+
+@router.patch("/contacts/{contact_id}", response_model=ContactResponse)
+async def patch_contact_endpoint(
+    contact_id: int,
+    payload: ContactPatch,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> ContactResponse:
+    c = await _get_owned_contact(db, contact_id, user.id)
+    if payload.full_name is not None:
+        c.full_name = payload.full_name.strip()
+        c.first_name = (c.full_name.split()[0] if c.full_name else c.first_name)[:120]
+    if payload.company_id is not None:
+        comp = await db.get(Company, payload.company_id)
+        if comp is None:
+            raise HTTPException(status_code=404, detail="Company not found")
+        c.company_id = payload.company_id
+    if payload.job_title is not None:
+        c.job_title = payload.job_title.strip() or None
+    if payload.department is not None:
+        c.department = payload.department.strip() or None
+    if payload.linkedin_url is not None:
+        c.linkedin_url = payload.linkedin_url.strip() or None
+    if payload.relationship_label is not None:
+        c.relationship_label = payload.relationship_label
+    if payload.notes is not None:
+        c.notes = payload.notes
+    await db.flush()
+    return await _load_contact_response(db, c.id, user.id)
+
+
+@router.post("/contacts/import")
+async def import_contacts_file_endpoint(
+    file: UploadFile = File(...),
+    default_company_id: int | None = Form(default=None),
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    raw = await file.read()
+    if len(raw) > env_settings.MAX_IMPORT_BYTES:
+        raise HTTPException(status_code=413, detail="Uploaded file exceeds max allowed size")
+    try:
+        return await import_contacts_csv(
+            db,
+            owner_id=user.id,
+            raw_bytes=raw,
+            filename=file.filename or "contacts.csv",
+            default_company_id=default_company_id,
+        )
+    except (ValueError, json.JSONDecodeError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/contacts/bulk")
+async def import_contacts_bulk_endpoint(
+    payload: ContactBulkRequest,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    raw_json = json.dumps(
+        [item.model_dump(mode="json") for item in payload.contacts]
+    ).encode("utf-8")
+    try:
+        return await import_contacts_csv(
+            db,
+            owner_id=user.id,
+            raw_bytes=raw_json,
+            filename="bulk.json",
+            default_company_id=payload.default_company_id,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/contacts/{contact_id}/promote", response_model=ContactResponse)
+async def promote_contact_endpoint(
+    contact_id: int,
+    payload: ContactPromoteRequest | None = None,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> ContactResponse:
+    c = await _get_owned_contact(db, contact_id, user.id)
+    target_comp_id = payload.company_id if payload else None
+    if target_comp_id is not None:
+        comp = await db.get(Company, target_comp_id)
+        if comp is None:
+            raise HTTPException(status_code=404, detail="Company not found")
+    await promote_contact(db, c, company_id=target_comp_id)
+    return await _load_contact_response(db, c.id, user.id)
+
+
+@router.post("/contacts/{contact_id}/reject", response_model=ContactResponse)
+async def reject_contact_endpoint(
+    contact_id: int,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> ContactResponse:
+    c = await _get_owned_contact(db, contact_id, user.id)
+    await reject_contact(db, c)
+    return await _load_contact_response(db, c.id, user.id)
+
+
+@router.get("/contacts/{contact_id}/timeline", response_model=ContactTimelineResponse)
+async def contact_timeline_endpoint(
+    contact_id: int,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> ContactTimelineResponse:
+    try:
+        data = await get_contact_timeline(db, owner_id=user.id, contact_id=contact_id)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail="Contact not found") from exc
+
+    contact_resp = await _load_contact_response(db, contact_id, user.id)
+    evidence = [
+        ContactEvidenceResponse(
+            id=ev.id,
+            evidence_type=ev.evidence_type,
+            source_type=ev.source_type,
+            source_reference=ev.source_reference,
+            summary=ev.summary,
+            confidence=ev.confidence,
+            observed_at=ev.observed_at,
+        )
+        for ev in data["contact"].evidence
+    ]
+    return ContactTimelineResponse(
+        contact=contact_resp,
+        is_suppressed=data["is_suppressed"],
+        evidence=evidence,
+        timeline=data["timeline"],
+    )
+
+
+@router.get("/suppressions", response_model=list[SuppressionResponse])
+async def list_suppressions(
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> list[SuppressionResponse]:
+    rows = (
+        (
+            await db.execute(
+                select(OutreachSuppression)
+                .where(OutreachSuppression.owner_id == user.id)
+                .order_by(desc(OutreachSuppression.id))
+            )
+        )
+        .scalars()
+        .all()
+    )
+    return [
+        SuppressionResponse(
+            id=r.id,
+            owner_id=r.owner_id,
+            contact_id=r.contact_id,
+            normalized_email=r.normalized_email,
+            reason=r.reason,
+            source=r.source,
+            notes=r.notes,
+            created_at=r.created_at,
+        )
+        for r in rows
+    ]
+
+
+@router.post("/suppressions", response_model=SuppressionResponse, status_code=201)
+async def create_suppression_endpoint(
+    payload: SuppressionCreate,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> SuppressionResponse:
+    try:
+        sup = await add_suppression(
+            db,
+            owner_id=user.id,
+            email=str(payload.email),
+            reason=payload.reason,
+            source="manual",
+            notes=payload.notes,
+            created_by_id=user.id,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return SuppressionResponse(
+        id=sup.id,
+        owner_id=sup.owner_id,
+        contact_id=sup.contact_id,
+        normalized_email=sup.normalized_email,
+        reason=sup.reason,
+        source=sup.source,
+        notes=sup.notes,
+        created_at=sup.created_at,
+    )
+
+
+@router.delete("/suppressions/{suppression_id}")
+async def delete_suppression_endpoint(
+    suppression_id: int,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    row = (
+        await db.execute(
+            select(OutreachSuppression).where(
+                OutreachSuppression.id == suppression_id,
+                OutreachSuppression.owner_id == user.id,
+            )
+        )
+    ).scalar_one_or_none()
+    if row is None:
+        raise HTTPException(status_code=404, detail="Suppression entry not found")
+    revoked = await revoke_suppression(db, owner_id=user.id, email=row.normalized_email)
+    return {"deleted": revoked, "id": suppression_id}
+
+
+# ---------------- Campaigns ----------------
+
+
+@router.get("/campaigns", response_model=list[CampaignResponse])
+async def list_campaigns(
+    status: str | None = None,
+    campaign_type: str | None = None,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> list[CampaignResponse]:
+    stmt = (
+        select(OutreachCampaign)
+        .options(selectinload(OutreachCampaign.companies))
+        .where(OutreachCampaign.owner_id == user.id)
+    )
+    if status:
+        stmt = stmt.where(OutreachCampaign.status == status)
+    if campaign_type:
+        stmt = stmt.where(OutreachCampaign.campaign_type == campaign_type)
+    stmt = stmt.order_by(desc(OutreachCampaign.id))
+    rows = (await db.execute(stmt)).scalars().all()
+    return await _build_campaign_responses(db, list(rows))
+
+
+@router.post("/campaigns", response_model=CampaignResponse, status_code=201)
+async def create_campaign_endpoint(
+    payload: CampaignCreate,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> CampaignResponse:
+    if payload.sender_email_account_id is not None:
+        acct = (
+            await db.execute(
+                select(EmailAccount).where(
+                    EmailAccount.id == payload.sender_email_account_id,
+                    EmailAccount.owner_id == user.id,
+                )
+            )
+        ).scalar_one_or_none()
+        if acct is None:
+            raise HTTPException(status_code=404, detail="Sender email account not found")
+
+    try:
+        camp = await create_campaign(
+            db,
+            owner_id=user.id,
+            name=payload.name,
+            campaign_type=payload.campaign_type,
+            objective=payload.objective,
+            description=payload.description,
+            sending_mode=payload.sending_mode,
+            sender_email_account_id=payload.sender_email_account_id,
+            resume_profile_id=payload.resume_profile_id,
+            attach_tailored_pdf=payload.attach_tailored_pdf,
+            timezone_name=payload.timezone,
+            minimum_match_score=payload.minimum_match_score,
+            max_job_age_days=payload.max_job_age_days,
+            weekly_interval_days=payload.weekly_interval_days,
+            campaign_lifetime_days=payload.campaign_lifetime_days,
+            recipient_cooldown_days=payload.recipient_cooldown_days,
+            location_scope=payload.location_scope,
+            target_all_matching_companies=payload.target_all_matching_companies,
+            company_ids=payload.company_ids,
+            followup_policy=payload.followup_policy,
+            auto_send_daily_limit=payload.auto_send_daily_limit,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    camp = await _get_owned_campaign(db, camp.id, user.id)
+    return (await _build_campaign_responses(db, [camp]))[0]
+
+
+@router.get("/campaigns/{campaign_id}", response_model=CampaignResponse)
+async def get_campaign_endpoint(
+    campaign_id: int,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> CampaignResponse:
+    camp = await _get_owned_campaign(db, campaign_id, user.id)
+    return (await _build_campaign_responses(db, [camp]))[0]
+
+
+@router.patch("/campaigns/{campaign_id}", response_model=CampaignResponse)
+async def patch_campaign_endpoint(
+    campaign_id: int,
+    payload: CampaignPatch,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> CampaignResponse:
+    camp = await _get_owned_campaign(db, campaign_id, user.id)
+    if payload.sender_email_account_id is not None:
+        acct = (
+            await db.execute(
+                select(EmailAccount).where(
+                    EmailAccount.id == payload.sender_email_account_id,
+                    EmailAccount.owner_id == user.id,
+                )
+            )
+        ).scalar_one_or_none()
+        if acct is None:
+            raise HTTPException(status_code=404, detail="Sender email account not found")
+        camp.sender_email_account_id = payload.sender_email_account_id
+    if payload.resume_profile_id is not None:
+        rp = await db.get(ResumeProfile, payload.resume_profile_id)
+        if rp is None or (rp.owner_id is not None and rp.owner_id != user.id):
+            raise HTTPException(status_code=404, detail="Resume profile not found")
+        camp.resume_profile_id = payload.resume_profile_id
+    if payload.name is not None:
+        camp.name = payload.name.strip()
+    if payload.objective is not None:
+        camp.objective = payload.objective.strip()
+    if payload.description is not None:
+        camp.description = payload.description
+    if payload.sending_mode is not None:
+        camp.sending_mode = payload.sending_mode
+    if payload.attach_tailored_pdf is not None:
+        camp.attach_tailored_pdf = payload.attach_tailored_pdf
+    if payload.minimum_match_score is not None:
+        camp.minimum_match_score = payload.minimum_match_score
+    if payload.max_job_age_days is not None:
+        camp.max_job_age_days = payload.max_job_age_days
+    if payload.weekly_interval_days is not None:
+        camp.weekly_interval_days = payload.weekly_interval_days
+    if payload.recipient_cooldown_days is not None:
+        camp.recipient_cooldown_days = payload.recipient_cooldown_days
+    if payload.location_scope is not None:
+        camp.location_scope = payload.location_scope
+    if payload.target_all_matching_companies is not None:
+        camp.target_all_matching_companies = payload.target_all_matching_companies
+    if payload.auto_send_daily_limit is not None:
+        camp.auto_send_daily_limit = payload.auto_send_daily_limit
+    if payload.followup_policy is not None:
+        merged = dict(camp.followup_policy_json or {})
+        merged.update(payload.followup_policy)
+        camp.followup_policy_json = merged
+    if payload.company_ids is not None:
+        existing_links = (
+            await db.execute(
+                select(OutreachCampaignCompany).where(
+                    OutreachCampaignCompany.campaign_id == camp.id
+                )
+            )
+        ).scalars().all()
+        for link in existing_links:
+            await db.delete(link)
+        await db.flush()
+        for cid in dict.fromkeys(payload.company_ids):
+            db.add(
+                OutreachCampaignCompany(
+                    owner_id=user.id, campaign_id=camp.id, company_id=int(cid)
+                )
+            )
+
+    await db.flush()
+    camp = await _get_owned_campaign(db, camp.id, user.id)
+    return (await _build_campaign_responses(db, [camp]))[0]
+
+
+@router.post("/campaigns/{campaign_id}/activate", response_model=CampaignResponse)
+async def activate_campaign_endpoint(
+    campaign_id: int,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> CampaignResponse:
+    camp = await _get_owned_campaign(db, campaign_id, user.id)
+    try:
+        await activate_campaign(db, camp, actor_user_id=user.id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    camp = await _get_owned_campaign(db, camp.id, user.id)
+    return (await _build_campaign_responses(db, [camp]))[0]
+
+
+@router.post("/campaigns/{campaign_id}/pause", response_model=CampaignResponse)
+async def pause_campaign_endpoint(
+    campaign_id: int,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> CampaignResponse:
+    camp = await _get_owned_campaign(db, campaign_id, user.id)
+    try:
+        await pause_campaign(db, camp, actor_user_id=user.id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return (await _build_campaign_responses(db, [camp]))[0]
+
+
+@router.post("/campaigns/{campaign_id}/resume", response_model=CampaignResponse)
+async def resume_campaign_endpoint(
+    campaign_id: int,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> CampaignResponse:
+    camp = await _get_owned_campaign(db, campaign_id, user.id)
+    try:
+        await resume_campaign(db, camp, actor_user_id=user.id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return (await _build_campaign_responses(db, [camp]))[0]
+
+
+@router.post("/campaigns/{campaign_id}/cancel", response_model=CampaignResponse)
+async def cancel_campaign_endpoint(
+    campaign_id: int,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> CampaignResponse:
+    camp = await _get_owned_campaign(db, campaign_id, user.id)
+    await cancel_campaign(db, camp, actor_user_id=user.id)
+    return (await _build_campaign_responses(db, [camp]))[0]
+
+
+@router.post("/campaigns/{campaign_id}/authorize-auto", response_model=CampaignResponse)
+async def authorize_auto_send_endpoint(
+    campaign_id: int,
+    payload: AuthorizeAutoSendRequest | None = None,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> CampaignResponse:
+    camp = await _get_owned_campaign(db, campaign_id, user.id)
+    await authorize_auto_send(
+        db,
+        camp,
+        actor_user_id=user.id,
+        daily_limit=payload.daily_limit if payload else None,
+        reason=(payload.reason if payload else "Explicit user authorization"),
+    )
+    return (await _build_campaign_responses(db, [camp]))[0]
+
+
+@router.post("/campaigns/{campaign_id}/revoke-auto", response_model=CampaignResponse)
+async def revoke_auto_send_endpoint(
+    campaign_id: int,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> CampaignResponse:
+    camp = await _get_owned_campaign(db, campaign_id, user.id)
+    await revoke_auto_send(db, camp, actor_user_id=user.id)
+    return (await _build_campaign_responses(db, [camp]))[0]
+
+
+@router.post("/campaigns/{campaign_id}/run-discovery")
+async def run_discovery_endpoint(
+    campaign_id: int,
+    force: bool = Query(default=False),
+    use_llm: bool = Query(default=False),
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    camp = await _get_owned_campaign(db, campaign_id, user.id)
+    return await run_referral_discovery(db, camp.id, force=force, use_llm=use_llm)
+
+
+@router.post("/campaigns/{campaign_id}/messages/generate")
+async def generate_messages_endpoint(
+    campaign_id: int,
+    payload: GenerateMessagesRequest | None = None,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    camp = await _get_owned_campaign(db, campaign_id, user.id)
+    use_llm = payload.use_llm if payload else False
+    force = payload.force if payload else True
+
+    if camp.campaign_type == "job_referral":
+        return await run_referral_discovery(db, camp.id, force=force, use_llm=use_llm)
+
+    if camp.status != "active":
+        raise HTTPException(status_code=400, detail="Campaign must be active before generating messages")
+
+    target_cids = [cc.company_id for cc in camp.companies]
+    contact_stmt = (
+        select(Contact)
+        .options(selectinload(Contact.emails))
+        .where(
+            Contact.owner_id == user.id,
+            Contact.eligibility_status == "verified",
+            Contact.relationship_label != "do_not_contact",
+        )
+    )
+    if payload and payload.contact_ids:
+        contact_stmt = contact_stmt.where(Contact.id.in_(payload.contact_ids))
+    elif target_cids:
+        contact_stmt = contact_stmt.where(Contact.company_id.in_(target_cids))
+
+    contacts = (await db.execute(contact_stmt.limit(100))).scalars().unique().all()
+    resume = await db.get(ResumeProfile, camp.resume_profile_id) if camp.resume_profile_id else None
+    policy_engine = OutreachPolicyEngine()
+    sender_name = (user.full_name or user.username) if user else "Applicant"
+
+    created_ids: list[int] = []
+    auto_approved_ids: list[int] = []
+    blocked = 0
+
+    for contact in contacts:
+        primary_ce = next((e for e in contact.emails if e.is_primary), None) or (
+            contact.emails[0] if contact.emails else None
+        )
+        if primary_ce is None:
+            continue
+        rec = (
+            await db.execute(
+                select(OutreachRecipient).where(
+                    OutreachRecipient.campaign_id == camp.id,
+                    OutreachRecipient.normalized_email == primary_ce.normalized_email,
+                )
+            )
+        ).scalar_one_or_none()
+        if rec is None:
+            rec = OutreachRecipient(
+                owner_id=user.id,
+                campaign_id=camp.id,
+                contact_id=contact.id,
+                normalized_email=primary_ce.normalized_email,
+                company_id=contact.company_id,
+                status="pending",
+            )
+            db.add(rec)
+            await db.flush()
+
+        existing_msg = (
+            await db.execute(
+                select(OutreachMessage).where(
+                    OutreachMessage.recipient_id == rec.id,
+                    OutreachMessage.sequence_step == 0,
+                )
+            )
+        ).scalar_one_or_none()
+        if existing_msg is not None:
+            continue
+
+        exec_mode = (
+            "authorized_automatic"
+            if (
+                camp.sending_mode in ("authorized_automatic", "both")
+                and camp.auto_send_authorized
+                and camp.auto_send_revoked_at is None
+            )
+            else "manual_approval"
+        )
+        decision = await policy_engine.evaluate_send(
+            db,
+            campaign=camp,
+            recipient=rec,
+            contact=contact,
+            job=None,
+            sequence_step=0,
+            execution_mode=exec_mode,
+            require_send_auth=(exec_mode == "authorized_automatic"),
+        )
+        if not decision.allowed or decision.email_account is None:
+            blocked += 1
+            continue
+
+        company = await db.get(Company, contact.company_id) if contact.company_id else None
+        draft = await generate_personalized_draft(
+            db,
+            campaign=camp,
+            contact=contact,
+            company=company,
+            job=None,
+            resume=resume,
+            job_match=None,
+            sender_name=sender_name,
+            use_llm=use_llm,
+        )
+        init_status = (
+            "approved"
+            if (exec_mode == "authorized_automatic" and not draft.warnings)
+            else "needs_approval"
+        )
+        msg = OutreachMessage(
+            owner_id=user.id,
+            campaign_id=camp.id,
+            recipient_id=rec.id,
+            email_account_id=decision.email_account.id,
+            sequence_step=0,
+            message_kind="initial",
+            execution_mode=exec_mode,
+            status=init_status,
+            subject=draft.subject[:1024],
+            body_text=draft.body_text,
+            body_html=draft.body_html,
+            fact_refs_json=draft.fact_refs,
+            warnings_json=draft.warnings,
+            payload_hash=compute_payload_hash(draft.subject, draft.body_text),
+            idempotency_key=f"msg:{camp.id}:{rec.id}:step0",
+        )
+        db.add(msg)
+        await db.flush()
+        created_ids.append(msg.id)
+        if init_status == "approved":
+            auto_approved_ids.append(msg.id)
+
+    await db.flush()
+    return {
+        "status": "completed",
+        "messages_created": len(created_ids),
+        "created_message_ids": created_ids,
+        "auto_approved_message_ids": auto_approved_ids,
+        "messages_blocked": blocked,
+    }
+
+
+@router.get("/campaigns/{campaign_id}/matches", response_model=list[ReferralJobMatchResponse])
+async def list_campaign_matches(
+    campaign_id: int,
+    eligibility_status: str | None = None,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> list[ReferralJobMatchResponse]:
+    camp = await _get_owned_campaign(db, campaign_id, user.id)
+    stmt = select(ReferralCampaignJobMatch).where(
+        ReferralCampaignJobMatch.campaign_id == camp.id,
+        ReferralCampaignJobMatch.owner_id == user.id,
+    )
+    if eligibility_status:
+        stmt = stmt.where(ReferralCampaignJobMatch.eligibility_status == eligibility_status)
+    stmt = stmt.order_by(desc(ReferralCampaignJobMatch.match_score), desc(ReferralCampaignJobMatch.id))
+    rows = (await db.execute(stmt)).scalars().all()
+    return [
+        ReferralJobMatchResponse(
+            id=r.id,
+            campaign_id=r.campaign_id,
+            job_posting_id=r.job_posting_id,
+            company_id=r.company_id,
+            company_name_snapshot=r.company_name_snapshot,
+            job_title_snapshot=r.job_title_snapshot,
+            job_url_snapshot=r.job_url_snapshot,
+            match_score=r.match_score,
+            score_evidence_json=r.score_evidence_json or {},
+            job_posted_at_snapshot=r.job_posted_at_snapshot,
+            eligibility_status=r.eligibility_status,
+            ineligibility_reason=r.ineligibility_reason,
+            evaluated_at=r.evaluated_at,
+        )
+        for r in rows
+    ]
+
+
+@router.post("/campaigns/{campaign_id}/matches/{match_id}/exclude")
+async def exclude_campaign_match(
+    campaign_id: int,
+    match_id: int,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    camp = await _get_owned_campaign(db, campaign_id, user.id)
+    jm = (
+        await db.execute(
+            select(ReferralCampaignJobMatch).where(
+                ReferralCampaignJobMatch.id == match_id,
+                ReferralCampaignJobMatch.campaign_id == camp.id,
+                ReferralCampaignJobMatch.owner_id == user.id,
+            )
+        )
+    ).scalar_one_or_none()
+    if jm is None:
+        raise HTTPException(status_code=404, detail="Campaign job match not found")
+
+    jm.eligibility_status = "excluded"
+    jm.ineligibility_reason = "Excluded by user"
+    if jm.job_posting_id is not None:
+        recs = (
+            await db.execute(
+                select(OutreachRecipient).where(
+                    OutreachRecipient.campaign_id == camp.id,
+                    OutreachRecipient.selected_job_id == jm.job_posting_id,
+                    OutreachRecipient.status == "pending",
+                )
+            )
+        ).scalars().all()
+        for r in recs:
+            r.status = "excluded"
+            r.eligibility_reason = "Job excluded by user"
+    await db.flush()
+    return {"excluded": True, "id": jm.id}
+
+
+@router.get("/campaigns/{campaign_id}/recipients", response_model=list[OutreachRecipientResponse])
+async def list_campaign_recipients(
+    campaign_id: int,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> list[OutreachRecipientResponse]:
+    camp = await _get_owned_campaign(db, campaign_id, user.id)
+    rows = (
+        await db.execute(
+            select(OutreachRecipient)
+            .where(OutreachRecipient.campaign_id == camp.id, OutreachRecipient.owner_id == user.id)
+            .order_by(desc(OutreachRecipient.id))
+        )
+    ).scalars().all()
+    contact_ids = {r.contact_id for r in rows}
+    cids = {r.company_id for r in rows if r.company_id}
+    contact_names: dict[int, str] = {}
+    if contact_ids:
+        for cid, fname in (
+            await db.execute(select(Contact.id, Contact.full_name).where(Contact.id.in_(contact_ids)))
+        ).all():
+            contact_names[cid] = fname
+    company_names: dict[int, str] = {}
+    if cids:
+        for cid, cname in (
+            await db.execute(select(Company.id, Company.name).where(Company.id.in_(cids)))
+        ).all():
+            company_names[cid] = cname
+
+    return [
+        OutreachRecipientResponse(
+            id=r.id,
+            campaign_id=r.campaign_id,
+            contact_id=r.contact_id,
+            normalized_email=r.normalized_email,
+            contact_name=contact_names.get(r.contact_id, ""),
+            company_id=r.company_id,
+            company_name=company_names.get(r.company_id) if r.company_id else None,
+            selected_job_id=r.selected_job_id,
+            selected_job_title_snapshot=r.selected_job_title_snapshot,
+            status=r.status,
+            eligibility_reason=r.eligibility_reason,
+            relevance_score=r.relevance_score,
+            email_thread_id=r.email_thread_id,
+            first_contacted_at=r.first_contacted_at,
+            last_contacted_at=r.last_contacted_at,
+            next_followup_at=r.next_followup_at,
+            sequence_step=r.sequence_step,
+            reply_received_at=r.reply_received_at,
+            cooldown_until=r.cooldown_until,
+        )
+        for r in rows
+    ]
+
+
+# ---------------- Messages & Approvals ----------------
+
+
+async def _hydrate_messages(
+    db: AsyncSession, msgs: list[OutreachMessage]
+) -> list[OutreachMessageResponse]:
+    if not msgs:
+        return []
+    rec_ids = {m.recipient_id for m in msgs}
+    recs = {
+        r.id: r
+        for r in (
+            await db.execute(select(OutreachRecipient).where(OutreachRecipient.id.in_(rec_ids)))
+        )
+        .scalars()
+        .all()
+    }
+    contact_ids = {r.contact_id for r in recs.values()}
+    company_ids = {r.company_id for r in recs.values() if r.company_id}
+    contact_names: dict[int, str] = {}
+    if contact_ids:
+        for cid, fname in (
+            await db.execute(select(Contact.id, Contact.full_name).where(Contact.id.in_(contact_ids)))
+        ).all():
+            contact_names[cid] = fname
+    company_names: dict[int, str] = {}
+    if company_ids:
+        for cid, cname in (
+            await db.execute(select(Company.id, Company.name).where(Company.id.in_(company_ids)))
+        ).all():
+            company_names[cid] = cname
+
+    out: list[OutreachMessageResponse] = []
+    for m in msgs:
+        rec = recs.get(m.recipient_id)
+        out.append(
+            OutreachMessageResponse(
+                id=m.id,
+                campaign_id=m.campaign_id,
+                recipient_id=m.recipient_id,
+                recipient_email=rec.normalized_email if rec else "",
+                recipient_name=contact_names.get(rec.contact_id, "") if rec else "",
+                company_name=company_names.get(rec.company_id) if (rec and rec.company_id) else None,
+                email_account_id=m.email_account_id,
+                email_thread_id=m.email_thread_id,
+                email_message_id=m.email_message_id,
+                job_posting_id=m.job_posting_id,
+                job_title_snapshot=rec.selected_job_title_snapshot if rec else None,
+                sequence_step=m.sequence_step,
+                message_kind=m.message_kind,
+                execution_mode=m.execution_mode,
+                status=m.status,
+                subject=m.subject,
+                body_text=m.body_text,
+                body_html=m.body_html,
+                fact_refs_json=m.fact_refs_json or [],
+                warnings_json=m.warnings_json or [],
+                approved_by_id=m.approved_by_id,
+                approved_at=m.approved_at,
+                sent_at=m.sent_at,
+                error_message=m.error_message,
+                attempt_count=m.attempt_count,
+                created_at=m.created_at,
+            )
+        )
+    return out
+
+
+@router.get("/messages", response_model=list[OutreachMessageResponse])
+async def list_outreach_messages(
+    campaign_id: int | None = None,
+    status: str | None = None,
+    limit: int = Query(default=100, ge=1, le=300),
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> list[OutreachMessageResponse]:
+    stmt = select(OutreachMessage).where(OutreachMessage.owner_id == user.id)
+    if campaign_id is not None:
+        stmt = stmt.where(OutreachMessage.campaign_id == campaign_id)
+    if status:
+        stmt = stmt.where(OutreachMessage.status == status)
+    stmt = stmt.order_by(desc(OutreachMessage.id)).limit(limit)
+    rows = (await db.execute(stmt)).scalars().all()
+    return await _hydrate_messages(db, list(rows))
+
+
+@router.patch("/messages/{message_id}", response_model=OutreachMessageResponse)
+async def edit_outreach_message(
+    message_id: int,
+    payload: OutreachMessagePatch,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> OutreachMessageResponse:
+    msg = await _get_owned_message(db, message_id, user.id)
+    if msg.status in ("sent", "sending"):
+        raise HTTPException(status_code=400, detail="Cannot edit a sent message")
+    if payload.subject is not None:
+        msg.subject = payload.subject.strip()
+    if payload.body_text is not None:
+        msg.body_text = payload.body_text
+        msg.body_html = _render_html_from_text(payload.body_text)
+    msg.payload_hash = compute_payload_hash(msg.subject, msg.body_text)
+    if msg.status == "approved":
+        # Require re-approval after edit
+        msg.status = "needs_approval"
+        msg.approved_by_id = None
+        msg.approved_at = None
+    await db.flush()
+    return (await _hydrate_messages(db, [msg]))[0]
+
+
+@router.post("/messages/{message_id}/approve", response_model=OutreachMessageResponse)
+async def approve_outreach_message(
+    message_id: int,
+    payload: MessageDecisionRequest | None = None,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> OutreachMessageResponse:
+    msg = await _get_owned_message(db, message_id, user.id)
+    try:
+        await approve_message(
+            db, msg, actor_user_id=user.id, reason=(payload.reason if payload else "")
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return (await _hydrate_messages(db, [msg]))[0]
+
+
+@router.post("/messages/approve-batch")
+async def approve_messages_batch(
+    payload: ApproveBatchRequest,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    stmt = select(OutreachMessage).where(
+        OutreachMessage.owner_id == user.id,
+        OutreachMessage.status.in_(("draft", "needs_approval", "blocked")),
+    )
+    if payload.message_ids:
+        stmt = stmt.where(OutreachMessage.id.in_(payload.message_ids))
+    rows = (await db.execute(stmt)).scalars().all()
+    approved_ids: list[int] = []
+    for msg in rows:
+        await approve_message(db, msg, actor_user_id=user.id, reason=payload.reason)
+        approved_ids.append(msg.id)
+    return {"approved_count": len(approved_ids), "approved_ids": approved_ids}
+
+
+@router.post("/messages/{message_id}/reject", response_model=OutreachMessageResponse)
+async def reject_outreach_message(
+    message_id: int,
+    payload: MessageDecisionRequest | None = None,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> OutreachMessageResponse:
+    msg = await _get_owned_message(db, message_id, user.id)
+    try:
+        await reject_message(
+            db, msg, actor_user_id=user.id, reason=(payload.reason if payload else "")
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return (await _hydrate_messages(db, [msg]))[0]
+
+
+@router.post("/messages/{message_id}/send")
+async def send_outreach_message_endpoint(
+    message_id: int,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+    adapter: MailProviderAdapter = Depends(get_mail_adapter),
+) -> dict[str, Any]:
+    msg = await _get_owned_message(db, message_id, user.id)
+    return await deliver_outreach_message(db, msg.id, adapter=adapter)
+
+
+# ---------------- Follow-ups & Outcomes ----------------
+
+
+@router.get("/followups", response_model=list[OutreachFollowupResponse])
+async def list_followups(
+    campaign_id: int | None = None,
+    status: str | None = None,
+    limit: int = Query(default=100, ge=1, le=300),
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> list[OutreachFollowupResponse]:
+    stmt = select(OutreachFollowup).where(OutreachFollowup.owner_id == user.id)
+    if campaign_id is not None:
+        stmt = stmt.where(OutreachFollowup.campaign_id == campaign_id)
+    if status:
+        stmt = stmt.where(OutreachFollowup.status == status)
+    stmt = stmt.order_by(OutreachFollowup.due_at.asc(), OutreachFollowup.id.asc()).limit(limit)
+    rows = (await db.execute(stmt)).scalars().all()
+
+    camp_ids = {r.campaign_id for r in rows}
+    rec_ids = {r.recipient_id for r in rows}
+    camp_names = (
+        dict(
+            (
+                await db.execute(
+                    select(OutreachCampaign.id, OutreachCampaign.name).where(
+                        OutreachCampaign.id.in_(camp_ids)
+                    )
+                )
+            ).all()
+        )
+        if camp_ids
+        else {}
+    )
+    recs = (
+        {
+            r.id: r
+            for r in (
+                await db.execute(select(OutreachRecipient).where(OutreachRecipient.id.in_(rec_ids)))
+            )
+            .scalars()
+            .all()
+        }
+        if rec_ids
+        else {}
+    )
+    contact_ids = {r.contact_id for r in recs.values()}
+    contact_names = (
+        dict(
+            (
+                await db.execute(
+                    select(Contact.id, Contact.full_name).where(Contact.id.in_(contact_ids))
+                )
+            ).all()
+        )
+        if contact_ids
+        else {}
+    )
+
+    return [
+        OutreachFollowupResponse(
+            id=f.id,
+            campaign_id=f.campaign_id,
+            campaign_name=camp_names.get(f.campaign_id, ""),
+            recipient_id=f.recipient_id,
+            recipient_email=recs[f.recipient_id].normalized_email if f.recipient_id in recs else "",
+            recipient_name=(
+                contact_names.get(recs[f.recipient_id].contact_id, "")
+                if f.recipient_id in recs
+                else ""
+            ),
+            sequence_step=f.sequence_step,
+            due_at=f.due_at,
+            status=f.status,
+            stop_reason=f.stop_reason,
+            approval_required=f.approval_required,
+            outreach_message_id=f.outreach_message_id,
+            email_thread_id=f.email_thread_id,
+            sent_at=f.sent_at,
+            cancelled_at=f.cancelled_at,
+        )
+        for f in rows
+    ]
+
+
+@router.post("/followups/process")
+async def process_due_followups_endpoint(
+    campaign_id: int | None = None,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    if campaign_id is not None:
+        await _get_owned_campaign(db, campaign_id, user.id)
+    return await process_due_followups(db, campaign_id=campaign_id, owner_id=user.id)
+
+
+@router.post("/followups/{followup_id}/cancel")
+async def cancel_followup_endpoint(
+    followup_id: int,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    fu = (
+        await db.execute(
+            select(OutreachFollowup).where(
+                OutreachFollowup.id == followup_id,
+                OutreachFollowup.owner_id == user.id,
+            )
+        )
+    ).scalar_one_or_none()
+    if fu is None:
+        raise HTTPException(status_code=404, detail="Follow-up not found")
+    if fu.status in ("sent", "cancelled", "expired"):
+        return {"cancelled": 0, "status": fu.status}
+    fu.status = "cancelled"
+    fu.stop_reason = "cancelled_by_user"
+    fu.cancelled_at = utcnow()
+    if fu.outreach_message_id:
+        msg = await db.get(OutreachMessage, fu.outreach_message_id)
+        if msg and msg.status not in ("sent", "sending"):
+            msg.status = "cancelled"
+    await db.flush()
+    return {"cancelled": 1, "id": fu.id}
+
+
+@router.post("/campaigns/{campaign_id}/outcomes", response_model=OutreachOutcomeResponse, status_code=201)
+async def create_outcome_endpoint(
+    campaign_id: int,
+    payload: OutreachOutcomeCreate,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> OutreachOutcomeResponse:
+    camp = await _get_owned_campaign(db, campaign_id, user.id)
+    row = OutreachOutcome(
+        owner_id=user.id,
+        campaign_id=camp.id,
+        recipient_id=payload.recipient_id,
+        contact_id=payload.contact_id,
+        company_id=payload.company_id,
+        job_posting_id=payload.job_posting_id,
+        outcome_type=payload.outcome_type,
+        status=payload.status,
+        notes=payload.notes,
+        source="manual",
+        occurred_at=utcnow(),
+    )
+    db.add(row)
+    await db.flush()
+    if payload.recipient_id and payload.outcome_type in (
+        "referral_offered",
+        "referral_submitted",
+        "interview_requested",
+        "rejected",
+    ):
+        await cancel_pending_followups(
+            db, recipient_id=payload.recipient_id, reason=f"outcome_{payload.outcome_type}"
+        )
+    await record_audit(
+        db,
+        owner_id=user.id,
+        campaign_id=camp.id,
+        actor_user_id=user.id,
+        event_type="outcome.recorded",
+        entity_type="outreach_outcome",
+        entity_id=row.id,
+        summary=f"Recorded outcome '{row.outcome_type}'",
+    )
+    return OutreachOutcomeResponse(
+        id=row.id,
+        campaign_id=row.campaign_id,
+        recipient_id=row.recipient_id,
+        contact_id=row.contact_id,
+        company_id=row.company_id,
+        job_posting_id=row.job_posting_id,
+        outcome_type=row.outcome_type,
+        status=row.status,
+        notes=row.notes,
+        source=row.source,
+        occurred_at=row.occurred_at,
+    )
+
+
+@router.get("/campaigns/{campaign_id}/outcomes", response_model=list[OutreachOutcomeResponse])
+async def list_campaign_outcomes(
+    campaign_id: int,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> list[OutreachOutcomeResponse]:
+    camp = await _get_owned_campaign(db, campaign_id, user.id)
+    rows = (
+        await db.execute(
+            select(OutreachOutcome)
+            .where(OutreachOutcome.campaign_id == camp.id, OutreachOutcome.owner_id == user.id)
+            .order_by(desc(OutreachOutcome.occurred_at))
+        )
+    ).scalars().all()
+    return [
+        OutreachOutcomeResponse(
+            id=r.id,
+            campaign_id=r.campaign_id,
+            recipient_id=r.recipient_id,
+            contact_id=r.contact_id,
+            company_id=r.company_id,
+            job_posting_id=r.job_posting_id,
+            outcome_type=r.outcome_type,
+            status=r.status,
+            notes=r.notes,
+            source=r.source,
+            occurred_at=r.occurred_at,
+        )
+        for r in rows
+    ]
+
+
+# ---------------- Runs, Audit & Analytics ----------------
+
+
+@router.get("/runs", response_model=list[OutreachCampaignRunResponse])
+async def list_campaign_runs(
+    campaign_id: int | None = None,
+    limit: int = Query(default=50, ge=1, le=200),
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> list[OutreachCampaignRunResponse]:
+    stmt = select(OutreachCampaignRun).where(OutreachCampaignRun.owner_id == user.id)
+    if campaign_id is not None:
+        stmt = stmt.where(OutreachCampaignRun.campaign_id == campaign_id)
+    stmt = stmt.order_by(desc(OutreachCampaignRun.id)).limit(limit)
+    rows = (await db.execute(stmt)).scalars().all()
+    return [
+        OutreachCampaignRunResponse(
+            id=r.id,
+            campaign_id=r.campaign_id,
+            run_type=r.run_type,
+            scheduled_for=r.scheduled_for,
+            started_at=r.started_at,
+            finished_at=r.finished_at,
+            status=r.status,
+            jobs_scanned=r.jobs_scanned,
+            jobs_eligible=r.jobs_eligible,
+            recipients_eligible=r.recipients_eligible,
+            messages_created=r.messages_created,
+            messages_sent=r.messages_sent,
+            messages_blocked=r.messages_blocked,
+            error_summary=r.error_summary,
+        )
+        for r in rows
+    ]
+
+
+@router.get("/audit", response_model=list[OutreachAuditLogResponse])
+async def list_audit_logs(
+    campaign_id: int | None = None,
+    limit: int = Query(default=100, ge=1, le=300),
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> list[OutreachAuditLogResponse]:
+    stmt = select(OutreachAuditLog).where(OutreachAuditLog.owner_id == user.id)
+    if campaign_id is not None:
+        stmt = stmt.where(OutreachAuditLog.campaign_id == campaign_id)
+    stmt = stmt.order_by(desc(OutreachAuditLog.id)).limit(limit)
+    rows = (await db.execute(stmt)).scalars().all()
+    return [
+        OutreachAuditLogResponse(
+            id=r.id,
+            campaign_id=r.campaign_id,
+            actor_user_id=r.actor_user_id,
+            event_type=r.event_type,
+            entity_type=r.entity_type,
+            entity_id=r.entity_id,
+            summary=r.summary,
+            metadata_json=r.metadata_json or {},
+            created_at=r.created_at,
+        )
+        for r in rows
+    ]
+
+
+@router.get("/analytics")
+async def outreach_analytics(
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    msg_rows = (
+        await db.execute(
+            select(OutreachMessage.status, func.count(OutreachMessage.id))
+            .where(OutreachMessage.owner_id == user.id)
+            .group_by(OutreachMessage.status)
+        )
+    ).all()
+    by_msg_status = {str(k): int(v) for k, v in msg_rows}
+
+    outcome_rows = (
+        await db.execute(
+            select(OutreachOutcome.outcome_type, func.count(OutreachOutcome.id))
+            .where(OutreachOutcome.owner_id == user.id)
+            .group_by(OutreachOutcome.outcome_type)
+        )
+    ).all()
+    by_outcome = {str(k): int(v) for k, v in outcome_rows}
+
+    rec_total = int(
+        (
+            await db.execute(
+                select(func.count(OutreachRecipient.id)).where(
+                    OutreachRecipient.owner_id == user.id
+                )
+            )
+        ).scalar()
+        or 0
+    )
+    replied_total = int(
+        (
+            await db.execute(
+                select(func.count(OutreachRecipient.id)).where(
+                    OutreachRecipient.owner_id == user.id,
+                    OutreachRecipient.reply_received_at.isnot(None),
+                )
+            )
+        ).scalar()
+        or 0
+    )
+    sent_total = by_msg_status.get("sent", 0)
+    reply_rate = round((replied_total / sent_total) * 100.0, 1) if sent_total > 0 else 0.0
+
+    # Keep normalization referenced cleanly if callers check suppressed count
+    sup_total = int(
+        (
+            await db.execute(
+                select(func.count(OutreachSuppression.id)).where(
+                    OutreachSuppression.owner_id == user.id
+                )
+            )
+        ).scalar()
+        or 0
+    )
+
+    return {
+        "messages_by_status": by_msg_status,
+        "outcomes_by_type": by_outcome,
+        "recipients_total": rec_total,
+        "replied_total": replied_total,
+        "sent_total": sent_total,
+        "reply_rate_pct": reply_rate,
+        "suppressed_total": sup_total,
+    }

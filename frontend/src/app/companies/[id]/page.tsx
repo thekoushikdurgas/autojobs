@@ -6,6 +6,7 @@ import { useEffect, useMemo, useState } from "react";
 import { ArrowLeft, Briefcase, Download, Pencil, RefreshCw, Save, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 import { AppShell } from "@/components/shell/AppShell";
+import { CompanyContactsPanel } from "@/components/outreach/CompanyContactsPanel";
 import {
   IndeterminateCheckbox,
   SelectionActionBar,
@@ -575,6 +576,8 @@ export default function CompanyDetailPage() {
                 </Card>
               );
             })()}
+
+            <CompanyContactsPanel companyId={company.id} companyName={company.name} />
 
             <Card className="overflow-hidden">
               <CardHeader

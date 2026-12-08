@@ -1,0 +1,289 @@
+import { apiFetch } from "@/lib/api";
+import type {
+  CompanyDomain,
+  ContactTimelineResponse,
+  EmailAccount,
+  EmailJobAssociation,
+  EmailMessageItem,
+  EmailThreadDetail,
+  EmailThreadSummary,
+  OutreachAnalytics,
+  OutreachAuditLog,
+  OutreachCampaign,
+  OutreachCampaignRun,
+  OutreachContact,
+  OutreachFollowup,
+  OutreachMessage,
+  OutreachOutcome,
+  OutreachOverview,
+  OutreachRecipient,
+  OutreachSuppression,
+  ReferralCampaignJobMatch,
+} from "@/lib/outreach-types";
+
+function qs(params: Record<string, string | number | boolean | undefined | null>): string {
+  const sp = new URLSearchParams();
+  for (const [k, v] of Object.entries(params)) {
+    if (v !== undefined && v !== null && v !== "") {
+      sp.set(k, String(v));
+    }
+  }
+  const s = sp.toString();
+  return s ? `?${s}` : "";
+}
+
+export const mailApi = {
+  listAccounts: () => apiFetch<EmailAccount[]>("/api/v1/email/accounts"),
+  connectAccount: (body: {
+    email_address: string;
+    app_password: string;
+    display_name?: string | null;
+    sync_window_days?: number;
+    daily_send_limit?: number;
+    verify_connection?: boolean;
+  }) =>
+    apiFetch<{ account: EmailAccount; discovered_folders: string[] }>(
+      "/api/v1/email/accounts",
+      { method: "POST", body: JSON.stringify(body) }
+    ),
+  testAccount: (id: number) =>
+    apiFetch<{
+      ok: boolean;
+      imap_ok: boolean;
+      smtp_ok: boolean;
+      folders: string[];
+      error: string | null;
+    }>(`/api/v1/email/accounts/${id}/test`, { method: "POST" }),
+  patchAccount: (
+    id: number,
+    body: {
+      display_name?: string | null;
+      sync_window_days?: number;
+      daily_send_limit?: number;
+      status?: "active" | "paused";
+      app_password?: string;
+    }
+  ) =>
+    apiFetch<EmailAccount>(`/api/v1/email/accounts/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(body),
+    }),
+  deleteAccount: (id: number) =>
+    apiFetch<{ deleted: boolean; id: number }>(`/api/v1/email/accounts/${id}`, {
+      method: "DELETE",
+    }),
+  syncAccount: (id: number, maxMessagesPerFolder = 200) =>
+    apiFetch<Record<string, unknown>>(
+      `/api/v1/email/accounts/${id}/sync?max_messages_per_folder=${maxMessagesPerFolder}`,
+      { method: "POST" }
+    ),
+  listThreads: (params?: { account_id?: number; category?: string; q?: string; limit?: number }) =>
+    apiFetch<EmailThreadSummary[]>(`/api/v1/email/threads${qs(params || {})}`),
+  getThread: (id: number) => apiFetch<EmailThreadDetail>(`/api/v1/email/threads/${id}`),
+  listMessages: (params?: { direction?: string; category?: string; q?: string; limit?: number }) =>
+    apiFetch<EmailMessageItem[]>(`/api/v1/email/messages${qs(params || {})}`),
+  listDomains: (params?: { company_id?: number; verification_status?: string }) =>
+    apiFetch<CompanyDomain[]>(`/api/v1/email/domains${qs(params || {})}`),
+  createDomain: (body: {
+    company_id: number;
+    domain: string;
+    domain_type?: string;
+    verification_status?: "verified" | "inferred" | "pending";
+  }) =>
+    apiFetch<CompanyDomain>("/api/v1/email/domains", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  deleteDomain: (id: number) =>
+    apiFetch<{ deleted: boolean }>(`/api/v1/email/domains/${id}`, { method: "DELETE" }),
+  seedDomains: () =>
+    apiFetch<{ added: number }>("/api/v1/email/domains/seed", { method: "POST" }),
+  listAssociations: (params?: {
+    review_status?: string;
+    company_id?: number;
+    job_posting_id?: number;
+  }) => apiFetch<EmailJobAssociation[]>(`/api/v1/email/associations${qs(params || {})}`),
+  reviewAssociation: (id: number, action: "verify" | "reject", job_posting_id?: number | null) =>
+    apiFetch<EmailJobAssociation>(`/api/v1/email/associations/${id}/review`, {
+      method: "POST",
+      body: JSON.stringify({ action, job_posting_id: job_posting_id ?? null }),
+    }),
+};
+
+export const outreachApi = {
+  overview: () => apiFetch<OutreachOverview>("/api/v1/outreach/overview"),
+  analytics: () => apiFetch<OutreachAnalytics>("/api/v1/outreach/analytics"),
+  listContacts: (params?: {
+    company_id?: number;
+    eligibility_status?: string;
+    source?: string;
+    q?: string;
+  }) => apiFetch<OutreachContact[]>(`/api/v1/outreach/contacts${qs(params || {})}`),
+  createContact: (body: {
+    email: string;
+    full_name?: string;
+    company_id?: number | null;
+    job_title?: string;
+    department?: string;
+    linkedin_url?: string;
+    relationship_label?: string;
+    notes?: string;
+  }) =>
+    apiFetch<OutreachContact>("/api/v1/outreach/contacts", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  importContactsFile: (file: File, defaultCompanyId?: number | null) => {
+    const fd = new FormData();
+    fd.append("file", file);
+    if (defaultCompanyId) {
+      fd.append("default_company_id", String(defaultCompanyId));
+    }
+    return apiFetch<{
+      total_rows: number;
+      imported_count: number;
+      updated_count: number;
+      invalid_count: number;
+      invalid_rows: Array<{ row: number; email?: string; reason: string }>;
+    }>("/api/v1/outreach/contacts/import", { method: "POST", body: fd });
+  },
+  bulkImportContacts: (body: {
+    default_company_id?: number | null;
+    contacts: Array<{
+      email: string;
+      full_name?: string;
+      company_id?: number | null;
+      company_name?: string;
+      job_title?: string;
+      department?: string;
+      notes?: string;
+    }>;
+  }) =>
+    apiFetch<{
+      total_rows: number;
+      imported_count: number;
+      updated_count: number;
+      invalid_count: number;
+    }>("/api/v1/outreach/contacts/bulk", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  promoteContact: (id: number, company_id?: number | null) =>
+    apiFetch<OutreachContact>(`/api/v1/outreach/contacts/${id}/promote`, {
+      method: "POST",
+      body: JSON.stringify({ company_id: company_id ?? null }),
+    }),
+  rejectContact: (id: number) =>
+    apiFetch<OutreachContact>(`/api/v1/outreach/contacts/${id}/reject`, {
+      method: "POST",
+    }),
+  getContactTimeline: (id: number) =>
+    apiFetch<ContactTimelineResponse>(`/api/v1/outreach/contacts/${id}/timeline`),
+  listSuppressions: () => apiFetch<OutreachSuppression[]>("/api/v1/outreach/suppressions"),
+  addSuppression: (body: { email: string; reason: string; notes?: string }) =>
+    apiFetch<OutreachSuppression>("/api/v1/outreach/suppressions", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  deleteSuppression: (id: number) =>
+    apiFetch<{ deleted: boolean }>(`/api/v1/outreach/suppressions/${id}`, {
+      method: "DELETE",
+    }),
+  listCampaigns: (params?: { status?: string; campaign_type?: string }) =>
+    apiFetch<OutreachCampaign[]>(`/api/v1/outreach/campaigns${qs(params || {})}`),
+  getCampaign: (id: number) => apiFetch<OutreachCampaign>(`/api/v1/outreach/campaigns/${id}`),
+  createCampaign: (body: Record<string, unknown>) =>
+    apiFetch<OutreachCampaign>("/api/v1/outreach/campaigns", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  patchCampaign: (id: number, body: Record<string, unknown>) =>
+    apiFetch<OutreachCampaign>(`/api/v1/outreach/campaigns/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(body),
+    }),
+  activateCampaign: (id: number) =>
+    apiFetch<OutreachCampaign>(`/api/v1/outreach/campaigns/${id}/activate`, { method: "POST" }),
+  pauseCampaign: (id: number) =>
+    apiFetch<OutreachCampaign>(`/api/v1/outreach/campaigns/${id}/pause`, { method: "POST" }),
+  resumeCampaign: (id: number) =>
+    apiFetch<OutreachCampaign>(`/api/v1/outreach/campaigns/${id}/resume`, { method: "POST" }),
+  cancelCampaign: (id: number) =>
+    apiFetch<OutreachCampaign>(`/api/v1/outreach/campaigns/${id}/cancel`, { method: "POST" }),
+  authorizeAutoSend: (id: number, body?: { daily_limit?: number; reason?: string }) =>
+    apiFetch<OutreachCampaign>(`/api/v1/outreach/campaigns/${id}/authorize-auto`, {
+      method: "POST",
+      body: JSON.stringify(body || {}),
+    }),
+  revokeAutoSend: (id: number) =>
+    apiFetch<OutreachCampaign>(`/api/v1/outreach/campaigns/${id}/revoke-auto`, {
+      method: "POST",
+    }),
+  runDiscovery: (id: number, force = true, useLlm = false) =>
+    apiFetch<Record<string, unknown>>(
+      `/api/v1/outreach/campaigns/${id}/run-discovery?force=${force}&use_llm=${useLlm}`,
+      { method: "POST" }
+    ),
+  generateMessages: (id: number, body?: { contact_ids?: number[]; use_llm?: boolean; force?: boolean }) =>
+    apiFetch<Record<string, unknown>>(`/api/v1/outreach/campaigns/${id}/messages/generate`, {
+      method: "POST",
+      body: JSON.stringify(body || {}),
+    }),
+  listCampaignMatches: (id: number) =>
+    apiFetch<ReferralCampaignJobMatch[]>(`/api/v1/outreach/campaigns/${id}/matches`),
+  excludeCampaignMatch: (campaignId: number, matchId: number) =>
+    apiFetch<{ excluded: boolean }>(
+      `/api/v1/outreach/campaigns/${campaignId}/matches/${matchId}/exclude`,
+      { method: "POST" }
+    ),
+  listCampaignRecipients: (id: number) =>
+    apiFetch<OutreachRecipient[]>(`/api/v1/outreach/campaigns/${id}/recipients`),
+  listMessages: (params?: { campaign_id?: number; status?: string }) =>
+    apiFetch<OutreachMessage[]>(`/api/v1/outreach/messages${qs(params || {})}`),
+  editMessage: (id: number, body: { subject?: string; body_text?: string }) =>
+    apiFetch<OutreachMessage>(`/api/v1/outreach/messages/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(body),
+    }),
+  approveMessage: (id: number, reason = "") =>
+    apiFetch<OutreachMessage>(`/api/v1/outreach/messages/${id}/approve`, {
+      method: "POST",
+      body: JSON.stringify({ reason }),
+    }),
+  approveBatch: (messageIds?: number[]) =>
+    apiFetch<{ approved_count: number; approved_ids: number[] }>(
+      "/api/v1/outreach/messages/approve-batch",
+      { method: "POST", body: JSON.stringify({ message_ids: messageIds ?? null }) }
+    ),
+  rejectMessage: (id: number, reason = "") =>
+    apiFetch<OutreachMessage>(`/api/v1/outreach/messages/${id}/reject`, {
+      method: "POST",
+      body: JSON.stringify({ reason }),
+    }),
+  sendMessage: (id: number) =>
+    apiFetch<Record<string, unknown>>(`/api/v1/outreach/messages/${id}/send`, {
+      method: "POST",
+    }),
+  listFollowups: (params?: { campaign_id?: number; status?: string }) =>
+    apiFetch<OutreachFollowup[]>(`/api/v1/outreach/followups${qs(params || {})}`),
+  processFollowups: (campaignId?: number) =>
+    apiFetch<Record<string, unknown>>(
+      `/api/v1/outreach/followups/process${qs({ campaign_id: campaignId })}`,
+      { method: "POST" }
+    ),
+  cancelFollowup: (id: number) =>
+    apiFetch<{ cancelled: number }>(`/api/v1/outreach/followups/${id}/cancel`, {
+      method: "POST",
+    }),
+  listOutcomes: (campaignId: number) =>
+    apiFetch<OutreachOutcome[]>(`/api/v1/outreach/campaigns/${campaignId}/outcomes`),
+  createOutcome: (campaignId: number, body: Record<string, unknown>) =>
+    apiFetch<OutreachOutcome>(`/api/v1/outreach/campaigns/${campaignId}/outcomes`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  listRuns: (campaignId?: number) =>
+    apiFetch<OutreachCampaignRun[]>(`/api/v1/outreach/runs${qs({ campaign_id: campaignId })}`),
+  listAudit: (campaignId?: number) =>
+    apiFetch<OutreachAuditLog[]>(`/api/v1/outreach/audit${qs({ campaign_id: campaignId })}`),
+};

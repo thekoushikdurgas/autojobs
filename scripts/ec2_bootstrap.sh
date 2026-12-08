@@ -67,11 +67,12 @@ fi
 EOF
 chmod +x /etc/letsencrypt/renewal-hooks/deploy/reload-autojobs-nginx.sh
 
-echo "[5/6] Configuring cron jobs (daily DB backup + weekly Docker image prune)..."
+echo "[5/6] Configuring cron jobs (daily DB & mail S3 backups + weekly Docker image prune)..."
 cat >/etc/cron.d/autojobs-maintenance <<'EOF'
 SHELL=/bin/bash
 PATH=/usr/local/sbin:/usr/local/bin:/sbin:/bin:/usr/sbin:/usr/bin
-0 2 * * * root [ -x /srv/autojobs/scripts/backup_db.sh ] && /srv/autojobs/scripts/backup_db.sh >> /var/log/autojobs-backup.log 2>&1
+0 2 * * * root S3_BUCKET=autojobss AWS_DEFAULT_REGION=us-east-1 [ -x /srv/autojobs/scripts/backup_db.sh ] && /srv/autojobs/scripts/backup_db.sh >> /var/log/autojobs-backup.log 2>&1
+15 2 * * * root S3_BUCKET=autojobss AWS_DEFAULT_REGION=us-east-1 [ -x /srv/autojobs/scripts/backup_mails.sh ] && /srv/autojobs/scripts/backup_mails.sh >> /var/log/autojobs-backup.log 2>&1
 0 3 * * 0 root docker image prune -f >> /var/log/autojobs-prune.log 2>&1
 EOF
 chmod 644 /etc/cron.d/autojobs-maintenance

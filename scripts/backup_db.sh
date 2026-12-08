@@ -5,8 +5,8 @@ set -euo pipefail
 # Example crontab: 0 2 * * * /srv/autojobs/app/scripts/backup_db.sh
 
 BACKUP_DIR="${BACKUP_DIR:-/var/backups/autojobs}"
-RETENTION_DAYS="${RETENTION_DAYS:-14}"
-S3_BUCKET="${S3_BUCKET:-}"
+RETENTION_DAYS="${RETENTION_DAYS:-30}"
+S3_BUCKET="${S3_BUCKET:-autojobss}"
 S3_PREFIX="${S3_PREFIX:-backups/db}"
 LOCAL_RETENTION_DAYS="${LOCAL_RETENTION_DAYS:-$RETENTION_DAYS}"
 CONTAINER_NAME="${CONTAINER_NAME:-autojobs_db}"

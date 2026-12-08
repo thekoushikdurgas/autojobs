@@ -8,14 +8,19 @@ import {
   Bell,
   Briefcase,
   Building2,
+  Clock,
   FilePlus2,
   FileText,
   FolderKanban,
   LayoutDashboard,
   LogOut,
+  Mail,
   Menu,
   Radio,
+  Send,
   Settings,
+  Sparkles,
+  UserCheck,
   Users,
   X,
 } from "lucide-react";
@@ -36,6 +41,14 @@ const BASE_NAV_ITEMS = [
 const FORGE_NAV_ITEMS = [
   { href: "/tailor/new", label: "New Tailoring", icon: FilePlus2, exact: false },
   { href: "/tailor/history", label: "Tailored Runs", icon: FolderKanban, exact: false },
+];
+
+const OUTREACH_NAV_ITEMS = [
+  { href: "/outreach", label: "Overview", icon: Sparkles, exact: true },
+  { href: "/outreach/campaigns", label: "Campaigns", icon: Send, exact: false },
+  { href: "/outreach/people", label: "Contacts", icon: UserCheck, exact: false },
+  { href: "/outreach/inbox", label: "Inbox & Links", icon: Mail, exact: false },
+  { href: "/outreach/followups", label: "Follow-ups", icon: Clock, exact: false },
 ];
 
 const MOBILE_BAR_ITEMS = [
@@ -147,6 +160,12 @@ export function AppShell({
             Resume Forge
           </div>
           <div className="space-y-0.5">{renderGroup(FORGE_NAV_ITEMS)}</div>
+        </div>
+        <div className="pt-4 mt-4 border-t border-[var(--border)]">
+          <div className="px-3 mb-1.5 text-[10px] font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
+            Outreach
+          </div>
+          <div className="space-y-0.5">{renderGroup(OUTREACH_NAV_ITEMS)}</div>
         </div>
       </>
     );

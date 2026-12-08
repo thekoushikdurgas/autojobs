@@ -1,0 +1,34 @@
+{
+  "Rules": [
+    {
+      "ID": "expire-mail-backups-30d",
+      "Status": "Enabled",
+      "Filter": {
+        "Prefix": "backups/mails/"
+      },
+      "Expiration": {
+        "Days": 30
+      }
+    },
+    {
+      "ID": "expire-db-backups-30d",
+      "Status": "Enabled",
+      "Filter": {
+        "Prefix": "backups/db/"
+      },
+      "Expiration": {
+        "Days": 30
+      }
+    },
+    {
+      "ID": "abort-incomplete-multipart-7d",
+      "Status": "Enabled",
+      "Filter": {
+        "Prefix": ""
+      },
+      "AbortIncompleteMultipartUpload": {
+        "DaysAfterInitiation": 7
+      }
+    }
+  ]
+}

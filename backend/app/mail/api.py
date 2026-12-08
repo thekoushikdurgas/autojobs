@@ -1,0 +1,727 @@
+"""FastAPI endpoints for connected Gmail/IMAP+SMTP accounts, synced threads, and email intelligence."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from sqlalchemy import desc, or_, select
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
+
+from app.api.deps import get_current_user
+from app.config import settings as env_settings
+from app.database import get_db
+from app.mail.adapters import (
+    GmailImapSmtpAdapter,
+    MailAuthenticationError,
+    MailProviderAdapter,
+)
+from app.mail.intelligence_service import (
+    process_synced_message,
+    register_company_domain,
+    seed_company_domains_from_catalog,
+)
+from app.mail.models import (
+    CompanyDomain,
+    EmailAccount,
+    EmailAttachment,
+    EmailJobAssociation,
+    EmailMessage,
+    EmailThread,
+)
+from app.mail.schemas import (
+    AssociationReviewRequest,
+    CompanyDomainCreate,
+    CompanyDomainResponse,
+    EmailAccountConnectResponse,
+    EmailAccountCreate,
+    EmailAccountPatch,
+    EmailAccountResponse,
+    EmailAttachmentResponse,
+    EmailJobAssociationResponse,
+    EmailMessageResponse,
+    EmailParticipantResponse,
+    EmailThreadDetailResponse,
+    EmailThreadSummaryResponse,
+)
+from app.mail.sync_service import (
+    _encrypt_secret,
+    build_connection_config,
+    connect_email_account,
+    sync_email_account,
+)
+from app.models.auth import User
+from app.models.company import Company
+from app.outreach.reply_classifier import handle_inbound_reply_or_bounce
+
+router = APIRouter(prefix="/api/v1/email", tags=["email"])
+
+
+def get_mail_adapter() -> MailProviderAdapter:
+    return GmailImapSmtpAdapter()
+
+
+def _account_to_response(acct: EmailAccount) -> EmailAccountResponse:
+    return EmailAccountResponse(
+        id=acct.id,
+        owner_id=acct.owner_id,
+        provider=acct.provider,
+        email_address=acct.email_address,
+        display_name=acct.display_name,
+        imap_host=acct.imap_host,
+        imap_port=acct.imap_port,
+        smtp_host=acct.smtp_host,
+        smtp_port=acct.smtp_port,
+        use_tls=acct.use_tls,
+        sync_window_days=acct.sync_window_days,
+        daily_send_limit=acct.daily_send_limit,
+        status=acct.status,
+        last_sync_at=acct.last_sync_at,
+        last_error=acct.last_error,
+        created_at=acct.created_at,
+        updated_at=acct.updated_at,
+    )
+
+
+def _msg_to_response(
+    msg: EmailMessage,
+    company_names: dict[int, str],
+) -> EmailMessageResponse:
+    return EmailMessageResponse(
+        id=msg.id,
+        email_account_id=msg.email_account_id,
+        thread_id=msg.thread_id,
+        direction=msg.direction,
+        folder_name=msg.folder_name,
+        rfc_message_id=msg.rfc_message_id,
+        in_reply_to=msg.in_reply_to,
+        from_email=msg.from_email,
+        from_name=msg.from_name,
+        subject=msg.subject,
+        snippet=msg.snippet,
+        body_text=msg.body_text,
+        body_html_sanitized=msg.body_html_sanitized,
+        sent_at=msg.sent_at,
+        received_at=msg.received_at,
+        is_bounce=msg.is_bounce,
+        is_auto_reply=msg.is_auto_reply,
+        classification_status=msg.classification_status,
+        email_category=msg.email_category,
+        participants=[
+            EmailParticipantResponse(
+                id=p.id,
+                role=p.role,
+                email_address=p.email_address,
+                normalized_email=p.normalized_email,
+                display_name=p.display_name,
+                domain=p.domain,
+            )
+            for p in msg.participants
+        ],
+        attachments=[
+            EmailAttachmentResponse(
+                id=a.id,
+                filename=a.filename,
+                content_type=a.content_type,
+                size_bytes=a.size_bytes,
+                downloadable=bool(a.local_path or (a.imap_part_id and msg.imap_uid)),
+            )
+            for a in msg.attachments
+        ],
+        associations=[
+            EmailJobAssociationResponse(
+                id=assoc.id,
+                email_message_id=assoc.email_message_id,
+                company_id=assoc.company_id,
+                company_name=company_names.get(assoc.company_id) if assoc.company_id else None,
+                job_posting_id=assoc.job_posting_id,
+                job_title_snapshot=assoc.job_title_snapshot,
+                extracted_req_id=assoc.extracted_req_id,
+                extracted_event_type=assoc.extracted_event_type,
+                confidence=assoc.confidence,
+                match_reason=assoc.match_reason,
+                review_status=assoc.review_status,
+            )
+            for assoc in msg.associations
+        ],
+    )
+
+
+async def _get_owned_account(
+    db: AsyncSession, account_id: int, owner_id: int
+) -> EmailAccount:
+    acct = (
+        await db.execute(
+            select(EmailAccount).where(
+                EmailAccount.id == account_id,
+                EmailAccount.owner_id == owner_id,
+            )
+        )
+    ).scalar_one_or_none()
+    if acct is None:
+        raise HTTPException(status_code=404, detail="Email account not found")
+    return acct
+
+
+@router.get("/accounts", response_model=list[EmailAccountResponse])
+async def list_email_accounts(
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> list[EmailAccountResponse]:
+    rows = (
+        (
+            await db.execute(
+                select(EmailAccount)
+                .where(EmailAccount.owner_id == user.id)
+                .order_by(EmailAccount.id.asc())
+            )
+        )
+        .scalars()
+        .all()
+    )
+    return [_account_to_response(a) for a in rows]
+
+
+@router.post("/accounts", response_model=EmailAccountConnectResponse, status_code=201)
+async def create_or_connect_email_account(
+    payload: EmailAccountCreate,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+    adapter: MailProviderAdapter = Depends(get_mail_adapter),
+) -> EmailAccountConnectResponse:
+    try:
+        account, folders = await connect_email_account(
+            db,
+            owner_id=user.id,
+            email_address=str(payload.email_address),
+            app_password=payload.app_password,
+            display_name=payload.display_name,
+            provider=payload.provider,
+            imap_host=payload.imap_host,
+            imap_port=payload.imap_port,
+            smtp_host=payload.smtp_host,
+            smtp_port=payload.smtp_port,
+            use_tls=payload.use_tls,
+            sync_window_days=payload.sync_window_days,
+            daily_send_limit=payload.daily_send_limit,
+            verify_connection=payload.verify_connection,
+            adapter=adapter,
+        )
+    except (ValueError, MailAuthenticationError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return EmailAccountConnectResponse(
+        account=_account_to_response(account),
+        discovered_folders=folders,
+    )
+
+
+@router.post("/accounts/{account_id}/test")
+async def test_email_account(
+    account_id: int,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+    adapter: MailProviderAdapter = Depends(get_mail_adapter),
+) -> dict[str, Any]:
+    acct = await _get_owned_account(db, account_id, user.id)
+    cfg = build_connection_config(acct)
+    check = await adapter.test_connection(cfg)
+    if check.ok:
+        acct.status = "active"
+        acct.last_error = None
+    else:
+        acct.last_error = check.error or "Connection verification failed"
+    await db.flush()
+    return {
+        "ok": check.ok,
+        "imap_ok": check.imap_ok,
+        "smtp_ok": check.smtp_ok,
+        "folders": check.folders,
+        "error": check.error,
+    }
+
+
+@router.patch("/accounts/{account_id}", response_model=EmailAccountResponse)
+async def patch_email_account(
+    account_id: int,
+    payload: EmailAccountPatch,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> EmailAccountResponse:
+    acct = await _get_owned_account(db, account_id, user.id)
+    if payload.display_name is not None:
+        acct.display_name = payload.display_name.strip() or None
+    if payload.sync_window_days is not None:
+        acct.sync_window_days = payload.sync_window_days
+    if payload.daily_send_limit is not None:
+        acct.daily_send_limit = payload.daily_send_limit
+    if payload.status is not None:
+        acct.status = payload.status
+    if payload.app_password is not None:
+        acct.encrypted_credential = _encrypt_secret(payload.app_password)
+        acct.last_error = None
+    await db.flush()
+    return _account_to_response(acct)
+
+
+@router.delete("/accounts/{account_id}")
+async def delete_email_account(
+    account_id: int,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    acct = await _get_owned_account(db, account_id, user.id)
+    await db.delete(acct)
+    await db.flush()
+    return {"deleted": True, "id": account_id}
+
+
+@router.post("/accounts/{account_id}/sync")
+async def sync_email_account_endpoint(
+    account_id: int,
+    max_messages_per_folder: int = Query(default=200, ge=1, le=500),
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+    adapter: MailProviderAdapter = Depends(get_mail_adapter),
+) -> dict[str, Any]:
+    acct = await _get_owned_account(db, account_id, user.id)
+
+    async def _on_msg(session, msg, parsed, a):
+        await process_synced_message(session, msg, parsed, a)
+
+    async def _on_reply(session, msg, parsed, a):
+        await handle_inbound_reply_or_bounce(session, msg, parsed, a)
+
+    result = await sync_email_account(
+        db,
+        acct,
+        adapter=adapter,
+        max_messages_per_folder=max_messages_per_folder,
+        on_message_synced=_on_msg,
+        on_inbound_reply=_on_reply,
+    )
+    return {
+        "account_id": acct.id,
+        "status": acct.status,
+        "last_error": acct.last_error,
+        **result,
+    }
+
+
+@router.get("/threads", response_model=list[EmailThreadSummaryResponse])
+async def list_threads(
+    account_id: int | None = None,
+    category: str | None = None,
+    q: str | None = None,
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> list[EmailThreadSummaryResponse]:
+    stmt = (
+        select(EmailThread)
+        .options(
+            selectinload(EmailThread.messages).selectinload(EmailMessage.participants),
+            selectinload(EmailThread.messages).selectinload(EmailMessage.associations),
+        )
+        .where(EmailThread.owner_id == user.id)
+    )
+    if account_id is not None:
+        stmt = stmt.where(EmailThread.email_account_id == account_id)
+    if q and q.strip():
+        needle = f"%{q.strip()}%"
+        stmt = stmt.where(EmailThread.subject_normalized.ilike(needle))
+    stmt = stmt.order_by(desc(EmailThread.last_message_at)).offset(offset).limit(limit)
+    threads = (await db.execute(stmt)).scalars().unique().all()
+
+    company_ids = {
+        a.company_id
+        for t in threads
+        for m in t.messages
+        for a in m.associations
+        if a.company_id is not None
+    }
+    company_names: dict[int, str] = {}
+    if company_ids:
+        for cid, cname in (
+            await db.execute(select(Company.id, Company.name).where(Company.id.in_(company_ids)))
+        ).all():
+            company_names[cid] = cname
+
+    items: list[EmailThreadSummaryResponse] = []
+    for t in threads:
+        msgs = sorted(t.messages, key=lambda m: m.id)
+        if category and not any(m.email_category == category for m in msgs):
+            continue
+        latest = msgs[-1] if msgs else None
+        participants = sorted(
+            {p.normalized_email for m in msgs for p in m.participants if p.normalized_email}
+        )
+        linked_companies = sorted(
+            {
+                company_names[a.company_id]
+                for m in msgs
+                for a in m.associations
+                if a.company_id in company_names
+            }
+        )
+        linked_jobs = sorted(
+            {a.job_posting_id for m in msgs for a in m.associations if a.job_posting_id is not None}
+        )
+        items.append(
+            EmailThreadSummaryResponse(
+                id=t.id,
+                email_account_id=t.email_account_id,
+                subject=(latest.subject if latest else t.subject_normalized) or "(no subject)",
+                snippet=latest.snippet if latest else "",
+                last_message_at=t.last_message_at,
+                message_count=len(msgs) or t.message_count,
+                latest_direction=latest.direction if latest else None,
+                latest_from_email=latest.from_email if latest else None,
+                email_category=latest.email_category if latest else None,
+                participants=participants[:12],
+                linked_companies=linked_companies,
+                linked_job_ids=linked_jobs,
+            )
+        )
+    return items
+
+
+@router.get("/threads/{thread_id}", response_model=EmailThreadDetailResponse)
+async def get_thread_detail(
+    thread_id: int,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> EmailThreadDetailResponse:
+    thread = (
+        await db.execute(
+            select(EmailThread)
+            .options(
+                selectinload(EmailThread.messages).selectinload(EmailMessage.participants),
+                selectinload(EmailThread.messages).selectinload(EmailMessage.attachments),
+                selectinload(EmailThread.messages).selectinload(EmailMessage.associations),
+            )
+            .where(EmailThread.id == thread_id, EmailThread.owner_id == user.id)
+        )
+    ).scalar_one_or_none()
+    if thread is None:
+        raise HTTPException(status_code=404, detail="Email thread not found")
+
+    company_ids = {
+        a.company_id
+        for m in thread.messages
+        for a in m.associations
+        if a.company_id is not None
+    }
+    company_names: dict[int, str] = {}
+    if company_ids:
+        for cid, cname in (
+            await db.execute(select(Company.id, Company.name).where(Company.id.in_(company_ids)))
+        ).all():
+            company_names[cid] = cname
+
+    msgs = sorted(thread.messages, key=lambda m: (m.sent_at or m.created_at, m.id))
+    return EmailThreadDetailResponse(
+        id=thread.id,
+        email_account_id=thread.email_account_id,
+        subject_normalized=thread.subject_normalized,
+        last_message_at=thread.last_message_at,
+        message_count=len(msgs),
+        messages=[_msg_to_response(m, company_names) for m in msgs],
+    )
+
+
+@router.get("/messages", response_model=list[EmailMessageResponse])
+async def list_messages(
+    direction: str | None = None,
+    category: str | None = None,
+    q: str | None = None,
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> list[EmailMessageResponse]:
+    stmt = (
+        select(EmailMessage)
+        .options(
+            selectinload(EmailMessage.participants),
+            selectinload(EmailMessage.attachments),
+            selectinload(EmailMessage.associations),
+        )
+        .where(EmailMessage.owner_id == user.id)
+    )
+    if direction:
+        stmt = stmt.where(EmailMessage.direction == direction)
+    if category:
+        stmt = stmt.where(EmailMessage.email_category == category)
+    if q and q.strip():
+        needle = f"%{q.strip()}%"
+        stmt = stmt.where(
+            or_(
+                EmailMessage.subject.ilike(needle),
+                EmailMessage.from_email.ilike(needle),
+                EmailMessage.snippet.ilike(needle),
+            )
+        )
+    stmt = stmt.order_by(desc(EmailMessage.sent_at), desc(EmailMessage.id)).offset(offset).limit(limit)
+    rows = (await db.execute(stmt)).scalars().unique().all()
+
+    company_ids = {
+        a.company_id for m in rows for a in m.associations if a.company_id is not None
+    }
+    company_names: dict[int, str] = {}
+    if company_ids:
+        for cid, cname in (
+            await db.execute(select(Company.id, Company.name).where(Company.id.in_(company_ids)))
+        ).all():
+            company_names[cid] = cname
+
+    return [_msg_to_response(m, company_names) for m in rows]
+
+
+@router.get("/attachments/{attachment_id}/download")
+async def download_email_attachment(
+    attachment_id: int,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+    adapter: MailProviderAdapter = Depends(get_mail_adapter),
+) -> Response:
+    att = (
+        await db.execute(
+            select(EmailAttachment)
+            .join(EmailMessage, EmailAttachment.email_message_id == EmailMessage.id)
+            .options(selectinload(EmailAttachment.message))
+            .where(EmailAttachment.id == attachment_id, EmailMessage.owner_id == user.id)
+        )
+    ).scalar_one_or_none()
+    if att is None or att.message is None:
+        raise HTTPException(status_code=404, detail="Attachment not found")
+
+    if att.local_path:
+        base_dir = Path(env_settings.FORGE_DATA_DIR).resolve()
+        candidate = Path(att.local_path).resolve()
+        if str(candidate).startswith(str(base_dir)) and candidate.is_file():
+            return Response(
+                content=candidate.read_bytes(),
+                media_type=att.content_type or "application/octet-stream",
+                headers={"Content-Disposition": f'attachment; filename="{att.filename}"'},
+            )
+
+    msg = att.message
+    if att.imap_part_id and msg.imap_uid:
+        acct = await _get_owned_account(db, msg.email_account_id, user.id)
+        fetched = await adapter.fetch_attachment(
+            build_connection_config(acct),
+            folder_name=msg.folder_name,
+            imap_uid=msg.imap_uid,
+            part_id=att.imap_part_id,
+        )
+        if fetched is not None:
+            fname, ctype, raw_bytes = fetched
+            return Response(
+                content=raw_bytes,
+                media_type=ctype or att.content_type,
+                headers={"Content-Disposition": f'attachment; filename="{fname or att.filename}"'},
+            )
+
+    raise HTTPException(status_code=404, detail="Attachment bytes unavailable")
+
+
+@router.get("/domains", response_model=list[CompanyDomainResponse])
+async def list_company_domains(
+    company_id: int | None = None,
+    verification_status: str | None = None,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> list[CompanyDomainResponse]:
+    stmt = select(CompanyDomain).where(CompanyDomain.is_active.is_(True))
+    if company_id is not None:
+        stmt = stmt.where(CompanyDomain.company_id == company_id)
+    if verification_status:
+        stmt = stmt.where(CompanyDomain.verification_status == verification_status)
+    stmt = stmt.order_by(CompanyDomain.company_id.asc(), CompanyDomain.domain.asc())
+    rows = (await db.execute(stmt)).scalars().all()
+
+    cids = {r.company_id for r in rows}
+    cnames: dict[int, str] = {}
+    if cids:
+        for cid, cname in (
+            await db.execute(select(Company.id, Company.name).where(Company.id.in_(cids)))
+        ).all():
+            cnames[cid] = cname
+
+    return [
+        CompanyDomainResponse(
+            id=r.id,
+            company_id=r.company_id,
+            company_name=cnames.get(r.company_id),
+            domain=r.domain,
+            domain_type=r.domain_type,
+            verification_status=r.verification_status,
+            source=r.source,
+            confidence_score=r.confidence_score,
+            first_seen_at=r.first_seen_at,
+            last_seen_at=r.last_seen_at,
+            is_active=r.is_active,
+        )
+        for r in rows
+    ]
+
+
+@router.post("/domains", response_model=CompanyDomainResponse, status_code=201)
+async def create_company_domain(
+    payload: CompanyDomainCreate,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> CompanyDomainResponse:
+    comp = await db.get(Company, payload.company_id)
+    if comp is None:
+        raise HTTPException(status_code=404, detail="Company not found")
+    try:
+        dom = await register_company_domain(
+            db,
+            company_id=payload.company_id,
+            domain=payload.domain,
+            domain_type=payload.domain_type,
+            verification_status=payload.verification_status,
+            source="manual",
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return CompanyDomainResponse(
+        id=dom.id,
+        company_id=dom.company_id,
+        company_name=comp.name,
+        domain=dom.domain,
+        domain_type=dom.domain_type,
+        verification_status=dom.verification_status,
+        source=dom.source,
+        confidence_score=dom.confidence_score,
+        first_seen_at=dom.first_seen_at,
+        last_seen_at=dom.last_seen_at,
+        is_active=dom.is_active,
+    )
+
+
+@router.delete("/domains/{domain_id}")
+async def delete_company_domain(
+    domain_id: int,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    dom = await db.get(CompanyDomain, domain_id)
+    if dom is None:
+        raise HTTPException(status_code=404, detail="Company domain not found")
+    dom.is_active = False
+    await db.flush()
+    return {"deleted": True, "id": domain_id}
+
+
+@router.post("/domains/seed")
+async def seed_domains_endpoint(
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, int]:
+    added = await seed_company_domains_from_catalog(db)
+    return {"added": added}
+
+
+@router.get("/associations", response_model=list[EmailJobAssociationResponse])
+async def list_email_job_associations(
+    review_status: str | None = None,
+    company_id: int | None = None,
+    job_posting_id: int | None = None,
+    limit: int = Query(default=100, ge=1, le=300),
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> list[EmailJobAssociationResponse]:
+    stmt = (
+        select(EmailJobAssociation)
+        .options(selectinload(EmailJobAssociation.message))
+        .where(EmailJobAssociation.owner_id == user.id)
+    )
+    if review_status:
+        stmt = stmt.where(EmailJobAssociation.review_status == review_status)
+    if company_id is not None:
+        stmt = stmt.where(EmailJobAssociation.company_id == company_id)
+    if job_posting_id is not None:
+        stmt = stmt.where(EmailJobAssociation.job_posting_id == job_posting_id)
+    stmt = stmt.order_by(desc(EmailJobAssociation.id)).limit(limit)
+    rows = (await db.execute(stmt)).scalars().all()
+
+    cids = {r.company_id for r in rows if r.company_id is not None}
+    cnames: dict[int, str] = {}
+    if cids:
+        for cid, cname in (
+            await db.execute(select(Company.id, Company.name).where(Company.id.in_(cids)))
+        ).all():
+            cnames[cid] = cname
+
+    return [
+        EmailJobAssociationResponse(
+            id=r.id,
+            email_message_id=r.email_message_id,
+            company_id=r.company_id,
+            company_name=cnames.get(r.company_id) if r.company_id else None,
+            job_posting_id=r.job_posting_id,
+            job_title_snapshot=r.job_title_snapshot,
+            extracted_req_id=r.extracted_req_id,
+            extracted_event_type=r.extracted_event_type,
+            confidence=r.confidence,
+            match_reason=r.match_reason,
+            review_status=r.review_status,
+            email_subject=r.message.subject if r.message else None,
+            from_email=r.message.from_email if r.message else None,
+            sent_at=r.message.sent_at if r.message else None,
+        )
+        for r in rows
+    ]
+
+
+@router.post("/associations/{assoc_id}/review", response_model=EmailJobAssociationResponse)
+async def review_email_job_association(
+    assoc_id: int,
+    payload: AssociationReviewRequest,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> EmailJobAssociationResponse:
+    assoc = (
+        await db.execute(
+            select(EmailJobAssociation)
+            .options(selectinload(EmailJobAssociation.message))
+            .where(EmailJobAssociation.id == assoc_id, EmailJobAssociation.owner_id == user.id)
+        )
+    ).scalar_one_or_none()
+    if assoc is None:
+        raise HTTPException(status_code=404, detail="Email job association not found")
+
+    if payload.action == "verify":
+        assoc.review_status = "verified"
+        if payload.job_posting_id is not None:
+            assoc.job_posting_id = payload.job_posting_id
+    else:
+        assoc.review_status = "rejected"
+    await db.flush()
+
+    cname = None
+    if assoc.company_id:
+        comp = await db.get(Company, assoc.company_id)
+        cname = comp.name if comp else None
+
+    return EmailJobAssociationResponse(
+        id=assoc.id,
+        email_message_id=assoc.email_message_id,
+        company_id=assoc.company_id,
+        company_name=cname,
+        job_posting_id=assoc.job_posting_id,
+        job_title_snapshot=assoc.job_title_snapshot,
+        extracted_req_id=assoc.extracted_req_id,
+        extracted_event_type=assoc.extracted_event_type,
+        confidence=assoc.confidence,
+        match_reason=assoc.match_reason,
+        review_status=assoc.review_status,
+        email_subject=assoc.message.subject if assoc.message else None,
+        from_email=assoc.message.from_email if assoc.message else None,
+        sent_at=assoc.message.sent_at if assoc.message else None,
+    )

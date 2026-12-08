@@ -46,6 +46,7 @@ website_scrape_error.md
 
 # External reference repositories inside docs/
 docs/backend/
+docs/docs/
 docs/frontend/
 docs/job_scraper/
 docs/ResumeForge-main/

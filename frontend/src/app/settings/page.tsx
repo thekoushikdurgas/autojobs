@@ -5,6 +5,7 @@ import { Eye, EyeOff, RefreshCw, Save, Send, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { AppShell } from "@/components/shell/AppShell";
 import { ForgeLLMSettingsCard } from "@/components/forge/ForgeLLMSettingsCard";
+import { GmailAccountsCard } from "@/components/outreach/GmailAccountsCard";
 import { ConfirmDialog } from "@/components/ui/overlays";
 import {
   Button,
@@ -550,6 +551,7 @@ export default function SettingsPage() {
         )}
 
         <ForgeLLMSettingsCard />
+        <GmailAccountsCard />
       </div>
 
       <ConfirmDialog

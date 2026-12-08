@@ -11,7 +11,7 @@ from app.config import assert_secure_secret_key, settings
 
 logger = logging.getLogger(__name__)
 
-PIPELINE_QUEUES = ("monitor", "process", "notify", "forge")
+PIPELINE_QUEUES = ("monitor", "process", "notify", "forge", "outreach")
 
 celery_app = Celery(
     "autojobs",
@@ -23,6 +23,7 @@ celery_app = Celery(
         "app.workers.process_tasks",
         "app.workers.notify_tasks",
         "app.workers.forge_tasks",
+        "app.workers.outreach_tasks",
     ],
 )
 
@@ -46,6 +47,7 @@ celery_app.conf.update(
         "app.workers.process_tasks.*": {"queue": "process"},
         "app.workers.notify_tasks.*": {"queue": "notify"},
         "app.workers.forge_tasks.*": {"queue": "forge"},
+        "app.workers.outreach_tasks.*": {"queue": "outreach"},
     },
     broker_connection_retry_on_startup=True,
     beat_schedule={
@@ -80,6 +82,22 @@ celery_app.conf.update(
         "purge-expired-jobs": {
             "task": "app.workers.scheduler_tasks.purge_expired_jobs_task",
             "schedule": 86400.0,
+        },
+        "sync-due-email-accounts": {
+            "task": "app.workers.outreach_tasks.sync_due_email_accounts",
+            "schedule": 600.0,
+        },
+        "run-due-outreach-campaigns": {
+            "task": "app.workers.outreach_tasks.run_due_outreach_campaigns",
+            "schedule": 600.0,
+        },
+        "process-due-outreach-followups": {
+            "task": "app.workers.outreach_tasks.process_due_followups_task",
+            "schedule": 600.0,
+        },
+        "sweep-approved-outreach-messages": {
+            "task": "app.workers.outreach_tasks.sweep_approved_outreach_messages",
+            "schedule": 120.0,
         },
     },
 )
@@ -166,6 +184,8 @@ def _register_signals() -> None:
             touch_worker_heartbeats({"monitor"})
         elif name.startswith(("app.workers.process_tasks.", "app.workers.notify_tasks.")):
             touch_worker_heartbeats({"process"})
+        elif name.startswith("app.workers.outreach_tasks."):
+            touch_worker_heartbeats({"outreach"})
 
 
 _register_signals()
