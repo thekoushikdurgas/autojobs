@@ -133,7 +133,7 @@ services:
       - -Q
       - monitor,process,notify,forge
       - --loglevel=info
-      - --autoscale=${CELERY_AUTOSCALE_MAX:-1000},${CELERY_AUTOSCALE_MIN:-0}
+      - --autoscale=${CELERY_AUTOSCALE_MAX:-1000},${CELERY_AUTOSCALE_MIN:-1}
       - --max-tasks-per-child=50
 
   beat:
