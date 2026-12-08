@@ -17,7 +17,9 @@ def main() -> None:
         if body is not None:
             data = json.dumps(body).encode()
             headers["Content-Type"] = "application/json"
-        r = urllib.request.Request(f"{BASE}{path}", data=data, headers=headers, method=method)
+        r = urllib.request.Request(
+            f"{BASE}{path}", data=data, headers=headers, method=method
+        )
         with opener.open(r, timeout=120) as resp:
             return json.loads(resp.read().decode())
 
@@ -26,7 +28,10 @@ def main() -> None:
     companies = req("GET", "/api/v1/companies")
 
     def sticky_error(c):
-        return any(bool(s.get("last_error")) or (s.get("consecutive_failures") or 0) > 0 for s in c.get("sources") or [])
+        return any(
+            bool(s.get("last_error")) or (s.get("consecutive_failures") or 0) > 0
+            for s in c.get("sources") or []
+        )
 
     def live_error(c):
         if not c.get("is_enabled"):
@@ -45,10 +50,15 @@ def main() -> None:
     remapped = [
         c["name"]
         for c in companies
-        if (c.get("sources") or [{}])[0].get("source_type") not in (None, "generic_html")
+        if (c.get("sources") or [{}])[0].get("source_type")
+        not in (None, "generic_html")
         and sticky_error(c) is False
         and c.get("notes")
-        and ("remediate" in (c.get("notes") or "").lower() or "ats" in (c.get("notes") or "").lower() or "workday" in ((c.get("sources") or [{}])[0].get("source_type") or ""))
+        and (
+            "remediate" in (c.get("notes") or "").lower()
+            or "ats" in (c.get("notes") or "").lower()
+            or "workday" in ((c.get("sources") or [{}])[0].get("source_type") or "")
+        )
     ]
 
     live_rows = []
@@ -78,11 +88,13 @@ def main() -> None:
         },
         "live_failing_companies": live_rows,
     }
-    OUT.joinpath("phase5_verify.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
-    print(json.dumps(summary, indent=2))
-    assert live == overview.get("failing_sources"), (
-        f"live metric {live} != overview failing_sources {overview.get('failing_sources')}"
+    OUT.joinpath("phase5_verify.json").write_text(
+        json.dumps(summary, indent=2), encoding="utf-8"
     )
+    print(json.dumps(summary, indent=2))
+    assert (
+        live == overview.get("failing_sources")
+    ), f"live metric {live} != overview failing_sources {overview.get('failing_sources')}"
     assert overview.get("worker_heartbeat", {}).get("alive") is True
     print("VERIFY_OK live_errors==failing_sources and monitor worker alive")
 

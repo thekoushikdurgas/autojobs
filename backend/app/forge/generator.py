@@ -396,5 +396,7 @@ Return JSON with exact shape:
             break
 
     assert tailored is not None and score is not None
-    remaining_gaps = list(dict.fromkeys(score.requirement_coverage.missing_keywords + plan.skill_gaps.gaps))
+    remaining_gaps = list(
+        dict.fromkeys(score.requirement_coverage.missing_keywords + plan.skill_gaps.gaps)
+    )
     return tailored, score, passes_used, remaining_gaps

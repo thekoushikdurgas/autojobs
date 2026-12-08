@@ -368,7 +368,9 @@ async def test_shared_companies_jobs_and_strict_per_user_isolation(
         assert [o["id"] for o in outbox_a] == [ob_a.id]
         assert [o["id"] for o in outbox_b] == [ob_b.id]
         # User B cannot retry User A's outbox item
-        assert (await client_b.post(f"/api/v1/notifications/outbox/{ob_a.id}/retry")).status_code == 404
+        assert (
+            await client_b.post(f"/api/v1/notifications/outbox/{ob_a.id}/retry")
+        ).status_code == 404
 
         logs_a = (await client_a.get("/api/v1/notifications/logs")).json()
         logs_b = (await client_b.get("/api/v1/notifications/logs")).json()

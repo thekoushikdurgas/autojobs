@@ -93,9 +93,7 @@ def _ordered_unique(lists: list[list[str]]) -> list[str]:
     return out
 
 
-def classify_skills(
-    profile: VerifiedCareerProfile, analysis: JobAnalysis
-) -> SkillGapReport:
+def classify_skills(profile: VerifiedCareerProfile, analysis: JobAnalysis) -> SkillGapReport:
     listed_skills = {
         item.strip().lower() for g in profile.skills for item in g.items if item.strip()
     }
@@ -136,9 +134,7 @@ def build_match_plan(
         for b in bullets:
             if not b.verified:
                 continue
-            combined = " ".join(
-                [b.text, " ".join(b.technologies), " ".join(b.skills), entry_text]
-            )
+            combined = " ".join([b.text, " ".join(b.technologies), " ".join(b.skills), entry_text])
             hits = [term for term in jd_terms if contains_term(combined, term)]
             score = len(hits) * 20.0
             if b.impact_metric or any(ch.isdigit() for ch in b.text):

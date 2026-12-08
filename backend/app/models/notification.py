@@ -48,7 +48,10 @@ class NotificationLog(Base):
         Integer, ForeignKey("admin_users.id", ondelete="CASCADE"), nullable=True, index=True
     )
     outbox_id: Mapped[int | None] = mapped_column(
-        Integer, ForeignKey("notification_outbox.id", ondelete="SET NULL"), nullable=True, index=True
+        Integer,
+        ForeignKey("notification_outbox.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
     )
     job_posting_id: Mapped[int | None] = mapped_column(
         Integer, ForeignKey("job_postings.id", ondelete="SET NULL"), nullable=True, index=True

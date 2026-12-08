@@ -34,7 +34,9 @@ def validate_public_url(url: str, *, resolve_dns: bool = False) -> str:
 
     if resolve_dns:
         try:
-            infos = socket.getaddrinfo(host, parsed.port or (443 if parsed.scheme == "https" else 80))
+            infos = socket.getaddrinfo(
+                host, parsed.port or (443 if parsed.scheme == "https" else 80)
+            )
             for info in infos:
                 ip_str = info[4][0]
                 _reject_if_private_ip(ip_str)

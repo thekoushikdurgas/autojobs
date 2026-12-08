@@ -43,9 +43,7 @@ def configure_logging(level: str | None = None) -> None:
 
     handler = logging.StreamHandler(sys.stdout)
     handler.setLevel(log_level)
-    handler.setFormatter(
-        logging.Formatter("%(asctime)s [%(levelname)s] %(name)s: %(message)s")
-    )
+    handler.setFormatter(logging.Formatter("%(asctime)s [%(levelname)s] %(name)s: %(message)s"))
     handler.addFilter(SecretRedactionFilter())
 
     root.handlers.clear()

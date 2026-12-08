@@ -47,9 +47,7 @@ class Company(Base, TimestampMixin):
 
 class CompanySource(Base, TimestampMixin):
     __tablename__ = "company_sources"
-    __table_args__ = (
-        UniqueConstraint("company_id", "source_url", name="uq_company_source_url"),
-    )
+    __table_args__ = (UniqueConstraint("company_id", "source_url", name="uq_company_source_url"),)
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     company_id: Mapped[int] = mapped_column(

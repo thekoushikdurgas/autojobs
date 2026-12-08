@@ -181,7 +181,9 @@ async def api_list_telegram_command_history(
         "status": func.lower(TelegramCommandLog.status),
         "replies_sent": TelegramCommandLog.replies_sent,
     }
-    sort_col = sort_map.get((sort_by or "created_at").strip().lower(), TelegramCommandLog.created_at)
+    sort_col = sort_map.get(
+        (sort_by or "created_at").strip().lower(), TelegramCommandLog.created_at
+    )
     stmt = stmt.order_by(order_fn(sort_col).nullslast(), desc(TelegramCommandLog.id)).limit(limit)
     res = await db.execute(stmt)
     return [TelegramCommandLogResponse.model_validate(row) for row in res.scalars().all()]

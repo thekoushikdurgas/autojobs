@@ -65,7 +65,8 @@ async def list_jobs(
         .subquery("ranked_matches")
     )
     latest_match_sq = (
-        select(ranked_matches.c.job_posting_id,
+        select(
+            ranked_matches.c.job_posting_id,
             ranked_matches.c.total_score,
             ranked_matches.c.is_eligible_for_alert,
         )
@@ -255,7 +256,9 @@ async def list_jobs(
                 first_seen_at=job.first_seen_at,
                 last_seen_at=job.last_seen_at,
                 latest_score=float(score) if score is not None else None,
-                is_eligible_for_alert=bool(is_eligible_for_alert) if is_eligible_for_alert is not None else False,
+                is_eligible_for_alert=bool(is_eligible_for_alert)
+                if is_eligible_for_alert is not None
+                else False,
                 latest_tailoring_run=latest_run,
             )
         )
@@ -281,7 +284,9 @@ async def _resolve_bulk_job_ids(
 ) -> list[int]:
     if not body.select_all_matching:
         if not body.job_ids:
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="No job_ids provided")
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST, detail="No job_ids provided"
+            )
         return [int(i) for i in body.job_ids]
 
     ranked_matches = (
@@ -352,7 +357,9 @@ async def api_bulk_rescore_jobs(
 
     resume = await get_active_resume(db, owner_id=user.id)
     if resume is None:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="No active resume profile found")
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail="No active resume profile found"
+        )
 
     target_ids = await _resolve_bulk_job_ids(db, body, owner_id=user.id)
     if len(target_ids) > 100:
@@ -367,8 +374,8 @@ async def api_bulk_rescore_jobs(
     threshold = float(app_cfg["match_threshold"])
 
     rows = (
-        await db.execute(select(JobPosting).where(JobPosting.id.in_(target_ids)))
-    ).scalars().all()
+        (await db.execute(select(JobPosting).where(JobPosting.id.in_(target_ids)))).scalars().all()
+    )
 
     scored = 0
     for job in rows:
@@ -406,8 +413,10 @@ async def api_bulk_tailor_jobs(
 
     target_ids = await _resolve_bulk_job_ids(db, body, owner_id=user.id, cap=200)
     rows = (
-        await db.execute(select(JobPosting.id).where(JobPosting.id.in_(target_ids)))
-    ).scalars().all()
+        (await db.execute(select(JobPosting.id).where(JobPosting.id.in_(target_ids))))
+        .scalars()
+        .all()
+    )
     for jid in rows:
         tailor_job_posting.delay(int(jid), owner_id=user.id, trigger_source="manual")
     return {"queued": len(rows), "requested": len(target_ids)}
@@ -439,25 +448,33 @@ async def api_bulk_notify_jobs(
     tz_name = str(app_cfg.get("display_timezone", "Asia/Kolkata"))
 
     rows = (
-        await db.execute(
-            select(JobPosting)
-            .options(selectinload(JobPosting.company))
-            .where(JobPosting.id.in_(target_ids))
+        (
+            await db.execute(
+                select(JobPosting)
+                .options(selectinload(JobPosting.company))
+                .where(JobPosting.id.in_(target_ids))
+            )
         )
-    ).scalars().all()
+        .scalars()
+        .all()
+    )
 
     # Load this user's latest match per job
     match_rows = (
-        await db.execute(
-            select(JobMatch)
-            .join(ResumeProfile, JobMatch.resume_profile_id == ResumeProfile.id)
-            .where(
-                ResumeProfile.owner_id == user.id,
-                JobMatch.job_posting_id.in_(target_ids),
+        (
+            await db.execute(
+                select(JobMatch)
+                .join(ResumeProfile, JobMatch.resume_profile_id == ResumeProfile.id)
+                .where(
+                    ResumeProfile.owner_id == user.id,
+                    JobMatch.job_posting_id.in_(target_ids),
+                )
+                .order_by(desc(JobMatch.scored_at), desc(JobMatch.id))
             )
-            .order_by(desc(JobMatch.scored_at), desc(JobMatch.id))
         )
-    ).scalars().all()
+        .scalars()
+        .all()
+    )
     latest_match_by_job: dict[int, JobMatch] = {}
     for m in match_rows:
         if m.job_posting_id not in latest_match_by_job:
@@ -477,7 +494,9 @@ async def api_bulk_notify_jobs(
             "match_score": float(latest_match.total_score) if latest_match else 0.0,
             "matched_skills": (latest_match.matched_skills_json or []) if latest_match else [],
             "missing_skills": (latest_match.missing_skills_json or []) if latest_match else [],
-            "mandatory_blockers": (latest_match.mandatory_blockers_json or []) if latest_match else [],
+            "mandatory_blockers": (latest_match.mandatory_blockers_json or [])
+            if latest_match
+            else [],
             "apply_url": job.apply_url or job.job_url,
             "job_url": job.job_url,
             "context_date": format_display_timestamp(job.first_seen_at, tz_name),

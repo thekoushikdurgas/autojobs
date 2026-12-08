@@ -36,7 +36,11 @@ def _company_to_response(company: Any, global_interval_sec: int) -> CompanyRespo
     """Serialize Company while injecting global default base interval for sources without one."""
     for src in getattr(company, "sources", []) or []:
         cfg = dict(src.config_json or {})
-        backoff = dict(cfg.get("_adaptive_backoff") or {}) if isinstance(cfg.get("_adaptive_backoff"), dict) else {}
+        backoff = (
+            dict(cfg.get("_adaptive_backoff") or {})
+            if isinstance(cfg.get("_adaptive_backoff"), dict)
+            else {}
+        )
         if "poll_interval_seconds" not in cfg and "base_interval_seconds" not in backoff:
             backoff["base_interval_seconds"] = global_interval_sec
             cfg["_adaptive_backoff"] = backoff
@@ -233,7 +237,9 @@ async def api_trigger_company_check(
     if company is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Company not found")
     if not company.sources:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Company has no sources")
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail="Company has no sources"
+        )
 
     from app.workers.monitor_tasks import monitor_company_source
 

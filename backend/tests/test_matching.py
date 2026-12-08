@@ -77,7 +77,9 @@ def test_prepared_resume_matches_exact_score_and_is_sub_millisecond():
     from app.services.matching_service import calculate_match_score_prepared, prepare_resume
 
     skills = ["Python", "FastAPI", "Go", "PostgreSQL", "Docker", "Kubernetes", "AWS", "Redis"]
-    resp = ["Built distributed backend microservices in Python, Go, and PostgreSQL on Kubernetes and AWS."]
+    resp = [
+        "Built distributed backend microservices in Python, Go, and PostgreSQL on Kubernetes and AWS."
+    ]
     titles = ["Software Engineer", "Backend Software Engineer", "Senior Software Engineer"]
     jd = (
         "We are looking for a Backend Software Engineer to build high-throughput Go and Python "
@@ -205,5 +207,3 @@ B.Tech Computer Science, IIT
     assert prof.skills[0].category == "Languages"
     assert "Python" in prof.skills[0].items
     assert len(prof.education) == 1
-
-

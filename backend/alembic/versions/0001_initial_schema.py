@@ -100,7 +100,9 @@ def upgrade() -> None:
         sa.Column("missing_run_count", sa.Integer(), nullable=False, server_default="0"),
         sa.Column("status", sa.String(length=32), nullable=False, server_default="open"),
         sa.Column("repost_of_job_id", sa.Integer(), nullable=True),
-        sa.Column("location_eligibility", sa.String(length=32), nullable=False, server_default="pending"),
+        sa.Column(
+            "location_eligibility", sa.String(length=32), nullable=False, server_default="pending"
+        ),
         sa.Column("location_reason", sa.String(length=255), nullable=True),
         sa.Column("raw_metadata_json", sa.JSON(), nullable=False),
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
@@ -114,7 +116,9 @@ def upgrade() -> None:
     op.create_index("ix_job_postings_company_source_id", "job_postings", ["company_source_id"])
     op.create_index("ix_job_postings_title", "job_postings", ["title"])
     op.create_index("ix_job_postings_status", "job_postings", ["status"])
-    op.create_index("ix_job_source_fingerprint", "job_postings", ["company_source_id", "fingerprint"])
+    op.create_index(
+        "ix_job_source_fingerprint", "job_postings", ["company_source_id", "fingerprint"]
+    )
     op.create_index("ix_job_status_first_seen", "job_postings", ["status", "first_seen_at"])
     op.create_index("ix_job_location_eligibility", "job_postings", ["location_eligibility"])
     op.create_index(
@@ -197,7 +201,9 @@ def upgrade() -> None:
         sa.PrimaryKeyConstraint("id"),
     )
     op.create_index("ix_job_match_score", "job_matches", ["total_score"])
-    op.create_index("ix_job_match_job_profile", "job_matches", ["job_posting_id", "resume_profile_id"])
+    op.create_index(
+        "ix_job_match_job_profile", "job_matches", ["job_posting_id", "resume_profile_id"]
+    )
 
     op.create_table(
         "notification_outbox",
@@ -219,7 +225,9 @@ def upgrade() -> None:
         sa.UniqueConstraint("idempotency_key"),
     )
     op.create_index("ix_notification_outbox_status", "notification_outbox", ["status"])
-    op.create_index("ix_notification_outbox_next_retry_at", "notification_outbox", ["next_retry_at"])
+    op.create_index(
+        "ix_notification_outbox_next_retry_at", "notification_outbox", ["next_retry_at"]
+    )
 
     op.create_table(
         "notification_logs",
@@ -256,7 +264,9 @@ def upgrade() -> None:
         sa.ForeignKeyConstraint(["company_source_id"], ["company_sources.id"], ondelete="CASCADE"),
         sa.PrimaryKeyConstraint("id"),
     )
-    op.create_index("ix_monitoring_runs_company_source_id", "monitoring_runs", ["company_source_id"])
+    op.create_index(
+        "ix_monitoring_runs_company_source_id", "monitoring_runs", ["company_source_id"]
+    )
     op.create_index("ix_monitoring_runs_started_at", "monitoring_runs", ["started_at"])
 
     op.create_table(

@@ -3,7 +3,11 @@ import re
 from collections import Counter, defaultdict
 from pathlib import Path
 
-data = json.loads(Path(r"e:\durgas\durgas_ai\Autojobs\.tmp\companies.json").read_text(encoding="utf-8"))
+data = json.loads(
+    Path(r"e:\durgas\durgas_ai\Autojobs\.tmp\companies.json").read_text(
+        encoding="utf-8"
+    )
+)
 
 
 def has_error(c):
@@ -75,7 +79,11 @@ def classify(msg):
         return "cloudflare_origin_down"
     if "readtimeout" in m or ("timeout" in m and "connecttimeout" not in m):
         return "timeout"
-    if "connecttimeout" in m or "connecterror" in m or "all connection attempts failed" in m:
+    if (
+        "connecttimeout" in m
+        or "connecterror" in m
+        or "all connection attempts failed" in m
+    ):
         return "connect_error"
     if "remoteprotocolerror" in m or "server disconn" in m:
         return "remote_disconnect"
@@ -83,7 +91,12 @@ def classify(msg):
         return "read_error"
     if "ssl" in m or "certificate" in m or "tls" in m:
         return "ssl_tls"
-    if "getaddrinfo" in m or "name or service not known" in m or "errno -5" in m or "nodename" in m:
+    if (
+        "getaddrinfo" in m
+        or "name or service not known" in m
+        or "errno -5" in m
+        or "nodename" in m
+    ):
         return "dns_failure"
     if "toomanyredirects" in m or "too many redirects" in m:
         return "redirect_loop"
@@ -197,11 +210,29 @@ for c in errors:
     cls = classify(s.get("last_error"))
     fails = s.get("consecutive_failures") or 0
     never = s.get("last_success_at") is None
-    if cls in {"HTTP_403_forbidden", "HTTP_404", "HTTP_400", "HTTP_422", "dns_failure", "ssl_tls", "redirect_loop"}:
+    if cls in {
+        "HTTP_403_forbidden",
+        "HTTP_404",
+        "HTTP_400",
+        "HTTP_422",
+        "dns_failure",
+        "ssl_tls",
+        "redirect_loop",
+    }:
         should_pauseish["hard_error_still_active"] += 1
-    elif cls == "HTTP_429_rate_limit" and never and fails >= 3 and s.get("source_type") == "generic_html":
+    elif (
+        cls == "HTTP_429_rate_limit"
+        and never
+        and fails >= 3
+        and s.get("source_type") == "generic_html"
+    ):
         should_pauseish["unverified_generic_429_still_active"] += 1
-    elif never and cls in {"timeout", "connect_error", "remote_disconnect", "read_error", "HTTP_5xx"} and s.get("source_type") == "generic_html":
+    elif (
+        never
+        and cls
+        in {"timeout", "connect_error", "remote_disconnect", "read_error", "HTTP_5xx"}
+        and s.get("source_type") == "generic_html"
+    ):
         should_pauseish["unverified_generic_transient_still_active"] += 1
     elif fails >= 3:
         should_pauseish["transient_threshold_still_active"] += 1

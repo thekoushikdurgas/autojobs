@@ -40,12 +40,16 @@ class GreenhouseAdapter(BaseCareerAdapter):
             parts = [p for p in parsed.path.split("/") if p]
             token = parts[0] if parts else ""
         if not token:
-            raise ValueError("Greenhouse adapter requires a board token in URL or config_json.board_token")
+            raise ValueError(
+                "Greenhouse adapter requires a board token in URL or config_json.board_token"
+            )
         return f"https://boards-api.greenhouse.io/v1/boards/{token}/jobs?content=true"
 
     async def fetch_jobs(self) -> FetchResult:
         resp = await safe_request("GET", self._resolve_api_url())
-        return FetchResult(raw_content=resp.json(), raw_html_hash=hashlib.sha256(resp.content).hexdigest())
+        return FetchResult(
+            raw_content=resp.json(), raw_html_hash=hashlib.sha256(resp.content).hexdigest()
+        )
 
     def extract_jobs(self, raw_content: Any) -> list[dict[str, Any]]:
         if isinstance(raw_content, dict):
@@ -64,8 +68,13 @@ class GreenhouseAdapter(BaseCareerAdapter):
             locations=locations,
             job_url=str(job_url),
             apply_url=str(job_url),
-            source_published_at=_parse_iso(raw_job.get("updated_at") or raw_job.get("first_published")),
-            raw_metadata={"adapter": "greenhouse", "internal_job_id": raw_job.get("internal_job_id")},
+            source_published_at=_parse_iso(
+                raw_job.get("updated_at") or raw_job.get("first_published")
+            ),
+            raw_metadata={
+                "adapter": "greenhouse",
+                "internal_job_id": raw_job.get("internal_job_id"),
+            },
         )
 
 
@@ -85,12 +94,16 @@ class LeverAdapter(BaseCareerAdapter):
             parts = [p for p in parsed.path.split("/") if p]
             slug = parts[0] if parts else ""
         if not slug:
-            raise ValueError("Lever adapter requires a company slug in URL or config_json.company_slug")
+            raise ValueError(
+                "Lever adapter requires a company slug in URL or config_json.company_slug"
+            )
         return f"https://api.lever.co/v0/postings/{slug}?mode=json"
 
     async def fetch_jobs(self) -> FetchResult:
         resp = await safe_request("GET", self._resolve_api_url())
-        return FetchResult(raw_content=resp.json(), raw_html_hash=hashlib.sha256(resp.content).hexdigest())
+        return FetchResult(
+            raw_content=resp.json(), raw_html_hash=hashlib.sha256(resp.content).hexdigest()
+        )
 
     def extract_jobs(self, raw_content: Any) -> list[dict[str, Any]]:
         return list(raw_content) if isinstance(raw_content, list) else []
@@ -106,7 +119,9 @@ class LeverAdapter(BaseCareerAdapter):
                 if s and s not in locations:
                     locations.append(s)
 
-        parts = [str(raw_job.get("descriptionPlain") or _strip_html(raw_job.get("description")) or "")]
+        parts = [
+            str(raw_job.get("descriptionPlain") or _strip_html(raw_job.get("description")) or "")
+        ]
         for lst in raw_job.get("lists") or []:
             if isinstance(lst, dict):
                 heading = str(lst.get("text") or "").strip()
@@ -139,7 +154,10 @@ class LeverAdapter(BaseCareerAdapter):
             job_url=str(hosted_url),
             apply_url=str(apply_url),
             source_published_at=published,
-            raw_metadata={"adapter": "lever", "team": cats.get("team") if isinstance(cats, dict) else None},
+            raw_metadata={
+                "adapter": "lever",
+                "team": cats.get("team") if isinstance(cats, dict) else None,
+            },
         )
 
 
@@ -159,12 +177,16 @@ class AshbyAdapter(BaseCareerAdapter):
             parts = [p for p in parsed.path.split("/") if p]
             org = parts[0] if parts else ""
         if not org:
-            raise ValueError("Ashby adapter requires an organization slug in URL or config_json.organization")
+            raise ValueError(
+                "Ashby adapter requires an organization slug in URL or config_json.organization"
+            )
         return f"https://api.ashbyhq.com/posting-api/job-board/{org}?includeCompensation=true"
 
     async def fetch_jobs(self) -> FetchResult:
         resp = await safe_request("GET", self._resolve_api_url())
-        return FetchResult(raw_content=resp.json(), raw_html_hash=hashlib.sha256(resp.content).hexdigest())
+        return FetchResult(
+            raw_content=resp.json(), raw_html_hash=hashlib.sha256(resp.content).hexdigest()
+        )
 
     def extract_jobs(self, raw_content: Any) -> list[dict[str, Any]]:
         if isinstance(raw_content, dict):
@@ -225,13 +247,16 @@ class SmartRecruitersAdapter(BaseCareerAdapter):
             parts = [p for p in parsed.path.split("/") if p]
             slug = parts[0] if parts else ""
         if not slug:
-            raise ValueError("SmartRecruiters adapter requires company identifier in URL or config_json")
+            raise ValueError(
+                "SmartRecruiters adapter requires company identifier in URL or config_json"
+            )
         return f"https://api.smartrecruiters.com/v1/companies/{slug}/postings?limit=100"
 
     async def _fetch_posting_detail(self, client, ref_url: str, sem) -> dict[str, Any] | None:
         if not ref_url:
             return None
         import asyncio as _asyncio
+
         async with sem:
             try:
                 await _asyncio.sleep(0.1)
@@ -256,7 +281,11 @@ class SmartRecruitersAdapter(BaseCareerAdapter):
 
             if fetch_details and isinstance(payload, dict):
                 postings = payload.get("content") or []
-                targets = [p for p in postings[:max_detail_fetches] if isinstance(p, dict) and p.get("ref") and not isinstance(p.get("jobAd"), dict)]
+                targets = [
+                    p
+                    for p in postings[:max_detail_fetches]
+                    if isinstance(p, dict) and p.get("ref") and not isinstance(p.get("jobAd"), dict)
+                ]
                 if targets:
                     sem = _asyncio.Semaphore(4)
                     details = await _asyncio.gather(
@@ -290,17 +319,28 @@ class SmartRecruitersAdapter(BaseCareerAdapter):
         emp = detail.get("typeOfEmployment") or raw_job.get("typeOfEmployment") or {}
         emp_label = emp.get("label") if isinstance(emp, dict) else None
         job_url = raw_job.get("ref") or self.source_url
-        company_id = (raw_job.get("company") or {}).get("identifier") if isinstance(raw_job.get("company"), dict) else None
+        company_id = (
+            (raw_job.get("company") or {}).get("identifier")
+            if isinstance(raw_job.get("company"), dict)
+            else None
+        )
         if company_id and raw_job.get("id"):
             job_url = f"https://jobs.smartrecruiters.com/{company_id}/{raw_job['id']}"
         apply_url = str(detail.get("applyUrl") or job_url)
 
-        job_ad = detail.get("jobAd") if isinstance(detail.get("jobAd"), dict) else raw_job.get("jobAd")
+        job_ad = (
+            detail.get("jobAd") if isinstance(detail.get("jobAd"), dict) else raw_job.get("jobAd")
+        )
         desc_parts: list[str] = []
         if isinstance(job_ad, dict):
             sections = job_ad.get("sections") or {}
             if isinstance(sections, dict):
-                for sec_key in ("jobDescription", "qualifications", "additionalInformation", "companyDescription"):
+                for sec_key in (
+                    "jobDescription",
+                    "qualifications",
+                    "additionalInformation",
+                    "companyDescription",
+                ):
                     sec = sections.get(sec_key)
                     if isinstance(sec, dict) and sec.get("text"):
                         cleaned = _strip_html(str(sec["text"]))

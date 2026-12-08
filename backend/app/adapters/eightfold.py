@@ -167,7 +167,9 @@ class EightfoldCareerAdapter(BaseCareerAdapter):
         raw_hash = hashlib.sha256(
             json.dumps(positions, sort_keys=True, default=str).encode("utf-8")
         ).hexdigest()
-        return FetchResult(raw_content={"positions": positions, "origin": origin}, raw_html_hash=raw_hash)
+        return FetchResult(
+            raw_content={"positions": positions, "origin": origin}, raw_html_hash=raw_hash
+        )
 
     def extract_jobs(self, raw_content: Any) -> list[dict[str, Any]]:
         if isinstance(raw_content, dict):
@@ -223,7 +225,11 @@ class EightfoldCareerAdapter(BaseCareerAdapter):
             pos_url = urljoin(origin + "/", pos_url.lstrip("/"))
         job_url = pos_url or self.source_url
 
-        raw_desc = detail.get("jobDescription") or raw_job.get("jobDescription") or raw_job.get("description")
+        raw_desc = (
+            detail.get("jobDescription")
+            or raw_job.get("jobDescription")
+            or raw_job.get("description")
+        )
         description = _strip_html(str(raw_desc)) if raw_desc else None
 
         published_at = _parse_unix_ts(

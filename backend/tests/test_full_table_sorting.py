@@ -194,7 +194,9 @@ async def test_notifications_outbox_and_logs_full_dataset_sorting(
     company = Company(name="Nova", slug="nova", careers_url="https://nova.example")
     db_session.add(company)
     await db_session.flush()
-    source = CompanySource(company_id=company.id, source_type="lever", source_url=company.careers_url)
+    source = CompanySource(
+        company_id=company.id, source_type="lever", source_url=company.careers_url
+    )
     db_session.add(source)
     await db_session.flush()
 

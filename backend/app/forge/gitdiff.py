@@ -21,7 +21,9 @@ class GitDiffStore:
             check=False,
         )
         if proc.returncode != 0:
-            raise RuntimeError(f"git {' '.join(args)} failed: {proc.stderr.strip() or proc.stdout.strip()}")
+            raise RuntimeError(
+                f"git {' '.join(args)} failed: {proc.stderr.strip() or proc.stdout.strip()}"
+            )
         return proc.stdout
 
     @classmethod

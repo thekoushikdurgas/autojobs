@@ -18,6 +18,7 @@ from app.models.company import Company, CompanySource
 def _slugify_company_name(name: str) -> str:
     return slugify(name) or "company"
 
+
 logger = logging.getLogger(__name__)
 
 # Live-verified public ATS endpoints (tested HTTP 200 with real open postings).
@@ -317,7 +318,7 @@ def _normalize_domain(domain: str | None) -> str:
     d = domain.strip().lower()
     for prefix in ("https://", "http://", "www."):
         if d.startswith(prefix):
-            d = d[len(prefix):]
+            d = d[len(prefix) :]
     return d.split("/")[0].strip()
 
 
@@ -330,8 +331,8 @@ async def import_from_job_scraper_sqlite(
 ) -> dict[str, int]:
     """Import verified active ATS companies + enriched Fortune 1000 catalog from jobs_history.db."""
     existing_rows = (
-        await db.execute(select(Company).options(selectinload(Company.sources)))
-    ).scalars().all()
+        (await db.execute(select(Company).options(selectinload(Company.sources)))).scalars().all()
+    )
 
     by_slug: dict[str, Company] = {c.slug: c for c in existing_rows}
     by_name_lower: dict[str, Company] = {c.name.strip().lower(): c for c in existing_rows}
@@ -563,7 +564,9 @@ async def probe_ats_for_targets(
 
     sem = asyncio.Semaphore(concurrency)
 
-    async def _check_one(client: httpx.AsyncClient, comp_id: int, slug: str, careers_url: str) -> None:
+    async def _check_one(
+        client: httpx.AsyncClient, comp_id: int, slug: str, careers_url: str
+    ) -> None:
         host = (urlparse(careers_url).hostname or "").lower().removeprefix("www.")
         domain_root = host.split(".")[0] if host else ""
         async with sem:
@@ -586,13 +589,17 @@ async def activate_all_inactive_companies(
 ) -> dict[str, int]:
     """Discover public ATS endpoints for inactive companies and activate all of them cleanly."""
     rows = (
-        await db.execute(
-            select(Company)
-            .options(selectinload(Company.sources))
-            .where(Company.is_enabled.is_(False))
-            .order_by(Company.id)
+        (
+            await db.execute(
+                select(Company)
+                .options(selectinload(Company.sources))
+                .where(Company.is_enabled.is_(False))
+                .order_by(Company.id)
+            )
         )
-    ).scalars().all()
+        .scalars()
+        .all()
+    )
 
     upgraded_counts = {"greenhouse": 0, "lever": 0, "ashby": 0}
     if pre_discovered is not None:
@@ -644,8 +651,10 @@ async def activate_all_inactive_companies(
 
     # Also ensure any remaining disabled sources on already-active companies are enabled
     disabled_sources = (
-        await db.execute(select(CompanySource).where(CompanySource.is_enabled.is_(False)))
-    ).scalars().all()
+        (await db.execute(select(CompanySource).where(CompanySource.is_enabled.is_(False))))
+        .scalars()
+        .all()
+    )
     for src in disabled_sources:
         src.is_enabled = True
 
@@ -732,12 +741,14 @@ async def remediate_failing_sources(
     from app.services.maintenance_service import auto_pause_failing_companies
 
     rows = (
-        await db.execute(
-            select(Company)
-            .options(selectinload(Company.sources))
-            .order_by(Company.id)
+        (
+            await db.execute(
+                select(Company).options(selectinload(Company.sources)).order_by(Company.id)
+            )
         )
-    ).scalars().all()
+        .scalars()
+        .all()
+    )
 
     migrated_curated = 0
     upgraded_probed = 0
@@ -764,13 +775,17 @@ async def remediate_failing_sources(
                         comp.is_enabled = False
                         for s in comp.sources:
                             s.is_enabled = False
-                        comp.notes = f"Defunct/acquired domain ({host}) — disabled by remediate-sources"
+                        comp.notes = (
+                            f"Defunct/acquired domain ({host}) — disabled by remediate-sources"
+                        )
             continue
 
         # 2. Curated ATS / canonical URL migrations
         curated = CURATED_SOURCE_MIGRATIONS.get(slug)
         if curated is not None and (
-            src.last_error or src.source_url != curated["careers_url"] or src.source_type != curated["source_type"]
+            src.last_error
+            or src.source_url != curated["careers_url"]
+            or src.source_type != curated["source_type"]
         ):
             migrated_curated += 1
             if not dry_run:

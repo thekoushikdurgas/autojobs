@@ -121,9 +121,7 @@ def mask_secret(val: str) -> str:
     return f"{v[:4]}****{v[-4:]}"
 
 
-async def get_providers_config(
-    db: AsyncSession, *, user_id: int | None = None
-) -> dict[str, Any]:
+async def get_providers_config(db: AsyncSession, *, user_id: int | None = None) -> dict[str, Any]:
     """Load persisted providers config for a user (falling back to global/defaults)."""
     if user_id is not None:
         u_row = await db.get(UserSetting, (user_id, FORGE_LLM_CONFIG_KEY))
@@ -164,9 +162,7 @@ async def save_providers_config(
     await db.flush()
 
 
-async def _get_secrets_map(
-    db: AsyncSession, *, user_id: int | None = None
-) -> dict[str, str]:
+async def _get_secrets_map(db: AsyncSession, *, user_id: int | None = None) -> dict[str, str]:
     row = (
         await db.get(UserSetting, (user_id, FORGE_LLM_SECRETS_KEY))
         if user_id is not None
@@ -235,9 +231,7 @@ async def delete_provider_secret(
     await db.flush()
 
 
-async def resolve_api_key(
-    db: AsyncSession, api_key_env: str, *, user_id: int | None = None
-) -> str:
+async def resolve_api_key(db: AsyncSession, api_key_env: str, *, user_id: int | None = None) -> str:
     if not api_key_env:
         return ""
     if user_id is not None:
@@ -552,7 +546,9 @@ async def sync_provider_models(
     api_key_env = str(entry.get("api_key_env") or "")
     resolved_key = await resolve_api_key(db, api_key_env, user_id=user_id) if api_key_env else ""
     if api_key_env and not resolved_key:
-        raise ValueError(f"Provider {prov_name!r} requires API key ({api_key_env}) before refreshing models")
+        raise ValueError(
+            f"Provider {prov_name!r} requires API key ({api_key_env}) before refreshing models"
+        )
 
     discovered, warn = await fetch_provider_models(
         prov_name, str(entry.get("base_url") or ""), resolved_key

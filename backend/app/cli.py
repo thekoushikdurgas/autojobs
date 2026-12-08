@@ -53,7 +53,9 @@ async def _seed_all(
         user, created = await ensure_admin_user(
             db, username, password, reset_password=reset_password
         )
-        status_label = "created" if created else ("password updated" if reset_password else "exists")
+        status_label = (
+            "created" if created else ("password updated" if reset_password else "exists")
+        )
         logger.info("[CLI] Admin user '%s' %s", user.username, status_label)
 
         await ensure_default_settings(db)
@@ -174,9 +176,14 @@ async def _remediate_sources(dry_run: bool, delete_defunct: bool, probe_ats: boo
                     )
                 ).all()
             ]
-        logger.info("[CLI] Probing public ATS APIs for %s failing generic_html sources...", len(targets))
+        logger.info(
+            "[CLI] Probing public ATS APIs for %s failing generic_html sources...", len(targets)
+        )
         pre_discovered = await probe_ats_for_targets(targets, concurrency=40)
-        logger.info("[CLI] Auto-discovered %s live public ATS boards for failing sources", len(pre_discovered))
+        logger.info(
+            "[CLI] Auto-discovered %s live public ATS boards for failing sources",
+            len(pre_discovered),
+        )
 
     async with AsyncSessionLocal() as db:
         report = await remediate_failing_sources(
@@ -196,7 +203,9 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="AutoJobs v1 management CLI")
     sub = parser.add_subparsers(dest="command", required=True)
 
-    seed_cmd = sub.add_parser("seed-admin", help="Create initial admin, settings, resume, and starter companies")
+    seed_cmd = sub.add_parser(
+        "seed-admin", help="Create initial admin, settings, resume, and starter companies"
+    )
     seed_cmd.add_argument("--username", default=settings.ADMIN_USERNAME)
     seed_cmd.add_argument("--password", default=settings.ADMIN_PASSWORD)
     seed_cmd.add_argument("--with-companies", action="store_true", default=True)
@@ -239,15 +248,26 @@ def main() -> None:
         "purge-old-jobs",
         help="Delete jobs older than N days from PostgreSQL in safe batches",
     )
-    purge_cmd.add_argument("--days", type=int, default=30, help="Retention window in days (default: 30)")
+    purge_cmd.add_argument(
+        "--days", type=int, default=30, help="Retention window in days (default: 30)"
+    )
 
     rem_cmd = sub.add_parser(
         "remediate-sources",
         help="Migrate curated ATS sources, probe failing generic_html boards, disable/delete defunct domains, and auto-pause hard failures",
     )
-    rem_cmd.add_argument("--dry-run", action="store_true", default=False, help="Report actions without writing to DB")
-    rem_cmd.add_argument("--delete-defunct", action="store_true", default=False, help="Delete confirmed acquired/defunct companies instead of disabling")
-    rem_cmd.add_argument("--no-probe", action="store_true", default=False, help="Skip live public ATS probing")
+    rem_cmd.add_argument(
+        "--dry-run", action="store_true", default=False, help="Report actions without writing to DB"
+    )
+    rem_cmd.add_argument(
+        "--delete-defunct",
+        action="store_true",
+        default=False,
+        help="Delete confirmed acquired/defunct companies instead of disabling",
+    )
+    rem_cmd.add_argument(
+        "--no-probe", action="store_true", default=False, help="Skip live public ATS probing"
+    )
 
     args = parser.parse_args()
     if args.command == "seed-admin":

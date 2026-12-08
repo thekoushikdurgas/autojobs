@@ -29,12 +29,16 @@ async def test_dedup_update_closure_and_repost_lifecycle(db_session):
     ).finalize(company.slug)
 
     # 1. First discovery -> inserted + 1 snapshot + 'new' event
-    s1 = await ingest_discovered_jobs(db_session, source=source, jobs=[job_v1], closure_confirmation_runs=2)
+    s1 = await ingest_discovered_jobs(
+        db_session, source=source, jobs=[job_v1], closure_confirmation_runs=2
+    )
     assert s1.jobs_inserted == 1
     assert len(s1.created_event_ids) == 1
 
     # 2. Exact duplicate next run -> no insert, no update
-    s2 = await ingest_discovered_jobs(db_session, source=source, jobs=[job_v1], closure_confirmation_runs=2)
+    s2 = await ingest_discovered_jobs(
+        db_session, source=source, jobs=[job_v1], closure_confirmation_runs=2
+    )
     assert s2.jobs_inserted == 0
     assert s2.jobs_updated == 0
     assert s2.created_event_ids == []
@@ -48,7 +52,9 @@ async def test_dedup_update_closure_and_repost_lifecycle(db_session):
         work_mode="onsite",
         apply_url="https://nvidia.com/jobs/NV-1001",
     ).finalize(company.slug)
-    s3 = await ingest_discovered_jobs(db_session, source=source, jobs=[job_v2], closure_confirmation_runs=2)
+    s3 = await ingest_discovered_jobs(
+        db_session, source=source, jobs=[job_v2], closure_confirmation_runs=2
+    )
     assert s3.jobs_updated == 1
 
     snaps = (await db_session.execute(select(JobSnapshot))).scalars().all()
@@ -63,11 +69,15 @@ async def test_dedup_update_closure_and_repost_lifecycle(db_session):
         work_mode="onsite",
         apply_url="https://nvidia.com/jobs/NV-2002",
     ).finalize(company.slug)
-    s4 = await ingest_discovered_jobs(db_session, source=source, jobs=[other_job], closure_confirmation_runs=2)
+    s4 = await ingest_discovered_jobs(
+        db_session, source=source, jobs=[other_job], closure_confirmation_runs=2
+    )
     assert s4.jobs_closed == 0
 
     # 5. Missing for 2nd consecutive run -> confirmed closed
-    s5 = await ingest_discovered_jobs(db_session, source=source, jobs=[other_job], closure_confirmation_runs=2)
+    s5 = await ingest_discovered_jobs(
+        db_session, source=source, jobs=[other_job], closure_confirmation_runs=2
+    )
     assert s5.jobs_closed == 1
 
     # 6. Reposted later with a NEW source_job_id -> preserves old closed job, creates repost linked to it
@@ -84,7 +94,9 @@ async def test_dedup_update_closure_and_repost_lifecycle(db_session):
     )
     assert s6.jobs_reposted == 1
 
-    postings = (await db_session.execute(select(JobPosting).order_by(JobPosting.id))).scalars().all()
+    postings = (
+        (await db_session.execute(select(JobPosting).order_by(JobPosting.id))).scalars().all()
+    )
     assert len(postings) == 3
     repost_row = [p for p in postings if p.source_job_id == "NV-3003"][0]
     original_row = [p for p in postings if p.source_job_id == "NV-1001"][0]

@@ -43,7 +43,11 @@ def _infer_source_type(name: str, url: str, explicit: str | None = None) -> str:
         return "eightfold"
     if "nvidia" in lowered:
         return "nvidia"
-    if "google.com/about/careers" in lowered or "careers.google.com" in lowered or name.strip().lower() == "google":
+    if (
+        "google.com/about/careers" in lowered
+        or "careers.google.com" in lowered
+        or name.strip().lower() == "google"
+    ):
         return "google"
     if "myworkdayjobs.com" in lowered:
         return "workday"
@@ -185,11 +189,7 @@ async def update_company(
             eff = compute_effective_interval_seconds(
                 int(poll_interval_seconds), cfg, src.consecutive_failures or 0
             )
-            mult = (
-                int(prev_backoff.get("multiplier", 1))
-                if isinstance(prev_backoff, dict)
-                else 1
-            )
+            mult = int(prev_backoff.get("multiplier", 1)) if isinstance(prev_backoff, dict) else 1
             cfg["_adaptive_backoff"] = {
                 "unproductive_streak": streak,
                 "multiplier": mult,
@@ -243,7 +243,9 @@ async def import_companies_payload(
     else:
         reader = csv.DictReader(io.StringIO(text))
         for idx, item in enumerate(reader, start=2):
-            rows.append((idx, {str(k).strip().lower(): v for k, v in item.items() if k is not None}))
+            rows.append(
+                (idx, {str(k).strip().lower(): v for k, v in item.items() if k is not None})
+            )
 
     existing_companies = await db.execute(select(Company.slug, Company.careers_url))
     seen_slugs: set[str] = set()

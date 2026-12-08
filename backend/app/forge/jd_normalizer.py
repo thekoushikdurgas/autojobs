@@ -64,7 +64,11 @@ def normalize_jd_input(
     if len(cleaned) < 20:
         raise ValueError("Job description text is empty or too short; paste the full JD text")
 
-    title = title_override.strip() or _extract_first(_ROLE_LINE_RE, cleaned) or _infer_title_from_first_lines(cleaned)
+    title = (
+        title_override.strip()
+        or _extract_first(_ROLE_LINE_RE, cleaned)
+        or _infer_title_from_first_lines(cleaned)
+    )
     company = company_override.strip() or _extract_first(_COMPANY_RE, cleaned) or "Unknown Company"
     location = _extract_first(_LOCATION_RE, cleaned)
 

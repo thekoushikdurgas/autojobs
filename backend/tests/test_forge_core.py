@@ -132,9 +132,9 @@ def test_validator_repairs_fabricated_numbers_and_unverified_skills():
     )
     tailored = baseline_from_profile(prof, job)
     # Inject a fabricated number (999x) and an unverified skill (Rust)
-    tailored.work[0].bullets[0].tailored_text = (
-        "Built Go settlement APIs handling 999x traffic with PostgreSQL."
-    )
+    tailored.work[0].bullets[
+        0
+    ].tailored_text = "Built Go settlement APIs handling 999x traffic with PostgreSQL."
     tailored.skills[0].items.append("Rust")
     # Inject a bullet with unknown provenance
     tailored.work[0].bullets.append(
@@ -203,9 +203,9 @@ def test_latex_escape_render_sandbox_and_gitdiff(tmp_path: Path):
         title_override="Backend Engineer",
     )
     tailored = baseline_from_profile(prof, job)
-    tailored.work[0].bullets[0].tailored_text = (
-        "Architected Go settlement APIs backed by PostgreSQL and Redis handling 50k RPS with 99.95% uptime."
-    )
+    tailored.work[0].bullets[
+        0
+    ].tailored_text = "Architected Go settlement APIs backed by PostgreSQL and Redis handling 50k RPS with 99.95% uptime."
     tailored.work[0].bullets[0].change_type = "reworded"
 
     review_tex = render_latex(tailored, mode="review")
@@ -230,9 +230,7 @@ def test_latex_escape_render_sandbox_and_gitdiff(tmp_path: Path):
     # GitDiffStore commit, history, diff, rollback
     repo = GitDiffStore.open(tmp_path / "history")
     h1 = repo.commit_version(tailored.model_dump_json(), review_tex, clean_tex, "v1")
-    h2 = repo.commit_version(
-        tailored.model_dump_json(), review_tex + "\n% edit 2", clean_tex, "v2"
-    )
+    h2 = repo.commit_version(tailored.model_dump_json(), review_tex + "\n% edit 2", clean_tex, "v2")
     revs = repo.history()
     assert len(revs) == 2
     assert revs[0].hash == h2
@@ -282,7 +280,9 @@ def test_compile_to_pdf_preserves_dotted_mode_filename(tmp_path: Path, monkeypat
     monkeypatch.setattr(
         latex_mod,
         "detect_compiler",
-        lambda _override="": latex_mod.CompilerInfo(name="pdflatex", binary_path="/usr/bin/pdflatex"),
+        lambda _override="": latex_mod.CompilerInfo(
+            name="pdflatex", binary_path="/usr/bin/pdflatex"
+        ),
     )
 
     def _fake_run(args, cwd, **_kwargs):
@@ -294,7 +294,9 @@ def test_compile_to_pdf_preserves_dotted_mode_filename(tmp_path: Path, monkeypat
     monkeypatch.setattr(latex_mod.subprocess, "run", _fake_run)
 
     for mode in ("review", "clean"):
-        res = latex_mod.compile_to_pdf(r"\documentclass{article}\begin{document}Hi\end{document}", f"resume.{mode}", tmp_path)
+        res = latex_mod.compile_to_pdf(
+            r"\documentclass{article}\begin{document}Hi\end{document}", f"resume.{mode}", tmp_path
+        )
         expected = tmp_path / f"resume.{mode}.pdf"
         assert Path(res.pdf_path) == expected
         assert expected.exists()
@@ -326,7 +328,11 @@ def test_clean_html_text_handles_double_escaped_greenhouse_payload():
 
     adapter = GreenhouseAdapter(source_url="https://boards.greenhouse.io/gitlab", config={})
     norm = adapter.normalize_job(
-        {"id": 5447, "title": "Senior Software Engineer, SSCS : Authentication", "content": escaped_html},
+        {
+            "id": 5447,
+            "title": "Senior Software Engineer, SSCS : Authentication",
+            "content": escaped_html,
+        },
         company_slug="gitlab",
     )
     assert norm.description == cleaned
@@ -402,11 +408,29 @@ def test_generator_blocks_cross_entry_bullet_provenance_and_renders_latex_proven
         "summary": "Backend engineer focused on Go and distributed systems.",
         "skills": [{"category": "Backend", "items": ["Go", "Python"]}],
         "work": [
-            {"source_entry_id": "work-1", "bullets": [{"source_bullet_id": "b-1", "tailored_text": "Built Go microservices."}]},
-            {"source_entry_id": "work-2", "bullets": [{"source_bullet_id": "b-1", "tailored_text": "Stolen bullet from work-1"}]},
+            {
+                "source_entry_id": "work-1",
+                "bullets": [
+                    {"source_bullet_id": "b-1", "tailored_text": "Built Go microservices."}
+                ],
+            },
+            {
+                "source_entry_id": "work-2",
+                "bullets": [
+                    {"source_bullet_id": "b-1", "tailored_text": "Stolen bullet from work-1"}
+                ],
+            },
         ],
         "projects": [
-            {"source_entry_id": "proj-1", "bullets": [{"source_bullet_id": "b-p1", "tailored_text": "Designed FastAPI + Celery pipeline."}]},
+            {
+                "source_entry_id": "proj-1",
+                "bullets": [
+                    {
+                        "source_bullet_id": "b-p1",
+                        "tailored_text": "Designed FastAPI + Celery pipeline.",
+                    }
+                ],
+            },
         ],
     }
     sample_job = JobPostingInput(
@@ -447,7 +471,9 @@ def test_generator_blocks_cross_entry_bullet_provenance_and_renders_latex_proven
     assert "Kafka" in g1
 
     sc = ThreeScoreReport(
-        requirement_coverage=CoverageBreakdown(overall=88.0, title_match=50.0, injectable_keywords=["Redis"]),
+        requirement_coverage=CoverageBreakdown(
+            overall=88.0, title_match=50.0, injectable_keywords=["Redis"]
+        ),
         resume_quality=ResumeQualityReport(score=95.0),
         factual_confidence=FactualConfidenceReport(status="PASS"),
     )
@@ -455,5 +481,3 @@ def test_generator_blocks_cross_entry_bullet_provenance_and_renders_latex_proven
     g2 = _build_pass2_guidance(sc, JobAnalysis(role_title="Senior Backend Engineer"))
     assert "Redis" in g2
     assert "Senior Backend Engineer" in g2
-
-

@@ -270,7 +270,9 @@ async def _rescore_all_open_jobs_async(owner_id: int | None = None) -> int:
             user_cfg = await get_all_settings(db, user_id=resume.owner_id)
             score_weights = user_cfg["score_weights"]
             threshold = float(user_cfg["match_threshold"])
-            unpossessed_gaps = await _get_active_forge_unpossessed_gaps(db, owner_id=resume.owner_id)
+            unpossessed_gaps = await _get_active_forge_unpossessed_gaps(
+                db, owner_id=resume.owner_id
+            )
             prepared_resume = prepare_resume(
                 skills=resume.skills_json,
                 responsibilities=resume.responsibilities_json,
@@ -351,7 +353,9 @@ def rescore_all_open_jobs(owner_id: int | None = None) -> int:
 def record_process_heartbeat() -> str:
     ts = utcnow().isoformat()
     try:
-        client = redis.Redis.from_url(settings.REDIS_URL, socket_connect_timeout=2, socket_timeout=2)
+        client = redis.Redis.from_url(
+            settings.REDIS_URL, socket_connect_timeout=2, socket_timeout=2
+        )
         client.set(PROCESS_HEARTBEAT_REDIS_KEY, ts, ex=180)
     except Exception:
         logger.warning("[Heartbeat] Failed to write process heartbeat to Redis", exc_info=True)

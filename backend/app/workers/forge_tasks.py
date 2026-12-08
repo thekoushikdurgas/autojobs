@@ -150,12 +150,15 @@ async def _tailor_job_posting_async(
                                 deliver_tailored_run_to_telegram,
                             )
 
-                            prof_existing = VerifiedCareerProfile.model_validate(prof_row.profile_json)
+                            prof_existing = VerifiedCareerProfile.model_validate(
+                                prof_row.profile_json
+                            )
                             await deliver_tailored_run_to_telegram(
                                 db,
                                 run_dir=str(_run_dir(dup.id)),
                                 candidate_name=prof_existing.basics.name or "Resume",
-                                company=dup.company or (posting.company.name if posting.company else ""),
+                                company=dup.company
+                                or (posting.company.name if posting.company else ""),
                                 title=dup.title or posting.title,
                                 job_posting_id=posting.id,
                                 coverage_score=dup.coverage_score,
@@ -240,7 +243,11 @@ async def _tailor_job_posting_async(
 
         combined_jd = desc_text
         if meta_lines:
-            combined_jd = f"{combined_jd}\n\n" + "\n".join(meta_lines) if combined_jd else "\n".join(meta_lines)
+            combined_jd = (
+                f"{combined_jd}\n\n" + "\n".join(meta_lines)
+                if combined_jd
+                else "\n".join(meta_lines)
+            )
 
         job_input = normalize_jd_input(
             job_id=f"job-{posting.id}",
@@ -374,7 +381,9 @@ async def _tailor_job_posting_async(
                     user_id=effective_owner_id,
                 )
             except Exception as tg_exc:
-                logger.warning("[ForgeWorker] Telegram delivery skipped/failed for %s: %s", run_id, tg_exc)
+                logger.warning(
+                    "[ForgeWorker] Telegram delivery skipped/failed for %s: %s", run_id, tg_exc
+                )
 
             logger.info(
                 "[ForgeWorker] Completed run %s for job #%s (%s) cov=%.1f%% pdf_ready=%s",

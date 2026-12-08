@@ -40,7 +40,9 @@ def clean_html_text(val: str | None) -> str | None:
         for li in soup.find_all("li"):
             li.insert_before("\n- ")
             li.append("\n")
-        for block in soup.find_all(["p", "div", "section", "h1", "h2", "h3", "h4", "h5", "h6", "ul", "ol", "tr"]):
+        for block in soup.find_all(
+            ["p", "div", "section", "h1", "h2", "h3", "h4", "h5", "h6", "ul", "ol", "tr"]
+        ):
             block.insert_before("\n")
             block.append("\n")
         text = html.unescape(soup.get_text())
@@ -49,6 +51,7 @@ def clean_html_text(val: str | None) -> str | None:
     lines = [_MULTI_SPACE_RE.sub(" ", line).strip() for line in text.split("\n")]
     cleaned = _MULTI_NEWLINE_RE.sub("\n\n", "\n".join(lines)).strip()
     return cleaned or None
+
 
 _EXP_RANGE_RE = re.compile(
     r"(\d+(?:\.\d+)?)\s*(?:-|to|–|—)\s*(\d+(?:\.\d+)?)\s*\+?\s*(?:years?|yrs?)",
@@ -107,7 +110,9 @@ def compute_listing_hash(jobs: list["NormalizedJob"]) -> str:
 
 
 def detect_work_mode(title: str, locations: list[str], description: str | None) -> str:
-    combined = " ".join([title or "", " ".join(locations or []), (description or "")[:1200]]).lower()
+    combined = " ".join(
+        [title or "", " ".join(locations or []), (description or "")[:1200]]
+    ).lower()
     if any(k in combined for k in ("hybrid", "in-office and remote", "flexible hybrid")):
         return "hybrid"
     if any(k in combined for k in ("remote", "work from home", "wfh", "anywhere", "distributed")):
@@ -235,7 +240,11 @@ class NormalizedJob:
                 f"{self.title}\n{self.description or ''}"
             )
         self.job_url = canonicalize_url(self.job_url) if self.job_url else None
-        self.apply_url = canonicalize_url(self.apply_url or self.job_url) if (self.apply_url or self.job_url) else None
+        self.apply_url = (
+            canonicalize_url(self.apply_url or self.job_url)
+            if (self.apply_url or self.job_url)
+            else None
+        )
         self.fingerprint = compute_job_fingerprint(
             company_slug, self.title, self.locations, self.apply_url or self.job_url
         )
@@ -273,5 +282,7 @@ class BaseCareerAdapter(ABC):
     async def run(self, company_slug: str) -> tuple[list[NormalizedJob], str]:
         fetched = await self.fetch_jobs()
         raw_jobs = self.extract_jobs(fetched.raw_content)
-        normalized = [self.normalize_job(item, company_slug).finalize(company_slug) for item in raw_jobs]
+        normalized = [
+            self.normalize_job(item, company_slug).finalize(company_slug) for item in raw_jobs
+        ]
         return normalized, fetched.raw_html_hash

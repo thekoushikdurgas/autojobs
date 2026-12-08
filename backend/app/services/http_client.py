@@ -86,7 +86,9 @@ def create_safe_client(timeout: float | None = None) -> httpx.AsyncClient:
     reraise=True,
     stop=stop_after_attempt(3),
     wait=_wait_with_retry_after,
-    retry=retry_if_exception_type((TransientHTTPError, httpx.TransportError, httpx.TimeoutException)),
+    retry=retry_if_exception_type(
+        (TransientHTTPError, httpx.TransportError, httpx.TimeoutException)
+    ),
 )
 async def safe_request(
     method: str,

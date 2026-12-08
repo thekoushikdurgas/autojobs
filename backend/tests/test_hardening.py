@@ -113,8 +113,16 @@ def test_ats_adapters_and_url_inference():
     assert _infer_source_type("Stripe", "https://boards.greenhouse.io/stripe") == "greenhouse"
     assert _infer_source_type("Netflix", "https://jobs.lever.co/netflix") == "lever"
     assert _infer_source_type("Linear", "https://jobs.ashbyhq.com/linear") == "ashby"
-    assert _infer_source_type("Bosch", "https://jobs.smartrecruiters.com/BoschGroup") == "smartrecruiters"
-    assert _infer_source_type("Adobe", "https://adobe.wd5.myworkdayjobs.com/en-US/external_experienced") == "workday"
+    assert (
+        _infer_source_type("Bosch", "https://jobs.smartrecruiters.com/BoschGroup")
+        == "smartrecruiters"
+    )
+    assert (
+        _infer_source_type(
+            "Adobe", "https://adobe.wd5.myworkdayjobs.com/en-US/external_experienced"
+        )
+        == "workday"
+    )
 
     gh = GreenhouseAdapter("https://boards.greenhouse.io/acme")
     gh_norm = gh.normalize_job(
@@ -173,7 +181,9 @@ def test_ats_adapters_and_url_inference():
 
 
 @pytest.mark.asyncio
-async def test_telegram_error_redacts_bot_token_and_recovers_stale_processing(db_session, monkeypatch):
+async def test_telegram_error_redacts_bot_token_and_recovers_stale_processing(
+    db_session, monkeypatch
+):
     secret_token = "987654321:AABBCCDDEEFFGGHHIIJJKKLLMMNNOOPP"
     monkeypatch.setattr(settings, "TELEGRAM_BOT_TOKEN", secret_token)
     monkeypatch.setattr(settings, "TELEGRAM_CHAT_ID", "111222")
@@ -190,9 +200,7 @@ async def test_telegram_error_redacts_bot_token_and_recovers_stale_processing(db
 
     tg_url = f"https://api.telegram.org/bot{secret_token}/sendMessage"
     with respx.mock:
-        respx.post(tg_url).mock(
-            side_effect=httpx.ConnectError(f"Connection refused for {tg_url}")
-        )
+        respx.post(tg_url).mock(side_effect=httpx.ConnectError(f"Connection refused for {tg_url}"))
         res = await deliver_outbox_item(db_session, outbox.id)
 
     assert res["status"] == "failed"
@@ -365,20 +373,29 @@ async def test_auto_pause_hard_and_transient_errors(db_session):
     assert is_hard_source_error("HTTPStatusError: Server error '503 Service Unavailable'") is False
 
     c_hard = await create_company(
-        db_session, name="HardErrCo", careers_url="https://harderr.example.com/careers", source_type="generic_html"
+        db_session,
+        name="HardErrCo",
+        careers_url="https://harderr.example.com/careers",
+        source_type="generic_html",
     )
     c_hard.sources[0].consecutive_failures = 1
     c_hard.sources[0].last_error = "HTTPStatusError: Client error '403 Forbidden'"
 
     c_trans1 = await create_company(
-        db_session, name="Trans1Co", careers_url="https://trans1.example.com/careers", source_type="generic_html"
+        db_session,
+        name="Trans1Co",
+        careers_url="https://trans1.example.com/careers",
+        source_type="generic_html",
     )
     c_trans1.sources[0].last_success_at = utcnow()
     c_trans1.sources[0].consecutive_failures = 1
     c_trans1.sources[0].last_error = "ReadTimeout: timed out"
 
     c_trans3 = await create_company(
-        db_session, name="Trans3Co", careers_url="https://trans3.example.com/careers", source_type="generic_html"
+        db_session,
+        name="Trans3Co",
+        careers_url="https://trans3.example.com/careers",
+        source_type="generic_html",
     )
     c_trans3.sources[0].consecutive_failures = 3
     c_trans3.sources[0].last_error = "ConnectTimeout: timed out"
@@ -407,7 +424,10 @@ async def test_purge_expired_jobs_and_ingestion_retention_guard(db_session):
     from app.services.maintenance_service import purge_expired_jobs
 
     company = await create_company(
-        db_session, name="RetentionCo", careers_url="https://boards.greenhouse.io/retentionco", source_type="greenhouse"
+        db_session,
+        name="RetentionCo",
+        careers_url="https://boards.greenhouse.io/retentionco",
+        source_type="greenhouse",
     )
     src = company.sources[0]
     now = utcnow()
@@ -455,8 +475,7 @@ async def test_purge_expired_jobs_and_ingestion_retention_guard(db_session):
     assert deleted == 1
 
     remaining_ids = [
-        r.source_job_id
-        for r in (await db_session.execute(select(JobPosting))).scalars().all()
+        r.source_job_id for r in (await db_session.execute(select(JobPosting))).scalars().all()
     ]
     assert "FRESH-1" in remaining_ids
     assert "AGED-DB-1" not in remaining_ids
@@ -470,8 +489,15 @@ def test_hard_source_error_covers_406_redirects_and_cloudflare_52x():
 
     assert is_hard_source_error("HTTPStatusError: Client error '406 Not Acceptable'") is True
     assert is_hard_source_error("TooManyRedirects: Exceeded maximum redirects") is True
-    assert is_hard_source_error("TransientHTTPError: HTTP 522 from https://baxter.com/careers") is True
-    assert is_hard_source_error("TransientHTTPError: HTTP 526 from https://maximintegrated.com/careers") is True
+    assert (
+        is_hard_source_error("TransientHTTPError: HTTP 522 from https://baxter.com/careers") is True
+    )
+    assert (
+        is_hard_source_error(
+            "TransientHTTPError: HTTP 526 from https://maximintegrated.com/careers"
+        )
+        is True
+    )
     assert is_hard_source_error("HTTP 429 Too Many Requests") is False
 
 
@@ -480,7 +506,9 @@ async def test_remediate_failing_sources_dry_run_and_apply(db_session):
     from app.models.company import Company, CompanySource
     from app.services.company_catalog import remediate_failing_sources
 
-    intel = Company(name="Intel", slug="intel", careers_url="https://intel.com/careers", is_enabled=False)
+    intel = Company(
+        name="Intel", slug="intel", careers_url="https://intel.com/careers", is_enabled=False
+    )
     fox = Company(name="21CF", slug="21cf", careers_url="https://21cf.com/careers", is_enabled=True)
     db_session.add_all([intel, fox])
     await db_session.flush()
@@ -551,7 +579,9 @@ async def test_auto_pause_unverified_generic_html_waf_429_like_ametek(db_session
     )
     co.sources[0].consecutive_failures = 3
     co.sources[0].last_success_at = None
-    co.sources[0].last_error = "TransientHTTPError: HTTP 429 from https://ametek-like.example.com/careers"
+    co.sources[
+        0
+    ].last_error = "TransientHTTPError: HTTP 429 from https://ametek-like.example.com/careers"
     await db_session.flush()
 
     report = await auto_pause_failing_companies(

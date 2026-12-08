@@ -407,5 +407,3 @@ async def test_telegram_bot_status_search_and_inline_callbacks(db_session, monke
         for p in sent_payloads
     )
     assert dispatched == [(job.id, True)]
-
-

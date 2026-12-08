@@ -63,7 +63,9 @@ AI_CLICHES = [
 
 VAGUE_PATTERNS = [
     re.compile(r"(?i)\bworked on\b.*(?:backend|frontend|system|platform|project|task)s?\b"),
-    re.compile(r"(?i)^(?:improved|enhanced|optimized)\s+(?:performance|efficiency|scalability|reliability|code)\.?$"),
+    re.compile(
+        r"(?i)^(?:improved|enhanced|optimized)\s+(?:performance|efficiency|scalability|reliability|code)\.?$"
+    ),
     re.compile(r"(?i)\bvarious\s+(?:tasks|technologies|projects|services)\b"),
     re.compile(r"(?i)\bcollaborated with\s+(?:team|cross-functional teams)\s+to\s+deliver\b"),
 ]
@@ -109,9 +111,7 @@ def _first_word(text: str) -> str:
     return m.group(1).lower() if m else ""
 
 
-def baseline_from_profile(
-    profile: VerifiedCareerProfile, job: JobPostingInput
-) -> TailoredResume:
+def baseline_from_profile(profile: VerifiedCareerProfile, job: JobPostingInput) -> TailoredResume:
     work: list[TailoredWorkEntry] = []
     for w in profile.work:
         bullets = [
@@ -268,9 +268,7 @@ def _validate_factual_confidence(
                         b.tailored_text = src_b.text
                         b.change_type = "unchanged"
                 b.change_type = (
-                    "unchanged"
-                    if b.tailored_text.strip() == src_b.text.strip()
-                    else "reworded"
+                    "unchanged" if b.tailored_text.strip() == src_b.text.strip() else "reworded"
                 )
             kept_bullets.append(b)
         if repair:
@@ -312,9 +310,7 @@ def _validate_factual_confidence(
                         b.tailored_text = src_b.text
                         b.change_type = "unchanged"
                 b.change_type = (
-                    "unchanged"
-                    if b.tailored_text.strip() == src_b.text.strip()
-                    else "reworded"
+                    "unchanged" if b.tailored_text.strip() == src_b.text.strip() else "reworded"
                 )
             kept_pb.append(b)
         if repair:
@@ -349,7 +345,9 @@ def _validate_factual_confidence(
     if tailored.summary.strip():
         novels = novel_numbers(profile_text + " " + profile.basics.summary, tailored.summary)
         if novels:
-            warnings.append(f"Summary contains numeric claims not found in profile: {', '.join(novels)}")
+            warnings.append(
+                f"Summary contains numeric claims not found in profile: {', '.join(novels)}"
+            )
 
     unblocked = [v for v in violations if not v.blocked]
     status: FactualStatus = "PASS"

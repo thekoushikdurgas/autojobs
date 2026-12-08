@@ -143,7 +143,10 @@ def _render_work(work: list[TailoredWorkEntry], mode: RenderMode) -> str:
                     f"  % provenance: source_entry_id={b.source_entry_id} source_bullet_id={b.source_bullet_id} change={b.change_type}"
                 )
                 if mode == "review" and b.change_type == "reworded":
-                    if b.original_text.strip() and b.original_text.strip() != b.tailored_text.strip():
+                    if (
+                        b.original_text.strip()
+                        and b.original_text.strip() != b.tailored_text.strip()
+                    ):
                         lines.append(rf"  \item \rfRemoved{{{escape_latex(b.original_text)}}}")
                     lines.append(rf"  \item \rfAdded{{{txt}}}")
                 else:
@@ -181,7 +184,10 @@ def _render_projects(projects: list[TailoredProjectEntry], mode: RenderMode) -> 
                     f"  % provenance: source_entry_id={b.source_entry_id} source_bullet_id={b.source_bullet_id} change={b.change_type}"
                 )
                 if mode == "review" and b.change_type == "reworded":
-                    if b.original_text.strip() and b.original_text.strip() != b.tailored_text.strip():
+                    if (
+                        b.original_text.strip()
+                        and b.original_text.strip() != b.tailored_text.strip()
+                    ):
                         lines.append(rf"  \item \rfRemoved{{{escape_latex(b.original_text)}}}")
                     lines.append(rf"  \item \rfAdded{{{txt}}}")
                 else:
@@ -284,7 +290,9 @@ def extract_plain_text(tex_source: str) -> str:
         is_item = line.startswith(r"\item")
         line = re.sub(r"\\rfAdded\{", "", line)
         line = re.sub(r"\\item\s*", "", line)
-        line = re.sub(r"\\(?:textbf|textit|section\*?|LARGE|bfseries|small|scshape)\{([^}]*)\}", r"\1", line)
+        line = re.sub(
+            r"\\(?:textbf|textit|section\*?|LARGE|bfseries|small|scshape)\{([^}]*)\}", r"\1", line
+        )
         line = re.sub(r"\\[a-zA-Z]+\*?(?:\[[^\]]*\])?", " ", line)
         line = line.replace("{", "").replace("}", "").replace(r"\\", " ")
         line = re.sub(r"\s+", " ", line).strip()

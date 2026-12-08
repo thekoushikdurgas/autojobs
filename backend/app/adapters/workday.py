@@ -33,11 +33,7 @@ def _derive_workday_urls(source_url: str, config: dict[str, Any]) -> tuple[str, 
         if parts[0].lower() in ("en-us", "en", "en-gb", "en-in"):
             parts = parts[1:]
     # Support *.myworkdaysite.com/recruiting/<tenant>/<site> URLs (e.g. Wells Fargo)
-    if (
-        "myworkdaysite.com" in host.lower()
-        and len(parts) >= 3
-        and parts[0].lower() == "recruiting"
-    ):
+    if "myworkdaysite.com" in host.lower() and len(parts) >= 3 and parts[0].lower() == "recruiting":
         tenant = parts[1]
         site = parts[2]
     else:
@@ -111,7 +107,10 @@ class WorkdayCareerAdapter(BaseCareerAdapter):
             except TransientHTTPError as exc:
                 if "429" in str(exc) and rate_limited_event is not None:
                     rate_limited_event.set()
-                    logger.warning("[Workday] 429 during detail fetch; aborting remaining details for %s", detail_api_base)
+                    logger.warning(
+                        "[Workday] 429 during detail fetch; aborting remaining details for %s",
+                        detail_api_base,
+                    )
                 return None
             except Exception as exc:
                 logger.debug("[Workday] Detail fetch skipped for %s: %s", external_path, exc)
@@ -144,7 +143,10 @@ class WorkdayCareerAdapter(BaseCareerAdapter):
                 try:
                     await client.get(
                         warmup_url,
-                        headers={"Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8", "Accept-Language": "en-US"},
+                        headers={
+                            "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+                            "Accept-Language": "en-US",
+                        },
                     )
                     await asyncio.sleep(0.3)
                 except Exception as exc:
@@ -257,9 +259,10 @@ class WorkdayCareerAdapter(BaseCareerAdapter):
 
         title = str(detail.get("title") or raw_job.get("title") or "Untitled Role").strip()
         ext_path = str(raw_job.get("externalPath") or "").strip()
-        job_url = (
-            str(detail.get("externalUrl") or "").strip()
-            or (urljoin(portal_base.rstrip("/") + "/", ext_path.lstrip("/")) if ext_path else self.source_url)
+        job_url = str(detail.get("externalUrl") or "").strip() or (
+            urljoin(portal_base.rstrip("/") + "/", ext_path.lstrip("/"))
+            if ext_path
+            else self.source_url
         )
 
         locations: list[str] = []

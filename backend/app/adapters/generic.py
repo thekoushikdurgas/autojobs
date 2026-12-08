@@ -69,7 +69,11 @@ class GenericJsonAdapter(BaseCareerAdapter):
                 elif isinstance(entry, dict) and entry.get("name"):
                     locations.append(str(entry["name"]).strip())
 
-        job_url = _dig(raw_job, fields.get("url", "absolute_url")) or raw_job.get("hostedUrl") or raw_job.get("url")
+        job_url = (
+            _dig(raw_job, fields.get("url", "absolute_url"))
+            or raw_job.get("hostedUrl")
+            or raw_job.get("url")
+        )
         if isinstance(job_url, str) and job_url.startswith("/"):
             job_url = urljoin(self.source_url, job_url)
 
@@ -85,15 +89,55 @@ class GenericJsonAdapter(BaseCareerAdapter):
 
 
 _JUNK_TITLES = {
-    "view details", "learn more", "read more", "apply", "apply now", "careers",
-    "jobs", "search jobs", "view all", "see all", "explore", "join us",
-    "sign in", "log in", "login", "home", "about", "about us", "contact",
-    "contact us", "privacy", "privacy policy", "terms", "cookie policy",
-    "marketing", "sales", "finance", "administration", "human resources",
-    "services", "facilities", "information technology", "engineering", "legal",
-    "operations", "customer support", "all jobs", "open positions", "job search",
-    "career opportunities", "working here", "life at", "benefits", "culture",
-    "students", "internships", "early careers", "experienced hires", "faq",
+    "view details",
+    "learn more",
+    "read more",
+    "apply",
+    "apply now",
+    "careers",
+    "jobs",
+    "search jobs",
+    "view all",
+    "see all",
+    "explore",
+    "join us",
+    "sign in",
+    "log in",
+    "login",
+    "home",
+    "about",
+    "about us",
+    "contact",
+    "contact us",
+    "privacy",
+    "privacy policy",
+    "terms",
+    "cookie policy",
+    "marketing",
+    "sales",
+    "finance",
+    "administration",
+    "human resources",
+    "services",
+    "facilities",
+    "information technology",
+    "engineering",
+    "legal",
+    "operations",
+    "customer support",
+    "all jobs",
+    "open positions",
+    "job search",
+    "career opportunities",
+    "working here",
+    "life at",
+    "benefits",
+    "culture",
+    "students",
+    "internships",
+    "early careers",
+    "experienced hires",
+    "faq",
 }
 
 _URL_LOC_RE = re.compile(r"/job/([a-z][a-z0-9-]{1,40})/[^/]+", re.IGNORECASE)
@@ -105,7 +149,11 @@ def _extract_location_from_url(url: str) -> list[str]:
     if not m:
         return []
     slug = m.group(1).strip("-")
-    if not slug or slug.isdigit() or slug.lower() in {"detail", "details", "apply", "view", "search", "en", "us"}:
+    if (
+        not slug
+        or slug.isdigit()
+        or slug.lower() in {"detail", "details", "apply", "view", "search", "en", "us"}
+    ):
         return []
     return [" ".join(part.capitalize() for part in slug.split("-"))]
 
@@ -143,18 +191,29 @@ def _extract_jsonld_jobs(soup: BeautifulSoup, source_url: str) -> list[dict[str,
                 desc = clean_html_text(desc)
             locs: list[str] = []
             raw_jl = item.get("jobLocation")
-            jl_list = raw_jl if isinstance(raw_jl, list) else ([raw_jl] if isinstance(raw_jl, dict) else [])
+            jl_list = (
+                raw_jl
+                if isinstance(raw_jl, list)
+                else ([raw_jl] if isinstance(raw_jl, dict) else [])
+            )
             for jl in jl_list:
                 if not isinstance(jl, dict):
                     continue
                 addr = jl.get("address")
                 if isinstance(addr, dict):
-                    parts = [str(addr.get(k)).strip() for k in ("addressLocality", "addressRegion", "addressCountry") if addr.get(k)]
+                    parts = [
+                        str(addr.get(k)).strip()
+                        for k in ("addressLocality", "addressRegion", "addressCountry")
+                        if addr.get(k)
+                    ]
                     if parts:
                         locs.append(", ".join(parts))
                 elif isinstance(addr, str) and addr.strip():
                     locs.append(addr.strip())
-            if str(item.get("jobLocationType") or "").upper() == "TELECOMMUTE" and "Remote" not in locs:
+            if (
+                str(item.get("jobLocationType") or "").upper() == "TELECOMMUTE"
+                and "Remote" not in locs
+            ):
                 locs.append("Remote")
             ident = item.get("identifier")
             job_id = ident.get("value") if isinstance(ident, dict) else ident
@@ -192,7 +251,10 @@ class GenericHtmlAdapter(BaseCareerAdapter):
             if jsonld_jobs:
                 return jsonld_jobs
 
-        item_selector = self.config.get("item_selector") or "a[href*='job'], a[href*='career'], .job-listing, .opening"
+        item_selector = (
+            self.config.get("item_selector")
+            or "a[href*='job'], a[href*='career'], .job-listing, .opening"
+        )
         title_selector = self.config.get("title_selector")
         location_selector = self.config.get("location_selector")
         link_selector = self.config.get("link_selector")
@@ -201,7 +263,11 @@ class GenericHtmlAdapter(BaseCareerAdapter):
         results: list[dict[str, Any]] = []
         seen_urls: set[str] = set()
         for el in soup.select(item_selector)[:200]:
-            link_el = el.select_one(link_selector) if link_selector else (el if el.name == "a" else el.find("a"))
+            link_el = (
+                el.select_one(link_selector)
+                if link_selector
+                else (el if el.name == "a" else el.find("a"))
+            )
             href = str(link_el.get("href") or "").strip() if link_el else ""
             if href.startswith(("#", "javascript:", "mailto:", "tel:")):
                 continue
@@ -219,7 +285,9 @@ class GenericHtmlAdapter(BaseCareerAdapter):
                 low_title = title.lower().strip(" .:-–—•|")
                 if low_title in _JUNK_TITLES or len(title) < 5 or len(title) > 140:
                     continue
-                if "jobfamilygroup=" in full_url.lower() or full_url.rstrip("/") == self.source_url.rstrip("/"):
+                if "jobfamilygroup=" in full_url.lower() or full_url.rstrip(
+                    "/"
+                ) == self.source_url.rstrip("/"):
                     continue
 
             locations: list[str] = []

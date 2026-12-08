@@ -76,7 +76,9 @@ def upgrade() -> None:
     op.create_index("ix_tailoring_runs_owner_id", "tailoring_runs", ["owner_id"])
     op.create_index("ix_tailoring_runs_profile_id", "tailoring_runs", ["profile_id"])
     op.create_index("ix_tailoring_runs_job_posting_id", "tailoring_runs", ["job_posting_id"])
-    op.create_index("ix_tailoring_runs_application_status", "tailoring_runs", ["application_status"])
+    op.create_index(
+        "ix_tailoring_runs_application_status", "tailoring_runs", ["application_status"]
+    )
     op.create_index("ix_tailoring_runs_run_status", "tailoring_runs", ["run_status"])
     op.create_index("ix_tailoring_runs_created_at", "tailoring_runs", ["created_at"])
 

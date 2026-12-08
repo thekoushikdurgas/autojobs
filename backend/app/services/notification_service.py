@@ -39,9 +39,7 @@ def format_display_timestamp(dt: datetime | None, tz_name: str = "Asia/Kolkata")
     return local_dt.strftime("%d %b %Y, %I:%M %p %Z")
 
 
-def format_telegram_message(
-    payload: dict[str, Any], *, job_posting_id: int | None = None
-) -> str:
+def format_telegram_message(payload: dict[str, Any], *, job_posting_id: int | None = None) -> str:
     """Render an HTML-formatted Telegram job alert containing all PRD-required fields."""
     score = float(payload.get("match_score", 0.0))
     tier = "HIGH PRIORITY" if score >= 80.0 else "GOOD MATCH"
@@ -81,7 +79,9 @@ def format_telegram_message(
         lines.append(f'<a href="{html.escape(apply_url, quote=True)}">Apply / View Job</a>')
     if job_id is not None:
         safe_id = html.escape(str(job_id))
-        lines.append(f"<i>Commands:</i> <code>/job {safe_id}</code> | <code>/tailor {safe_id}</code>")
+        lines.append(
+            f"<i>Commands:</i> <code>/job {safe_id}</code> | <code>/tailor {safe_id}</code>"
+        )
     return "\n".join(lines)
 
 
@@ -198,7 +198,9 @@ async def send_telegram_message(
 ) -> tuple[bool, int | None, str | None, str | None]:
     """Send a message via Telegram Bot API. Returns (ok, http_status, message_id, error)."""
     resolved_token = (token if token is not None else (settings.TELEGRAM_BOT_TOKEN or "")).strip()
-    resolved_chat_id = (chat_id if chat_id is not None else (settings.TELEGRAM_CHAT_ID or "")).strip()
+    resolved_chat_id = (
+        chat_id if chat_id is not None else (settings.TELEGRAM_CHAT_ID or "")
+    ).strip()
     if not resolved_token or not resolved_chat_id:
         return False, None, None, "Telegram bot token or chat ID is not configured"
 
@@ -249,7 +251,9 @@ async def send_telegram_document(
 ) -> tuple[bool, int | None, str | None, str | None]:
     """Send a PDF/LaTeX/document file via Telegram Bot API sendDocument."""
     resolved_token = (token if token is not None else (settings.TELEGRAM_BOT_TOKEN or "")).strip()
-    resolved_chat_id = (chat_id if chat_id is not None else (settings.TELEGRAM_CHAT_ID or "")).strip()
+    resolved_chat_id = (
+        chat_id if chat_id is not None else (settings.TELEGRAM_CHAT_ID or "")
+    ).strip()
     if not resolved_token or not resolved_chat_id:
         return False, None, None, "Telegram bot token or chat ID is not configured"
 
@@ -485,7 +489,7 @@ async def deliver_outbox_item(
         outbox.status = "dead"
         outbox.next_retry_at = None
     else:
-        backoff_seconds = min(3600, (2 ** outbox.attempt_count) * 30)
+        backoff_seconds = min(3600, (2**outbox.attempt_count) * 30)
         outbox.status = "failed"
         outbox.next_retry_at = utcnow() + timedelta(seconds=backoff_seconds)
     await db.flush()

@@ -140,10 +140,22 @@ def parse_profile_deterministic(
             section = heading
             continue
 
-        if i == 0 and not name and "@" not in line and "http" not in line.lower() and len(line) <= 70:
+        if (
+            i == 0
+            and not name
+            and "@" not in line
+            and "http" not in line.lower()
+            and len(line) <= 70
+        ):
             name = line
             continue
-        if i == 1 and not headline and "@" not in line and "http" not in line.lower() and len(line) < 90:
+        if (
+            i == 1
+            and not headline
+            and "@" not in line
+            and "http" not in line.lower()
+            and len(line) < 90
+        ):
             headline = line
             continue
 
@@ -227,9 +239,7 @@ def parse_profile_deterministic(
             skills.append(SkillGroup(category="Technical Skills", items=list(det_skills)))
 
     target_titles = list(
-        dict.fromkeys(
-            t for t in ([headline] + [w.title for w in work]) if t and t.strip()
-        )
+        dict.fromkeys(t for t in ([headline] + [w.title for w in work]) if t and t.strip())
     ) or ["Software Engineer"]
 
     return VerifiedCareerProfile(
@@ -257,7 +267,15 @@ def parse_profile_deterministic(
 def _profile_parse_schema() -> dict[str, Any]:
     return {
         "type": "object",
-        "required": ["basics", "work", "projects", "skills", "education", "certifications", "awards"],
+        "required": [
+            "basics",
+            "work",
+            "projects",
+            "skills",
+            "education",
+            "certifications",
+            "awards",
+        ],
         "properties": {
             "basics": {
                 "type": "object",
@@ -410,17 +428,16 @@ async def parse_profile_with_llm(
     li_m = _URL_LI_RE.search(trimmed)
 
     top_summary = str(
-        b_raw.get("summary")
-        or parsed.get("summary")
-        or parsed.get("professional_summary")
-        or ""
+        b_raw.get("summary") or parsed.get("summary") or parsed.get("professional_summary") or ""
     ).strip()
 
     basics = Basics(
         name=name_override.strip()
         or str(b_raw.get("name") or parsed.get("name") or "").strip()
         or "Candidate",
-        headline=str(b_raw.get("headline") or b_raw.get("title") or parsed.get("headline") or "").strip(),
+        headline=str(
+            b_raw.get("headline") or b_raw.get("title") or parsed.get("headline") or ""
+        ).strip(),
         email=str(b_raw.get("email") or "").strip() or (email_m.group(0) if email_m else ""),
         phone=str(b_raw.get("phone") or "").strip() or (phone_m.group(0) if phone_m else ""),
         location=str(b_raw.get("location") or "").strip(),
@@ -536,7 +553,10 @@ async def parse_profile_with_llm(
                 )
                 if items:
                     skills.append(
-                        SkillGroup(category=str(sg.get("category") or sg.get("name") or "Skills").strip(), items=items)
+                        SkillGroup(
+                            category=str(sg.get("category") or sg.get("name") or "Skills").strip(),
+                            items=items,
+                        )
                     )
             elif isinstance(sg, str) and sg.strip():
                 flat_items.append(sg.strip())

@@ -19,12 +19,45 @@ from app.services.skill_taxonomy import (
 
 CRITICAL_SPECIALIZED_SKILLS = {"cuda", "rust", "c++", "security clearance", "embedded"}
 
-_STOPWORDS = frozenset({
-    "the", "and", "for", "with", "that", "this", "from", "your", "will", "have", "are",
-    "our", "you", "their", "into", "about", "using", "across", "within", "including",
-    "work", "working", "team", "teams", "role", "position", "company", "experience",
-    "years", "ability", "strong", "skills", "knowledge", "preferred", "required",
-})
+_STOPWORDS = frozenset(
+    {
+        "the",
+        "and",
+        "for",
+        "with",
+        "that",
+        "this",
+        "from",
+        "your",
+        "will",
+        "have",
+        "are",
+        "our",
+        "you",
+        "their",
+        "into",
+        "about",
+        "using",
+        "across",
+        "within",
+        "including",
+        "work",
+        "working",
+        "team",
+        "teams",
+        "role",
+        "position",
+        "company",
+        "experience",
+        "years",
+        "ability",
+        "strong",
+        "skills",
+        "knowledge",
+        "preferred",
+        "required",
+    }
+)
 
 _TOKEN_RE = re.compile(r"[a-z][a-z0-9+#.-]{2,}")
 _PREF_SPLIT_RE = re.compile(
@@ -35,10 +68,15 @@ _PREF_SPLIT_RE = re.compile(
 # Split skill aliases into O(1) single-token set intersection + tiny multi-word/short-token regex
 _SPECIAL_SUBSTRING_ALIASES = {"c++", "c#"}
 _ALL_NON_SPECIAL_ALIASES = {
-    a.lower() for aliases in SKILL_SYNONYMS.values() for a in aliases if a.lower() not in _SPECIAL_SUBSTRING_ALIASES
+    a.lower()
+    for aliases in SKILL_SYNONYMS.values()
+    for a in aliases
+    if a.lower() not in _SPECIAL_SUBSTRING_ALIASES
 }
 _SINGLE_TOKEN_ALIASES: frozenset[str] = frozenset(
-    a for a in _ALL_NON_SPECIAL_ALIASES if " " not in a and "/" not in a and len(a) >= 3 and _TOKEN_RE.fullmatch(a)
+    a
+    for a in _ALL_NON_SPECIAL_ALIASES
+    if " " not in a and "/" not in a and len(a) >= 3 and _TOKEN_RE.fullmatch(a)
 )
 _OTHER_ALIASES = sorted(_ALL_NON_SPECIAL_ALIASES - _SINGLE_TOKEN_ALIASES, key=len, reverse=True)
 _SKILL_OTHER_RE = (
@@ -260,13 +298,17 @@ def _score_responsibilities_from_tokens(
     return round(min(100.0, recall * 135.0), 2)
 
 
-def _score_responsibilities_tokens(res_tokens: frozenset[str] | set[str], job_desc: str | None) -> float:
+def _score_responsibilities_tokens(
+    res_tokens: frozenset[str] | set[str], job_desc: str | None
+) -> float:
     if not job_desc or len(job_desc.strip()) < 50:
         return 20.0
     return _score_responsibilities_from_tokens(res_tokens, _tokenize(job_desc))
 
 
-def _score_responsibilities(resume_responsibilities: list[str], resume_raw: str, job_desc: str | None) -> float:
+def _score_responsibilities(
+    resume_responsibilities: list[str], resume_raw: str, job_desc: str | None
+) -> float:
     if not job_desc or len(job_desc.strip()) < 50:
         return 20.0
     resume_corpus = " ".join(resume_responsibilities) + " " + (resume_raw or "")
@@ -387,15 +429,16 @@ def calculate_match_score_prepared(
     else:
         resp_score = _score_responsibilities_from_tokens(prepared_resume.corpus_tokens, desc_tokens)
     exp_score, exp_blockers = _score_experience(
-        prepared_resume.years_of_experience, job_min_years, job_max_years, job_title, job_description
+        prepared_resume.years_of_experience,
+        job_min_years,
+        job_max_years,
+        job_title,
+        job_description,
     )
     title_score = _score_title_prepared(prepared_resume.target_titles, job_title)
 
     total = round(
-        w_skills * skills_score
-        + w_resp * resp_score
-        + w_exp * exp_score
-        + w_title * title_score,
+        w_skills * skills_score + w_resp * resp_score + w_exp * exp_score + w_title * title_score,
         2,
     )
     blockers = skill_blockers + exp_blockers
@@ -408,9 +451,7 @@ def calculate_match_score_prepared(
             "title": round(w_title * title_score, 2),
         },
         "skill_gap_report": skill_gap_report,
-        "priority_tier": (
-            "excellent" if total >= 80.0 else ("good" if total >= 65.0 else "low")
-        ),
+        "priority_tier": ("excellent" if total >= 80.0 else ("good" if total >= 65.0 else "low")),
     }
 
     return MatchBreakdown(

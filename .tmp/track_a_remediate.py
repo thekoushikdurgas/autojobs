@@ -1,4 +1,5 @@
 """Track A: check-now live failing actives; pause never-succeeded still failing."""
+
 from __future__ import annotations
 
 import json
@@ -15,7 +16,9 @@ OUT = Path(r"e:\durgas\durgas_ai\Autojobs\.tmp")
 class Api:
     def __init__(self) -> None:
         self.cj = CookieJar()
-        self.opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(self.cj))
+        self.opener = urllib.request.build_opener(
+            urllib.request.HTTPCookieProcessor(self.cj)
+        )
 
     def request(self, method: str, path: str, body: dict | None = None) -> object:
         data = None
@@ -23,13 +26,17 @@ class Api:
         if body is not None:
             data = json.dumps(body).encode()
             headers["Content-Type"] = "application/json"
-        req = urllib.request.Request(f"{BASE}{path}", data=data, headers=headers, method=method)
+        req = urllib.request.Request(
+            f"{BASE}{path}", data=data, headers=headers, method=method
+        )
         with self.opener.open(req, timeout=120) as resp:
             raw = resp.read().decode()
             return json.loads(raw) if raw else None
 
     def login(self) -> None:
-        self.request("POST", "/api/v1/auth/login", {"username": "admin", "password": "admin123"})
+        self.request(
+            "POST", "/api/v1/auth/login", {"username": "admin", "password": "admin123"}
+        )
 
 
 def has_live_error(c: dict) -> bool:
@@ -117,7 +124,9 @@ def main() -> None:
         else:
             still_failing += 1
             outcome = "still_failing_keep"
-            print(f"KEEP enabled (had success before) {now['name']} err={(err or '')[:80]}")
+            print(
+                f"KEEP enabled (had success before) {now['name']} err={(err or '')[:80]}"
+            )
         results.append(
             {
                 "id": cid,
@@ -139,8 +148,19 @@ def main() -> None:
         "overview": overview,
         "results": results,
     }
-    OUT.joinpath("track_a_results.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
-    print("\nSUMMARY", json.dumps({k: summary[k] for k in ("recovered", "paused", "still_failing", "overview")}, indent=2))
+    OUT.joinpath("track_a_results.json").write_text(
+        json.dumps(summary, indent=2), encoding="utf-8"
+    )
+    print(
+        "\nSUMMARY",
+        json.dumps(
+            {
+                k: summary[k]
+                for k in ("recovered", "paused", "still_failing", "overview")
+            },
+            indent=2,
+        ),
+    )
 
 
 if __name__ == "__main__":

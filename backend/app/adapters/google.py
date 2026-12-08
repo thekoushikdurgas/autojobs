@@ -135,7 +135,9 @@ class GoogleCareerAdapter(BaseCareerAdapter):
                     if not self.extract_jobs(text):
                         break
 
-        raw_content: Any = pages_content[0] if len(pages_content) == 1 else {"__pages__": pages_content}
+        raw_content: Any = (
+            pages_content[0] if len(pages_content) == 1 else {"__pages__": pages_content}
+        )
         return FetchResult(raw_content=raw_content, raw_html_hash=hasher.hexdigest())
 
     def extract_jobs(self, raw_content: Any) -> list[dict[str, Any]]:
@@ -144,7 +146,9 @@ class GoogleCareerAdapter(BaseCareerAdapter):
             seen: set[str] = set()
             for page_chunk in raw_content["__pages__"]:
                 for item in self.extract_jobs(page_chunk):
-                    key = self.get_source_job_id(item) or str(item.get("job_url") or item.get("title"))
+                    key = self.get_source_job_id(item) or str(
+                        item.get("job_url") or item.get("title")
+                    )
                     if key in seen:
                         continue
                     seen.add(key)
@@ -201,7 +205,11 @@ class GoogleCareerAdapter(BaseCareerAdapter):
             if card:
                 for span in card.select('[class*="location"], [data-location], span'):
                     t = span.get_text(" ", strip=True)
-                    if t and ("," in t or "india" in t.lower() or "remote" in t.lower()) and len(t) < 100:
+                    if (
+                        t
+                        and ("," in t or "india" in t.lower() or "remote" in t.lower())
+                        and len(t) < 100
+                    ):
                         if t not in loc_texts:
                             loc_texts.append(t)
 

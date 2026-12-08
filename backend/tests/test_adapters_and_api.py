@@ -7,7 +7,9 @@ from app.adapters.nvidia import NvidiaCareerAdapter
 
 
 def test_nvidia_adapter_normalization():
-    adapter = NvidiaCareerAdapter("https://nvidia.wd5.myworkdayjobs.com/en-US/NVIDIAExternalCareerSite")
+    adapter = NvidiaCareerAdapter(
+        "https://nvidia.wd5.myworkdayjobs.com/en-US/NVIDIAExternalCareerSite"
+    )
     raw_payload = {
         "jobPostings": [
             {
@@ -82,7 +84,10 @@ async def test_auth_login_cookie_and_company_csv_import(api_client):
     assert report["imported_count"] == 2
     assert report["duplicate_count"] == 1
     assert report["invalid_count"] == 1
-    assert "127.0.0.1" in report["invalid_rows"][0]["reason"] or "non-public" in report["invalid_rows"][0]["reason"].lower()
+    assert (
+        "127.0.0.1" in report["invalid_rows"][0]["reason"]
+        or "non-public" in report["invalid_rows"][0]["reason"].lower()
+    )
 
     # Telegram token is never exposed by config-status
     tg_status = await api_client.get("/api/v1/notifications/config-status")
@@ -127,8 +132,12 @@ async def test_smartrecruiters_detail_fetch_and_skill_extraction():
                     "applyUrl": "https://jobs.smartrecruiters.com/ServiceNow/7440001/apply",
                     "jobAd": {
                         "sections": {
-                            "jobDescription": {"text": "<p>Build distributed systems in Python, FastAPI, PostgreSQL, and Kubernetes.</p>"},
-                            "qualifications": {"text": "<p>3+ years of experience with AWS and Docker.</p>"},
+                            "jobDescription": {
+                                "text": "<p>Build distributed systems in Python, FastAPI, PostgreSQL, and Kubernetes.</p>"
+                            },
+                            "qualifications": {
+                                "text": "<p>3+ years of experience with AWS and Docker.</p>"
+                            },
                         }
                     },
                 },
@@ -140,7 +149,9 @@ async def test_smartrecruiters_detail_fetch_and_skill_extraction():
     job = jobs[0]
     assert "FastAPI" in (job.description or "")
     assert job.experience_min_years == 3.0
-    assert {"Python", "FastAPI", "PostgreSQL", "Kubernetes", "AWS", "Docker"}.issubset(set(job.required_skills))
+    assert {"Python", "FastAPI", "PostgreSQL", "Kubernetes", "AWS", "Docker"}.issubset(
+        set(job.required_skills)
+    )
 
 
 def test_generic_html_filters_junk_and_extracts_jsonld_and_url_location():
@@ -256,5 +267,3 @@ async def test_eightfold_adapter_search_and_position_details():
     assert job.experience_min_years == 5.0
     assert {"Python", "Java", "Kafka", "Microservices"}.issubset(set(job.required_skills))
     assert job.job_url == "https://paypal.eightfold.ai/careers/job/274923300117"
-
-

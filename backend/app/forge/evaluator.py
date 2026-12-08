@@ -42,7 +42,13 @@ def _evaluator_schema() -> dict[str, Any]:
                 "type": "array",
                 "items": {
                     "type": "object",
-                    "required": ["requirement", "importance", "status", "action_note", "fixable_by_ai"],
+                    "required": [
+                        "requirement",
+                        "importance",
+                        "status",
+                        "action_note",
+                        "fixable_by_ai",
+                    ],
                     "properties": {
                         "requirement": {"type": "string"},
                         "importance": {

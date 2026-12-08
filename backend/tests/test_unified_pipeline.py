@@ -80,9 +80,7 @@ async def test_profile_auto_sync_and_scraped_job_hydration(
     assert saved.status_code == 200, saved.text
 
     active_resume = (
-        await db_session.execute(
-            select(ResumeProfile).where(ResumeProfile.is_active.is_(True))
-        )
+        await db_session.execute(select(ResumeProfile).where(ResumeProfile.is_active.is_(True)))
     ).scalar_one()
     assert active_resume.years_of_experience == 4.5
     assert "Senior Backend Engineer" in active_resume.target_titles_json

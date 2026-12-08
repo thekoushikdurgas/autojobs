@@ -84,9 +84,7 @@ class JobPosting(Base, TimestampMixin):
         Integer, ForeignKey("job_postings.id", ondelete="SET NULL"), nullable=True
     )
 
-    location_eligibility: Mapped[str] = mapped_column(
-        String(32), default="pending", nullable=False
-    )
+    location_eligibility: Mapped[str] = mapped_column(String(32), default="pending", nullable=False)
     location_reason: Mapped[str | None] = mapped_column(String(255), nullable=True)
     raw_metadata_json: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
 

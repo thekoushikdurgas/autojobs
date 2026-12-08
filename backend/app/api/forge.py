@@ -98,9 +98,7 @@ def _new_id(prefix: str) -> str:
     return f"{prefix}-{time.time_ns()}"
 
 
-def _extract_resume_from_req(
-    resume_base64: str, resume_filename: str, resume_text: str
-) -> str:
+def _extract_resume_from_req(resume_base64: str, resume_filename: str, resume_text: str) -> str:
     if resume_base64.strip():
         try:
             raw = base64.b64decode(resume_base64.strip())
@@ -147,9 +145,7 @@ def _try_compile_both(run_id: str) -> tuple[bool, int | None, str]:
     return pdf_ready, pdf_page_count, last_warn
 
 
-def _build_run_detail_payload(
-    row: TailoringRunModel, compile_warn: str = ""
-) -> dict[str, Any]:
+def _build_run_detail_payload(row: TailoringRunModel, compile_warn: str = "") -> dict[str, Any]:
     if not row.result_json:
         if row.run_status == "failed" and row.error_message:
             detail = f"Run {row.id} failed: {row.error_message}"
@@ -325,9 +321,7 @@ async def forge_health(
         }
         for m in (settings_resp.get("models") or [])
     ]
-    default_provider = next(
-        (m["provider"] for m in models_meta if m["model"] == default_model), ""
-    )
+    default_provider = next((m["provider"] for m in models_meta if m["model"] == default_model), "")
     available_models = [m["model"] for m in models_meta]
     return {
         "status": "ok",
@@ -474,9 +468,7 @@ async def sync_verified_profile_to_autojobs(
     skills = prof.all_skills()
     responsibilities = [
         b.text for w in prof.work for b in w.bullets if b.verified and b.text.strip()
-    ] + [
-        b.text for pr in prof.projects for b in pr.bullets if b.verified and b.text.strip()
-    ]
+    ] + [b.text for pr in prof.projects for b in pr.bullets if b.verified and b.text.strip()]
     explicit_titles = [t.strip() for t in (prof.target_titles or []) if t.strip()]
     derived_titles = [
         t.strip()
@@ -485,8 +477,7 @@ async def sync_verified_profile_to_autojobs(
     ]
     target_titles = list(dict.fromkeys(explicit_titles or derived_titles)) or ["Software Engineer"]
     education = [
-        " - ".join(p for p in (ed.degree, ed.field, ed.institution) if p)
-        for ed in prof.education
+        " - ".join(p for p in (ed.degree, ed.field, ed.institution) if p) for ed in prof.education
     ]
     raw_lines = [
         prof.basics.name,
@@ -530,15 +521,19 @@ async def api_list_profiles(
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
     rows = (
-        await db.execute(
-            select(VerifiedCareerProfileModel)
-            .where(VerifiedCareerProfileModel.owner_id == user.id)
-            .order_by(
-                desc(VerifiedCareerProfileModel.is_active),
-                desc(VerifiedCareerProfileModel.updated_at),
+        (
+            await db.execute(
+                select(VerifiedCareerProfileModel)
+                .where(VerifiedCareerProfileModel.owner_id == user.id)
+                .order_by(
+                    desc(VerifiedCareerProfileModel.is_active),
+                    desc(VerifiedCareerProfileModel.updated_at),
+                )
             )
         )
-    ).scalars().all()
+        .scalars()
+        .all()
+    )
     return {"profiles": [{**r.profile_json, "is_active": bool(r.is_active)} for r in rows]}
 
 
@@ -634,7 +629,11 @@ async def api_import_profile(
 ) -> dict[str, Any]:
     pid = body.profile_id.strip() or _new_id("profile")
     try:
-        if body.analyze_with_llm and not body.use_mock and not body.raw_content.strip().startswith("{"):
+        if (
+            body.analyze_with_llm
+            and not body.use_mock
+            and not body.raw_content.strip().startswith("{")
+        ):
             resolved = await resolve_model_from_db(db, body.model, user_id=user.id)
             client = OpenAICompatibleClient(resolved)
             parsed = await parse_profile_with_llm(
@@ -840,9 +839,7 @@ async def hydrate_job_from_posting(
     )
     match_score = match_res.scalar_one_or_none()
 
-    company = company_override.strip() or (
-        posting.company.name if posting.company else ""
-    )
+    company = company_override.strip() or (posting.company.name if posting.company else "")
     title = title_override.strip() or (posting.title or "")
     source_url = source_url_override.strip() or (posting.apply_url or posting.job_url or "")
 
@@ -855,13 +852,9 @@ async def hydrate_job_from_posting(
     if posting.experience_text:
         meta_lines.append(f"Experience: {posting.experience_text}")
     if posting.required_skills_json:
-        meta_lines.append(
-            f"Required skills: {', '.join(posting.required_skills_json)}"
-        )
+        meta_lines.append(f"Required skills: {', '.join(posting.required_skills_json)}")
     if posting.preferred_skills_json:
-        meta_lines.append(
-            f"Preferred skills: {', '.join(posting.preferred_skills_json)}"
-        )
+        meta_lines.append(f"Preferred skills: {', '.join(posting.preferred_skills_json)}")
 
     combined_jd = base_jd
     if meta_lines:
@@ -898,9 +891,7 @@ async def _resolve_inputs(
     user: User,
     req: CreateRunRequest,
 ) -> tuple[VerifiedCareerProfile, JobPostingInput, LLMClient, float | None]:
-    resume_text = _extract_resume_from_req(
-        req.resume_base64, req.resume_filename, req.resume_text
-    )
+    resume_text = _extract_resume_from_req(req.resume_base64, req.resume_filename, req.resume_text)
 
     client: LLMClient | None = None
     if not req.use_mock:
@@ -1055,7 +1046,9 @@ async def api_list_runs(
             latest_match_sq.c.total_score.label("live_match_score"),
         )
         .outerjoin(JobPosting, JobPosting.id == TailoringRunModel.job_posting_id)
-        .outerjoin(latest_match_sq, latest_match_sq.c.job_posting_id == TailoringRunModel.job_posting_id)
+        .outerjoin(
+            latest_match_sq, latest_match_sq.c.job_posting_id == TailoringRunModel.job_posting_id
+        )
         .where(TailoringRunModel.owner_id == user.id)
         .order_by(desc(TailoringRunModel.created_at))
     )
@@ -1510,7 +1503,9 @@ async def api_start_run_async(
                         user_id=run_owner_id,
                     )
                 except Exception as tg_exc:
-                    logger.warning("[Forge] Telegram delivery skipped/failed for %s: %s", run_id, tg_exc)
+                    logger.warning(
+                        "[Forge] Telegram delivery skipped/failed for %s: %s", run_id, tg_exc
+                    )
 
             # Mark in-memory progress completed ONLY after DB commit succeeds so
             # immediate GET /runs/{run_id} never hits 409 Conflict.

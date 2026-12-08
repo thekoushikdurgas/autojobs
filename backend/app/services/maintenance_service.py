@@ -37,7 +37,9 @@ def get_source_base_interval_seconds(
             return min(MAX_EFFECTIVE_INTERVAL_SEC, max(MIN_POLL_INTERVAL_SEC, int(raw)))
         except (TypeError, ValueError):
             pass
-    return min(MAX_EFFECTIVE_INTERVAL_SEC, max(MIN_POLL_INTERVAL_SEC, int(global_default_sec or 300)))
+    return min(
+        MAX_EFFECTIVE_INTERVAL_SEC, max(MIN_POLL_INTERVAL_SEC, int(global_default_sec or 300))
+    )
 
 
 def compute_effective_interval_seconds(
@@ -121,6 +123,7 @@ def update_adaptive_backoff(
     }
     return cfg
 
+
 _HARD_ERROR_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(r"\b(400|401|403|404|405|406|410|422|451|522|526)\b"),
     re.compile(
@@ -203,16 +206,20 @@ async def auto_pause_failing_companies(
 ) -> dict[str, int]:
     """Sweep active sources with errors and pause those meeting the auto-pause policy."""
     rows = (
-        await db.execute(
-            select(CompanySource)
-            .join(Company, CompanySource.company_id == Company.id)
-            .options(selectinload(CompanySource.company).selectinload(Company.sources))
-            .where(
-                CompanySource.is_enabled.is_(True),
-                CompanySource.consecutive_failures > 0,
+        (
+            await db.execute(
+                select(CompanySource)
+                .join(Company, CompanySource.company_id == Company.id)
+                .options(selectinload(CompanySource.company).selectinload(Company.sources))
+                .where(
+                    CompanySource.is_enabled.is_(True),
+                    CompanySource.consecutive_failures > 0,
+                )
             )
         )
-    ).scalars().all()
+        .scalars()
+        .all()
+    )
 
     paused_sources = 0
     paused_companies = 0
@@ -272,13 +279,17 @@ async def purge_expired_jobs(
     total_deleted = 0
     while True:
         id_rows = (
-            await db.execute(
-                select(JobPosting.id)
-                .where(age_expr < cutoff)
-                .order_by(JobPosting.id)
-                .limit(batch_size)
+            (
+                await db.execute(
+                    select(JobPosting.id)
+                    .where(age_expr < cutoff)
+                    .order_by(JobPosting.id)
+                    .limit(batch_size)
+                )
             )
-        ).scalars().all()
+            .scalars()
+            .all()
+        )
         if not id_rows:
             break
         await db.execute(delete(JobPosting).where(JobPosting.id.in_(id_rows)))

@@ -160,7 +160,9 @@ async def update_me(
         user.email = clean_email or None
 
     if body.new_password is not None:
-        if not body.current_password or not verify_password(body.current_password, user.password_hash):
+        if not body.current_password or not verify_password(
+            body.current_password, user.password_hash
+        ):
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Current password is incorrect.",

@@ -129,7 +129,9 @@ async def _dispatch_due_checks_async() -> int:
     for idx, src in enumerate(batch):
         if src.source_type in WORKDAY_SOURCE_TYPES:
             # Spread Workday tenants evenly (~18s apart) across the beat window
-            countdown = int(workday_slot * max(15, stagger_window // max(1, workday_picked))) + random.randint(0, 3)
+            countdown = int(
+                workday_slot * max(15, stagger_window // max(1, workday_picked))
+            ) + random.randint(0, 3)
             workday_slot += 1
         else:
             countdown = int((idx / max(1, len(batch))) * stagger_window) + random.randint(0, 3)
@@ -249,7 +251,9 @@ def get_worker_heartbeat() -> dict[str, object]:
     """Read monitor and process worker heartbeat timestamps from Redis."""
     client = None
     try:
-        client = redis.Redis.from_url(settings.REDIS_URL, socket_connect_timeout=1, socket_timeout=1)
+        client = redis.Redis.from_url(
+            settings.REDIS_URL, socket_connect_timeout=1, socket_timeout=1
+        )
         raw_mon = client.get(HEARTBEAT_REDIS_KEY)
         raw_proc = client.get(PROCESS_HEARTBEAT_REDIS_KEY)
         mon_ts = raw_mon.decode("utf-8") if raw_mon else None

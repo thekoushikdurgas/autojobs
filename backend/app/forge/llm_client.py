@@ -61,9 +61,7 @@ class ChatRequest:
 class LLMClient(Protocol):
     def model_name(self) -> str: ...
 
-    async def complete_json(
-        self, req: ChatRequest, trace_hook: TraceHook | None = None
-    ) -> str: ...
+    async def complete_json(self, req: ChatRequest, trace_hook: TraceHook | None = None) -> str: ...
 
 
 async def emit_trace(trace_hook: TraceHook | None, ev: TraceEvent) -> None:
@@ -221,9 +219,7 @@ class OpenAICompatibleClient:
     def model_name(self) -> str:
         return self.resolved.model_name
 
-    async def complete_json(
-        self, req: ChatRequest, trace_hook: TraceHook | None = None
-    ) -> str:
+    async def complete_json(self, req: ChatRequest, trace_hook: TraceHook | None = None) -> str:
         step, title = _stage_meta(req.schema_name)
         await emit_trace(
             trace_hook,
@@ -296,7 +292,10 @@ class OpenAICompatibleClient:
                             payload.pop("response_format", None)
                             stripped_response_format = True
                             continue
-                        if resp.status_code in (429, 500, 502, 503, 504) and attempt < self.max_retries:
+                        if (
+                            resp.status_code in (429, 500, 502, 503, 504)
+                            and attempt < self.max_retries
+                        ):
                             await emit_trace(
                                 trace_hook,
                                 TraceEvent(
@@ -513,9 +512,7 @@ class MockLLMClient:
     def model_name(self) -> str:
         return "mock-offline"
 
-    async def complete_json(
-        self, req: ChatRequest, trace_hook: TraceHook | None = None
-    ) -> str:
+    async def complete_json(self, req: ChatRequest, trace_hook: TraceHook | None = None) -> str:
         step, title = _stage_meta(req.schema_name)
         await emit_trace(
             trace_hook,
@@ -629,7 +626,9 @@ class MockLLMClient:
             if matched_skills:
                 skill_groups.append(SkillGroup(category="Core Match", items=matched_skills[:12]))
             if other_skills:
-                skill_groups.append(SkillGroup(category="Additional Verified", items=other_skills[:12]))
+                skill_groups.append(
+                    SkillGroup(category="Additional Verified", items=other_skills[:12])
+                )
             if not skill_groups:
                 skill_groups = list(self.profile.skills)
 
@@ -641,7 +640,9 @@ class MockLLMClient:
                         continue
                     text = b.text.strip()
                     tailored_text = text
-                    if b.technologies and not any(t.lower() in text.lower() for t in b.technologies[:1]):
+                    if b.technologies and not any(
+                        t.lower() in text.lower() for t in b.technologies[:1]
+                    ):
                         tailored_text = f"{text.rstrip('.')} using {b.technologies[0]}."
                     w_bullets.append(
                         {

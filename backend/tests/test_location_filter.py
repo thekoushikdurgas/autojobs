@@ -69,4 +69,3 @@ def test_long_location_reason_is_capped_to_255_chars():
     assert status == "ineligible"
     assert len(reason) <= 255
     assert reason.endswith("...")
-

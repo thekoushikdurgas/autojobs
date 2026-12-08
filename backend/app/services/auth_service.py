@@ -58,7 +58,9 @@ def _get_redis_client():
     try:
         import redis
 
-        client = redis.Redis.from_url(settings.REDIS_URL, socket_connect_timeout=1, socket_timeout=1)
+        client = redis.Redis.from_url(
+            settings.REDIS_URL, socket_connect_timeout=1, socket_timeout=1
+        )
         client.ping()
         return client
     except Exception:
@@ -121,9 +123,7 @@ def reset_memory_rate_limiter() -> None:
     _MEMORY_ATTEMPTS.clear()
 
 
-async def authenticate_user(
-    db: AsyncSession, identifier: str, password: str
-) -> User | None:
+async def authenticate_user(db: AsyncSession, identifier: str, password: str) -> User | None:
     """Authenticate an active user by username or email (case-insensitive)."""
     ident = identifier.strip()
     if not ident:
@@ -175,17 +175,13 @@ async def register_user(
         raise ValueError("Password must be at least 8 characters long.")
 
     existing_username = (
-        await db.execute(
-            select(User.id).where(func.lower(User.username) == clean_username.lower())
-        )
+        await db.execute(select(User.id).where(func.lower(User.username) == clean_username.lower()))
     ).scalar_one_or_none()
     if existing_username is not None:
         raise ValueError("That username is already taken.")
 
     existing_email = (
-        await db.execute(
-            select(User.id).where(func.lower(User.email) == clean_email)
-        )
+        await db.execute(select(User.id).where(func.lower(User.email) == clean_email))
     ).scalar_one_or_none()
     if existing_email is not None:
         raise ValueError("An account with that email already exists.")

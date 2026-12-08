@@ -133,9 +133,8 @@ async def ingest_discovered_jobs(
             # Detect material change
             if existing.content_hash != job.content_hash:
                 loc_changed = (
-                    (job.locations and job.locations != existing.locations_json)
-                    or job.work_mode != existing.work_mode
-                )
+                    job.locations and job.locations != existing.locations_json
+                ) or job.work_mode != existing.work_mode
                 existing.title = job.title
                 existing.description = job.description or existing.description
                 existing.locations_json = job.locations or existing.locations_json

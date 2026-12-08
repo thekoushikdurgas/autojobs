@@ -107,7 +107,9 @@ async def api_activate_resume_version(
 ) -> ResumeProfileResponse:
     profile = await activate_resume_version(db, profile_id, owner_id=user.id)
     if profile is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Resume version not found")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Resume version not found"
+        )
     await db.commit()
     return ResumeProfileResponse.model_validate(profile)
 

@@ -230,7 +230,9 @@ async def test_provider_key_auto_fetches_chat_models_and_filters_non_chat(
     # Explicit refresh endpoint discovers newly added models on the provider
     respx_mock.get("https://integrate.api.nvidia.com/v1/models").respond(
         200,
-        json={"data": [{"id": "stepfun-ai/step-5-preview"}, {"id": "nvidia/nemotron-3.5-embed-8b"}]},
+        json={
+            "data": [{"id": "stepfun-ai/step-5-preview"}, {"id": "nvidia/nemotron-3.5-embed-8b"}]
+        },
     )
     ref = await api_client.post("/api/v1/forge/settings/providers/nvidia/refresh-models")
     assert ref.status_code == 200
@@ -241,9 +243,7 @@ async def test_provider_key_auto_fetches_chat_models_and_filters_non_chat(
 
 
 @pytest.mark.asyncio
-async def test_llm_response_checking_and_error_handling(
-    api_client: AsyncClient, respx_mock
-):
+async def test_llm_response_checking_and_error_handling(api_client: AsyncClient, respx_mock):
     await _login(api_client)
 
     respx_mock.get("https://integrate.api.nvidia.com/v1/models").respond(
@@ -466,6 +466,3 @@ async def test_run_detail_surfaces_compile_error_and_failed_reason():
     )
     payload = _build_run_detail_payload(completed_row)  # type: ignore[arg-type]
     assert "ulem.sty" in payload["compile_error"]
-
-
-

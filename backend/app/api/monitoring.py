@@ -34,12 +34,16 @@ async def api_overview(
 
     total_companies = int((await db.execute(select(func.count(Company.id)))).scalar() or 0)
     active_companies = int(
-        (await db.execute(select(func.count(Company.id)).where(Company.is_enabled.is_(True)))).scalar()
+        (
+            await db.execute(select(func.count(Company.id)).where(Company.is_enabled.is_(True)))
+        ).scalar()
         or 0
     )
     total_jobs = int((await db.execute(select(func.count(JobPosting.id)))).scalar() or 0)
     open_jobs = int(
-        (await db.execute(select(func.count(JobPosting.id)).where(JobPosting.status == "open"))).scalar()
+        (
+            await db.execute(select(func.count(JobPosting.id)).where(JobPosting.status == "open"))
+        ).scalar()
         or 0
     )
     eligible_jobs = int(
@@ -129,9 +133,7 @@ async def api_monitoring_runs(
         ).outerjoin(Company, CompanySource.company_id == Company.id)
         sort_col = func.lower(Company.name)
     elif sort_key == "adapter":
-        stmt = stmt.outerjoin(
-            CompanySource, MonitoringRun.company_source_id == CompanySource.id
-        )
+        stmt = stmt.outerjoin(CompanySource, MonitoringRun.company_source_id == CompanySource.id)
         sort_col = func.lower(CompanySource.source_type)
     else:
         sort_map = {

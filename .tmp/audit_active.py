@@ -2,7 +2,11 @@ import json
 from collections import Counter
 from pathlib import Path
 
-data = json.loads(Path(r"e:\durgas\durgas_ai\Autojobs\.tmp\companies.json").read_text(encoding="utf-8"))
+data = json.loads(
+    Path(r"e:\durgas\durgas_ai\Autojobs\.tmp\companies.json").read_text(
+        encoding="utf-8"
+    )
+)
 
 
 def has_error(c):
@@ -35,7 +39,14 @@ print("ACTIVE_ERROR_COUNT", len(active_errs))
 for row in active_errs:
     print("---")
     print(row["name"])
-    print("adapter=", row["adapter"], "fail=", row["failures"], "last_success=", row["last_success"])
+    print(
+        "adapter=",
+        row["adapter"],
+        "fail=",
+        row["failures"],
+        "last_success=",
+        row["last_success"],
+    )
     print("url=", row["url"])
     print("error=", row["error"])
 
@@ -45,7 +56,7 @@ cls = Counter()
 dns = 0
 ssl = 0
 for c in paused:
-    msg = (primary(c).get("last_error") or "")
+    msg = primary(c).get("last_error") or ""
     ml = msg.lower()
     if "403" in ml or "forbidden" in ml:
         k = "403"

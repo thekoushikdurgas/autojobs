@@ -122,7 +122,9 @@ _WORD_BOUNDARY_CACHE: dict[str, re.Pattern[str]] = {}
 
 # Pre-compiled single-pass alternations (longest-first to avoid partial matches)
 _INDIA_RE = re.compile(
-    r"(?<!\w)(?:" + "|".join(re.escape(t) for t in sorted(INDIA_TOKENS, key=len, reverse=True)) + r")(?!\w)",
+    r"(?<!\w)(?:"
+    + "|".join(re.escape(t) for t in sorted(INDIA_TOKENS, key=len, reverse=True))
+    + r")(?!\w)",
     re.IGNORECASE,
 )
 _NON_INDIA_RE = re.compile(
@@ -182,7 +184,9 @@ def _evaluate_location_raw(
     include_india = bool(cfg.get("include_india", True))
     include_worldwide_remote = bool(cfg.get("include_worldwide_remote", True))
     unknown_policy = str(cfg.get("unknown_location_policy", "needs_review"))
-    custom_allowed = [str(x).strip().lower() for x in cfg.get("custom_allowed_locations", []) if str(x).strip()]
+    custom_allowed = [
+        str(x).strip().lower() for x in cfg.get("custom_allowed_locations", []) if str(x).strip()
+    ]
 
     loc_text = " | ".join(locations or []).strip()
     lower_loc = loc_text.lower()

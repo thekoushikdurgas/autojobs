@@ -105,7 +105,9 @@ async def _get_setting_row(
 async def _upsert_user_setting(db: AsyncSession, user_id: int, key: str, value: Any) -> None:
     existing = await db.get(UserSetting, (user_id, key))
     if existing is None:
-        db.add(UserSetting(user_id=user_id, key=key, value_json={"value": value}, updated_at=utcnow()))
+        db.add(
+            UserSetting(user_id=user_id, key=key, value_json={"value": value}, updated_at=utcnow())
+        )
     else:
         existing.value_json = {"value": value}
         existing.updated_at = utcnow()
@@ -197,9 +199,7 @@ async def find_user_id_by_telegram_chat_id(db: AsyncSession, chat_id: str) -> in
     clean = str(chat_id or "").strip()
     if not clean:
         return None
-    res = await db.execute(
-        select(UserSetting).where(UserSetting.key == TELEGRAM_CHAT_ID_KEY)
-    )
+    res = await db.execute(select(UserSetting).where(UserSetting.key == TELEGRAM_CHAT_ID_KEY))
     for row in res.scalars().all():
         val = str((row.value_json or {}).get("value") or "").strip()
         if val == clean:
@@ -216,7 +216,9 @@ async def list_configured_telegram_bot_targets(db: AsyncSession) -> list[dict[st
         cid = (chat_id or "").strip()
         if not tok or not cid:
             return
-        entry = by_token.setdefault(tok, {"token": tok, "allowed_chat_ids": set(), "chat_owners": {}})
+        entry = by_token.setdefault(
+            tok, {"token": tok, "allowed_chat_ids": set(), "chat_owners": {}}
+        )
         entry["allowed_chat_ids"].add(cid)
         if owner_id is not None and cid not in entry["chat_owners"]:
             entry["chat_owners"][cid] = owner_id
@@ -228,12 +230,16 @@ async def list_configured_telegram_bot_targets(db: AsyncSession) -> list[dict[st
 
     # 2. Per-user credentials saved via Settings UI (user_settings)
     user_rows = (
-        await db.execute(
-            select(UserSetting).where(
-                UserSetting.key.in_((TELEGRAM_BOT_TOKEN_KEY, TELEGRAM_CHAT_ID_KEY))
+        (
+            await db.execute(
+                select(UserSetting).where(
+                    UserSetting.key.in_((TELEGRAM_BOT_TOKEN_KEY, TELEGRAM_CHAT_ID_KEY))
+                )
             )
         )
-    ).scalars().all()
+        .scalars()
+        .all()
+    )
     per_user: dict[int, dict[str, str]] = {}
     for row in user_rows:
         bucket = per_user.setdefault(int(row.user_id), {})
@@ -252,9 +258,7 @@ async def list_configured_telegram_bot_targets(db: AsyncSession) -> list[dict[st
     return list(by_token.values())
 
 
-async def get_all_settings(
-    db: AsyncSession, *, user_id: int | None = None
-) -> dict[str, Any]:
+async def get_all_settings(db: AsyncSession, *, user_id: int | None = None) -> dict[str, Any]:
     """Return merged default + system + per-user application settings."""
     sys_res = await db.execute(select(AppSetting))
     sys_rows = {row.key: row.value_json for row in sys_res.scalars().all()}

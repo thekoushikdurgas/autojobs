@@ -138,17 +138,13 @@ def _format_help_message() -> str:
 async def _handle_status(db: AsyncSession) -> list[str]:
     active_companies = int(
         (
-            await db.execute(
-                select(func.count(Company.id)).where(Company.is_enabled.is_(True))
-            )
+            await db.execute(select(func.count(Company.id)).where(Company.is_enabled.is_(True)))
         ).scalar()
         or 0
     )
     open_jobs = int(
         (
-            await db.execute(
-                select(func.count(JobPosting.id)).where(JobPosting.status == "open")
-            )
+            await db.execute(select(func.count(JobPosting.id)).where(JobPosting.status == "open"))
         ).scalar()
         or 0
     )
@@ -211,7 +207,9 @@ async def _handle_search(
 ) -> list[str]:
     query = " ".join(args).strip()
     if not query:
-        return ["Usage: <code>/search &lt;keyword&gt;</code> (example: <code>/search machine learning</code>)"]
+        return [
+            "Usage: <code>/search &lt;keyword&gt;</code> (example: <code>/search machine learning</code>)"
+        ]
 
     pattern = f"%{query}%"
     res = await db.execute(
@@ -232,7 +230,7 @@ async def _handle_search(
     if not jobs:
         return [f"No open jobs matched <code>{html.escape(query)}</code>."]
 
-    lines = [f"<b>Search results for \"{html.escape(query)}\" ({len(jobs)})</b>", ""]
+    lines = [f'<b>Search results for "{html.escape(query)}" ({len(jobs)})</b>', ""]
     for idx, job in enumerate(jobs, start=1):
         match_score = (
             await db.execute(
@@ -316,9 +314,7 @@ async def _handle_job_detail(
     display_timezone: str,
 ) -> tuple[list[str], dict[str, Any] | None]:
     res = await db.execute(
-        select(JobPosting)
-        .options(selectinload(JobPosting.company))
-        .where(JobPosting.id == job_id)
+        select(JobPosting).options(selectinload(JobPosting.company)).where(JobPosting.id == job_id)
     )
     job = res.scalar_one_or_none()
     if job is None:
@@ -372,12 +368,16 @@ async def _handle_job_detail(
         lines.append(f"<b>Matched skills:</b> {html.escape(matched_skills)}")
         lines.append(f"<b>Missing/weak skills:</b> {html.escape(missing_skills)}")
         if match.mandatory_blockers_json:
-            lines.append(f"<b>Blockers:</b> {html.escape('; '.join(match.mandatory_blockers_json))}")
+            lines.append(
+                f"<b>Blockers:</b> {html.escape('; '.join(match.mandatory_blockers_json))}"
+            )
     else:
         lines.append("<b>Match Score:</b> Not scored yet")
 
     if latest_run is not None:
-        cov = f"{latest_run.coverage_score:.1f}%" if latest_run.coverage_score is not None else "N/A"
+        cov = (
+            f"{latest_run.coverage_score:.1f}%" if latest_run.coverage_score is not None else "N/A"
+        )
         lines.append(
             f"<b>Tailoring:</b> {html.escape(latest_run.run_status)} "
             f"(Coverage: {cov}, PDF ready: {'Yes' if latest_run.pdf_ready else 'No'})"
@@ -400,7 +400,9 @@ async def _handle_job_detail(
         if len(desc_clean) > 6000:
             desc_clean = desc_clean[:6000].rstrip() + "..."
             truncated = True
-        desc_block = f"<b>Job Description (ID <code>{job.id}</code>):</b>\n{html.escape(desc_clean)}"
+        desc_block = (
+            f"<b>Job Description (ID <code>{job.id}</code>):</b>\n{html.escape(desc_clean)}"
+        )
         if truncated:
             desc_block += "\n<i>(Truncated for Telegram)</i>"
         messages.extend(_chunk_text(desc_block))
@@ -422,9 +424,7 @@ async def _handle_tailor(
     force_new: bool = False,
 ) -> list[str]:
     res = await db.execute(
-        select(JobPosting)
-        .options(selectinload(JobPosting.company))
-        .where(JobPosting.id == job_id)
+        select(JobPosting).options(selectinload(JobPosting.company)).where(JobPosting.id == job_id)
     )
     job = res.scalar_one_or_none()
     if job is None:
@@ -509,9 +509,7 @@ async def handle_telegram_command(
             replies = await _handle_tailor(db, job_id, owner_id=owner_id, force_new=force_new)
     else:
         is_unknown = True
-        replies = [
-            f"Unknown command <code>/{html.escape(cmd)}</code>.\n\n{_format_help_message()}"
-        ]
+        replies = [f"Unknown command <code>/{html.escape(cmd)}</code>.\n\n{_format_help_message()}"]
 
     sent_count = 0
     last_err: str | None = None
@@ -628,7 +626,11 @@ async def poll_and_process_telegram_updates(
                 if resp.status_code != 200:
                     logger.warning("[TelegramBot] getUpdates HTTP %s", resp.status_code)
                     if not multi_target:
-                        return {"status": "http_error", "http_status": resp.status_code, "processed": 0}
+                        return {
+                            "status": "http_error",
+                            "http_status": resp.status_code,
+                            "processed": 0,
+                        }
                     continue
                 data = resp.json()
                 if not data.get("ok"):
@@ -668,7 +670,10 @@ async def poll_and_process_telegram_updates(
                         if cb_owner_id is None:
                             cb_owner_id = await find_user_id_by_telegram_chat_id(db, cb_chat_id)
                         if cb_owner_id is None and cb_chat_id not in allowed_chat_ids:
-                            logger.info("[TelegramBot] Ignoring callback from unauthorized chat_id=%s", cb_chat_id)
+                            logger.info(
+                                "[TelegramBot] Ignoring callback from unauthorized chat_id=%s",
+                                cb_chat_id,
+                            )
                             continue
                         mapped_cmd = ""
                         if cb_data.startswith("job:"):
@@ -700,7 +705,10 @@ async def poll_and_process_telegram_updates(
                     if msg_owner_id is None:
                         msg_owner_id = await find_user_id_by_telegram_chat_id(db, msg_chat_id)
                     if msg_owner_id is None and msg_chat_id not in allowed_chat_ids:
-                        logger.info("[TelegramBot] Ignoring message from unauthorized chat_id=%s", msg_chat_id)
+                        logger.info(
+                            "[TelegramBot] Ignoring message from unauthorized chat_id=%s",
+                            msg_chat_id,
+                        )
                         continue
 
                     res = await handle_telegram_command(
