@@ -220,6 +220,19 @@ export default function MonitoringPage() {
                 {overview.failing_sources}
               </div>
             </Card>
+
+            {overview.worker_scaling && (
+              <Card className="p-5">
+                <div className="text-xs text-[var(--ink-muted)]">Worker scaling</div>
+                <div className="text-2xl font-semibold text-[var(--ink)] tabular-nums mt-1.5">
+                  {overview.worker_scaling.active_workers} / {overview.worker_scaling.min_workers}–
+                  {overview.worker_scaling.max_workers}
+                </div>
+                <div className="text-[11px] font-mono text-[var(--ink-muted)] mt-2 tabular-nums">
+                  {overview.worker_scaling.cpu_count} vCPU autoscale
+                </div>
+              </Card>
+            )}
           </div>
         )
       )}

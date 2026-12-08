@@ -161,6 +161,12 @@ export interface MonitoringOverview {
     };
     error?: string;
   };
+  worker_scaling?: {
+    active_workers: number;
+    min_workers: number;
+    max_workers: number;
+    cpu_count: number;
+  };
 }
 
 export interface MonitoringRun {

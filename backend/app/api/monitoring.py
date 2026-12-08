@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import timedelta
+import os
 from typing import Literal
 
 from fastapi import APIRouter, Depends, Query
@@ -97,6 +98,15 @@ async def api_overview(
         or 0
     )
 
+    active_workers = 0
+    try:
+        from app.workers.celery_app import celery_app
+
+        inspected = celery_app.control.inspect(timeout=0.5).active() or {}
+        active_workers = sum(len(tasks or []) for tasks in inspected.values())
+    except Exception:
+        active_workers = 0
+
     return {
         "total_companies": total_companies,
         "active_companies": active_companies,
@@ -107,6 +117,12 @@ async def api_overview(
         "alerts_sent_24h": alerts_24h,
         "failing_sources": failing_sources,
         "worker_heartbeat": get_worker_heartbeat(),
+        "worker_scaling": {
+            "active_workers": active_workers,
+            "min_workers": 0,
+            "max_workers": total_companies,
+            "cpu_count": os.cpu_count() or 1,
+        },
     }
 
 
