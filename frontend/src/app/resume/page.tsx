@@ -1,10 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { CheckCircle2, Plus, RefreshCw, Save, Trash2, Upload, X } from "lucide-react";
+import { CheckCircle2, FileText, Plus, RefreshCw, Save, Trash2, Upload, X } from "lucide-react";
 import { toast } from "sonner";
 import { AppShell } from "@/components/shell/AppShell";
-import { ConfirmDialog } from "@/components/ui/overlays";
+import { ConfirmDialog, Dialog } from "@/components/ui/overlays";
 import {
   Button,
   Card,
@@ -17,7 +17,6 @@ import {
   StatusBanner,
   StatusPill,
   Textarea,
-  buttonClasses,
 } from "@/components/ui/primitives";
 import { apiFetch } from "@/lib/api";
 import { forgeApi } from "@/lib/forge-api";
@@ -33,6 +32,8 @@ export default function ResumeProfilePage() {
   const [activating, setActivating] = useState(false);
   const [rescoring, setRescoring] = useState(false);
   const [importing, setImporting] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
+  const [importErr, setImportErr] = useState<string | null>(null);
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
 
@@ -125,10 +126,15 @@ export default function ResumeProfilePage() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [selected, dirty, handleSaveSelected]);
 
+  function openImportDialog() {
+    setImportErr(null);
+    setImportOpen(true);
+  }
+
   async function handleFileSelect(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file) return;
-    setErr(null);
+    setImportErr(null);
     const isBinary =
       file.name.toLowerCase().endsWith(".pdf") || file.name.toLowerCase().endsWith(".docx");
     if (isBinary) {
@@ -143,11 +149,11 @@ export default function ResumeProfilePage() {
   async function handleImport(e: React.FormEvent) {
     e.preventDefault();
     if (!uploadedFile && !rawImport.trim()) {
-      setErr("Upload a PDF/DOCX/TXT resume or paste text/JSON to import.");
+      setImportErr("Upload a PDF/DOCX/TXT resume or paste text/JSON to import.");
       return;
     }
     setImporting(true);
-    setErr(null);
+    setImportErr(null);
     try {
       const created = uploadedFile
         ? await forgeApi.importProfilePDF({
@@ -167,12 +173,15 @@ export default function ResumeProfilePage() {
       setUploadedFile(null);
       setRawImport("");
       setCandidateName("");
+      setImportOpen(false);
       await loadAll(created.id);
       toast.success(
         `Imported "${created.basics.name || created.id}" as active profile and synced to matcher.`
       );
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Import failed");
+      const msg = e instanceof Error ? e.message : "Import failed";
+      setImportErr(msg);
+      toast.error(msg);
     } finally {
       setImporting(false);
     }
@@ -268,6 +277,10 @@ export default function ResumeProfilePage() {
               Unsaved edits
             </span>
           )}
+          <Button variant="secondary" size="sm" onClick={openImportDialog}>
+            <Upload className="w-3.5 h-3.5" />
+            Import resume
+          </Button>
           <Button variant="secondary" size="sm" disabled={rescoring} onClick={handleRescore}>
             <RefreshCw className={`w-3.5 h-3.5 ${rescoring ? "animate-spin" : ""}`} />
             {rescoring ? "Queuing..." : "Re-score open jobs"}
@@ -305,141 +318,19 @@ export default function ResumeProfilePage() {
       )}
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
-        {/* Left: Import & Selector */}
+        {/* Left: Saved Profiles Selector */}
         <div className="space-y-6">
-          <Card>
-            <CardHeader
-              title="Import resume"
-              description="Upload PDF/DOCX/TXT or paste resume text or VerifiedCareerProfile JSON"
-            />
-            <form onSubmit={handleImport} className="p-5 space-y-3.5">
-              <div>
-                <FieldLabel htmlFor="imp-name">Candidate name (optional)</FieldLabel>
-                <Input
-                  id="imp-name"
-                  value={candidateName}
-                  onChange={(e) => setCandidateName(e.target.value)}
-                  placeholder="Override parsed name"
-                />
-              </div>
-
-              <div className="flex items-center justify-between gap-2">
-                <label className={buttonClasses("secondary", "sm")}>
-                  <Upload className="w-3.5 h-3.5" />
-                  <span className="truncate max-w-[180px]">
-                    {uploadedFile ? uploadedFile.name : "Choose PDF / DOCX / TXT"}
-                  </span>
-                  <input
-                    type="file"
-                    accept=".pdf,.docx,.txt,.md,.json"
-                    className="hidden"
-                    onChange={handleFileSelect}
-                  />
-                </label>
-                {uploadedFile && (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => setUploadedFile(null)}
-                    aria-label="Clear uploaded file"
-                    className="px-2"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </Button>
-                )}
-              </div>
-
-              {!uploadedFile && (
-                <div>
-                  <FieldLabel htmlFor="imp-raw">Or paste resume text / JSON</FieldLabel>
-                  <Textarea
-                    id="imp-raw"
-                    rows={5}
-                    value={rawImport}
-                    onChange={(e) => setRawImport(e.target.value)}
-                    placeholder="Paste raw resume text or VerifiedCareerProfile JSON..."
-                  />
-                </div>
-              )}
-
-              <label className="flex items-center gap-2 text-xs text-[var(--ink-secondary)] cursor-pointer select-none">
-                <input
-                  type="checkbox"
-                  checked={autoVerify}
-                  onChange={(e) => setAutoVerify(e.target.checked)}
-                  className="accent-[var(--signal)] w-4 h-4"
-                />
-                Mark imported bullets as verified
-              </label>
-
-              <label className="flex items-center gap-2 text-xs text-[var(--ink-secondary)] cursor-pointer select-none">
-                <input
-                  type="checkbox"
-                  checked={analyzeWithLLM}
-                  onChange={(e) => setAnalyzeWithLLM(e.target.checked)}
-                  className="accent-[var(--signal)] w-4 h-4"
-                />
-                Extract structure with configured LLM
-              </label>
-
-              {analyzeWithLLM && (health?.available_models?.length ?? 0) > 0 && (
-                <Select
-                  aria-label="LLM model for resume extraction"
-                  value={model}
-                  onChange={(e) => setModel(e.target.value)}
-                >
-                  {health?.models && health.models.length > 0 ? (
-                    <>
-                      {health.models.some((m) => m.has_api_key) && (
-                        <optgroup label="Ready (API key configured / local)">
-                          {health.models
-                            .filter((m) => m.has_api_key)
-                            .map((m) => (
-                              <option key={`${m.provider}:${m.model}`} value={m.model}>
-                                {m.model} ({m.provider})
-                              </option>
-                            ))}
-                        </optgroup>
-                      )}
-                      {health.models.some((m) => !m.has_api_key) && (
-                        <optgroup label="Missing API key">
-                          {health.models
-                            .filter((m) => !m.has_api_key)
-                            .map((m) => (
-                              <option key={`${m.provider}:${m.model}`} value={m.model}>
-                                {m.model} ({m.provider} • no key)
-                              </option>
-                            ))}
-                        </optgroup>
-                      )}
-                    </>
-                  ) : (
-                    health!.available_models.map((m) => (
-                      <option key={m} value={m}>
-                        {m}
-                      </option>
-                    ))
-                  )}
-                </Select>
-              )}
-
-              <Button type="submit" variant="primary" disabled={importing} className="w-full">
-                <Plus className="w-4 h-4" />
-                {importing
-                  ? analyzeWithLLM
-                    ? "Extracting with AI..."
-                    : "Importing..."
-                  : "Import & activate profile"}
-              </Button>
-            </form>
-          </Card>
-
           <Card>
             <CardHeader
               title={`Saved profiles (${profiles.length})`}
               description={
                 loading ? "Loading..." : "Active profile drives 65%+ job matching & auto-tailoring"
+              }
+              action={
+                <Button variant="secondary" size="sm" onClick={openImportDialog}>
+                  <Plus className="w-3.5 h-3.5" />
+                  Import
+                </Button>
               }
             />
             <div className="p-4 space-y-2">
@@ -488,7 +379,13 @@ export default function ResumeProfilePage() {
             <Card className="p-8">
               <EmptyState
                 title="No resume profile selected"
-                description="Import a PDF, DOCX, TXT, or JSON resume on the left to build your verified career profile."
+                description="Import a PDF, DOCX, TXT, or JSON resume to build your verified career profile."
+                action={
+                  <Button variant="primary" size="sm" onClick={openImportDialog}>
+                    <Upload className="w-3.5 h-3.5" />
+                    Import resume
+                  </Button>
+                }
               />
             </Card>
           ) : (
@@ -896,6 +793,175 @@ export default function ResumeProfilePage() {
           )}
         </div>
       </div>
+
+      <Dialog
+        open={importOpen}
+        onClose={() => {
+          if (!importing) setImportOpen(false);
+        }}
+        title="Import resume"
+        description="Upload PDF, DOCX, or TXT, or paste resume text or VerifiedCareerProfile JSON."
+        maxWidth="max-w-xl"
+      >
+        <form onSubmit={handleImport} className="space-y-4">
+          {importErr && <StatusBanner tone="danger">{importErr}</StatusBanner>}
+
+          <div>
+            <FieldLabel htmlFor="imp-name">Candidate name (optional)</FieldLabel>
+            <Input
+              id="imp-name"
+              value={candidateName}
+              onChange={(e) => setCandidateName(e.target.value)}
+              placeholder="Override parsed name"
+            />
+          </div>
+
+          <div>
+            <FieldLabel>Resume file (PDF, DOCX, TXT, MD, or JSON)</FieldLabel>
+            {uploadedFile ? (
+              <div className="flex items-center justify-between gap-3 rounded-[var(--radius-md)] border border-[var(--signal-border)] bg-[var(--signal-soft)] px-3.5 py-2.5">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <FileText className="w-4 h-4 text-[var(--signal)] shrink-0" aria-hidden="true" />
+                  <div className="min-w-0">
+                    <div className="text-xs font-medium text-[var(--ink)] truncate">
+                      {uploadedFile.name}
+                    </div>
+                    <div className="text-[11px] text-[var(--ink-muted)] tabular-nums">
+                      {Math.max(1, Math.round(uploadedFile.size / 1024))} KB
+                    </div>
+                  </div>
+                </div>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setUploadedFile(null)}
+                  aria-label="Clear uploaded file"
+                  className="px-2 shrink-0"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </Button>
+              </div>
+            ) : (
+              <label className="flex flex-col items-center justify-center gap-1.5 rounded-[var(--radius-md)] border border-dashed border-[var(--border-strong)] bg-[var(--control-bg)] hover:bg-[var(--surface-subtle)] px-4 py-5 text-center cursor-pointer transition-colors duration-150">
+                <span className="w-8 h-8 rounded-full bg-[var(--surface)] border border-[var(--border)] flex items-center justify-center text-[var(--ink-secondary)] shadow-[var(--shadow-xs)]">
+                  <Upload className="w-4 h-4" aria-hidden="true" />
+                </span>
+                <span className="text-xs font-medium text-[var(--ink)]">
+                  Choose PDF / DOCX / TXT
+                </span>
+                <span className="text-[11px] text-[var(--ink-muted)]">
+                  Supports .pdf, .docx, .txt, .md, and .json
+                </span>
+                <input
+                  type="file"
+                  accept=".pdf,.docx,.txt,.md,.json"
+                  className="sr-only"
+                  onChange={handleFileSelect}
+                />
+              </label>
+            )}
+          </div>
+
+          {!uploadedFile && (
+            <div>
+              <FieldLabel htmlFor="imp-raw">Or paste resume text / JSON</FieldLabel>
+              <Textarea
+                id="imp-raw"
+                rows={5}
+                value={rawImport}
+                onChange={(e) => setRawImport(e.target.value)}
+                placeholder="Paste raw resume text or VerifiedCareerProfile JSON..."
+              />
+            </div>
+          )}
+
+          <div className="rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--control-bg)] p-3.5 space-y-2.5">
+            <label className="flex items-center gap-2 text-xs text-[var(--ink-secondary)] cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={autoVerify}
+                onChange={(e) => setAutoVerify(e.target.checked)}
+                className="accent-[var(--signal)] w-4 h-4"
+              />
+              Mark imported bullets as verified
+            </label>
+
+            <label className="flex items-center gap-2 text-xs text-[var(--ink-secondary)] cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={analyzeWithLLM}
+                onChange={(e) => setAnalyzeWithLLM(e.target.checked)}
+                className="accent-[var(--signal)] w-4 h-4"
+              />
+              Extract structure with configured LLM
+            </label>
+
+            {analyzeWithLLM && (health?.available_models?.length ?? 0) > 0 && (
+              <div className="pt-1">
+                <Select
+                  aria-label="LLM model for resume extraction"
+                  value={model}
+                  onChange={(e) => setModel(e.target.value)}
+                >
+                  {health?.models && health.models.length > 0 ? (
+                    <>
+                      {health.models.some((m) => m.has_api_key) && (
+                        <optgroup label="Ready (API key configured / local)">
+                          {health.models
+                            .filter((m) => m.has_api_key)
+                            .map((m) => (
+                              <option key={`${m.provider}:${m.model}`} value={m.model}>
+                                {m.model} ({m.provider})
+                              </option>
+                            ))}
+                        </optgroup>
+                      )}
+                      {health.models.some((m) => !m.has_api_key) && (
+                        <optgroup label="Missing API key">
+                          {health.models
+                            .filter((m) => !m.has_api_key)
+                            .map((m) => (
+                              <option key={`${m.provider}:${m.model}`} value={m.model}>
+                                {m.model} ({m.provider} • no key)
+                              </option>
+                            ))}
+                        </optgroup>
+                      )}
+                    </>
+                  ) : (
+                    health!.available_models.map((m) => (
+                      <option key={m} value={m}>
+                        {m}
+                      </option>
+                    ))
+                  )}
+                </Select>
+              </div>
+            )}
+          </div>
+
+          <div className="flex items-center justify-end gap-2 pt-3 border-t border-[var(--border)]">
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              onClick={() => setImportOpen(false)}
+              disabled={importing}
+            >
+              Cancel
+            </Button>
+            <Button type="submit" variant="primary" size="sm" disabled={importing}>
+              <Plus className="w-4 h-4" />
+              {importing
+                ? analyzeWithLLM
+                  ? "Extracting with AI..."
+                  : "Importing..."
+                : "Import & activate profile"}
+            </Button>
+          </div>
+        </form>
+      </Dialog>
 
       <ConfirmDialog
         open={confirmDeleteOpen}

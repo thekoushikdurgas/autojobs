@@ -76,9 +76,9 @@ export function Dialog({
       <div
         ref={panelRef}
         tabIndex={-1}
-        className={`dialog-panel w-full ${maxWidth} bg-[var(--surface)] rounded-[var(--radius-lg)] shadow-[var(--shadow-elevated)] outline-none overflow-hidden`}
+        className={`dialog-panel w-full ${maxWidth} max-h-[90dvh] flex flex-col bg-[var(--surface)] rounded-[var(--radius-lg)] shadow-[var(--shadow-elevated)] outline-none overflow-hidden`}
       >
-        <div className="px-5 py-4 border-b border-[var(--border)] flex items-start justify-between gap-3">
+        <div className="px-5 py-4 border-b border-[var(--border)] flex items-start justify-between gap-3 shrink-0">
           <div className="min-w-0">
             <h2 id={titleId} className="text-base font-semibold text-[var(--ink)]">
               {title}
@@ -100,7 +100,7 @@ export function Dialog({
             <X className="w-4 h-4" />
           </Button>
         </div>
-        <div className="p-5">{children}</div>
+        <div className="p-5 overflow-y-auto">{children}</div>
       </div>
     </div>
   );

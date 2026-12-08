@@ -53,6 +53,8 @@ vi.mock("@/lib/forge-api", () => ({
     listRuns: vi.fn(),
     listRunsWithSummary: vi.fn(),
     listProfiles: vi.fn(),
+    importProfile: vi.fn(),
+    importProfilePDF: vi.fn(),
     deleteRun: vi.fn(),
     updateRunStatus: vi.fn(),
     getRunProgress: vi.fn(),
@@ -77,6 +79,7 @@ import OverviewPage from "@/app/page";
 import JobsPage from "@/app/jobs/page";
 import CompaniesPage from "@/app/companies/page";
 import RegisterPage from "@/app/register/page";
+import ResumeProfilePage from "@/app/resume/page";
 import TailorHistoryPage from "@/app/tailor/history/page";
 import ThinkingTracePage from "@/app/tailor/runs/[id]/thinking/page";
 
@@ -274,5 +277,52 @@ describe("Core desk & Resume Forge page states", () => {
         expect.objectContaining({ method: "POST" })
       );
     });
+  });
+
+  it("ResumeProfilePage opens Import resume in a Dialog popup and hides inline form", async () => {
+    const user = userEvent.setup();
+    mockedApiFetch.mockResolvedValue(MOCK_ADMIN);
+    mockedForge.listProfiles.mockResolvedValue([WORST_CASE_PROFILE]);
+    mockedForge.health.mockResolvedValue(WORST_CASE_FORGE_HEALTH);
+    mockedForge.importProfile.mockResolvedValue(WORST_CASE_PROFILE);
+
+    render(<ResumeProfilePage />);
+
+    expect(await screen.findByText(/Saved profiles \(1\)/i)).toBeInTheDocument();
+    // Inline import form must NOT be rendered on the page by default
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/Candidate name \(optional\)/i)).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /Import resume/i }));
+    const dialog = screen.getByRole("dialog", { name: "Import resume" });
+    expect(dialog).toBeInTheDocument();
+
+    await user.type(screen.getByLabelText(/Or paste resume text \/ JSON/i), "Jane Doe\nSoftware Engineer");
+    await user.click(screen.getByRole("button", { name: /Import & activate profile/i }));
+
+    await waitFor(() => {
+      expect(mockedForge.importProfile).toHaveBeenCalledTimes(1);
+      expect(screen.queryByRole("dialog", { name: "Import resume" })).not.toBeInTheDocument();
+    });
+  });
+
+  it("AppShell renders mobile bottom navbar and opens bottom sheet navigation menu", async () => {
+    const user = userEvent.setup();
+    mockedApiFetch.mockResolvedValue(MOCK_ADMIN);
+    mockedForge.listProfiles.mockResolvedValue([WORST_CASE_PROFILE]);
+    mockedForge.health.mockResolvedValue(WORST_CASE_FORGE_HEALTH);
+
+    render(<ResumeProfilePage />);
+
+    const bottomNav = await screen.findByRole("navigation", { name: "Mobile bottom navigation" });
+    expect(bottomNav).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "More navigation options" }));
+    const sheet = screen.getByRole("dialog", { name: "Navigation menu" });
+    expect(sheet).toBeInTheDocument();
+    expect(screen.getByRole("navigation", { name: "Mobile navigation" })).toBeInTheDocument();
+
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog", { name: "Navigation menu" })).not.toBeInTheDocument();
   });
 });

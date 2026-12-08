@@ -607,7 +607,9 @@ async def poll_and_process_telegram_updates(
 
     try:
         for target in targets:
-            token = str(target["token"])
+            token = str(target["token"]).strip()
+            if ":" not in token:
+                continue
             allowed_chat_ids: set[str] = set(target["allowed_chat_ids"])
             chat_owners: dict[str, int] = dict(target["chat_owners"])
             offset_key = _update_id_key(token, multi_target=multi_target)

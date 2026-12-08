@@ -154,6 +154,14 @@ p {
   }
 }
 
+.drawer-panel-bottom {
+  transform: translateY(0);
+  transition: transform 280ms var(--ease-drawer);
+  @starting-style {
+    transform: translateY(100%);
+  }
+}
+
 /* Subtle scrollbar polish */
 ::-webkit-scrollbar {
   width: 8px;
@@ -185,7 +193,8 @@ p {
 
   .dialog-panel,
   .drawer-panel-right,
-  .drawer-panel-left {
+  .drawer-panel-left,
+  .drawer-panel-bottom {
     transform: none !important;
     transition: opacity 150ms ease !important;
   }

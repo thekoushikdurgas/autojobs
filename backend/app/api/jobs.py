@@ -355,6 +355,12 @@ async def api_bulk_rescore_jobs(
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="No active resume profile found")
 
     target_ids = await _resolve_bulk_job_ids(db, body, owner_id=user.id)
+    if len(target_ids) > 100:
+        from app.workers.process_tasks import rescore_all_open_jobs
+
+        rescore_all_open_jobs.delay(owner_id=user.id)
+        return {"scored": 0, "queued": len(target_ids), "requested": len(target_ids)}
+
     app_cfg = await get_all_settings(db, user_id=user.id)
     location_policy = app_cfg["location_policy"]
     weights = app_cfg["score_weights"]

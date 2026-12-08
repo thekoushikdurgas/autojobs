@@ -535,11 +535,15 @@ function JobsPageInner() {
     if (effectiveSelectedCount === 0) return;
     setBulkBusy(true);
     try {
-      const res = await apiFetch<{ scored: number }>("/api/v1/jobs/bulk-rescore", {
+      const res = await apiFetch<{ scored: number; queued?: number }>("/api/v1/jobs/bulk-rescore", {
         method: "POST",
         body: JSON.stringify(buildBulkPayload()),
       });
-      toast.success(`Re-scored ${res.scored} selected job${res.scored === 1 ? "" : "s"}.`);
+      if (res.queued) {
+        toast.success(`Queued ${res.queued} selected jobs for background re-scoring.`);
+      } else {
+        toast.success(`Re-scored ${res.scored} selected job${res.scored === 1 ? "" : "s"}.`);
+      }
       handleClearSelection();
       setReloadTick((t) => t + 1);
     } catch (err) {
