@@ -1,4 +1,5 @@
 import type { NextConfig } from "next";
+import path from "path";
 
 const rawBackend = (process.env.BACKEND_URL || "").trim();
 const isDev = process.env.NODE_ENV !== "production";
@@ -16,6 +17,7 @@ if (!isDev && !allowLocalBackendBuild) {
 const backend = (rawBackend || "http://localhost:8000").replace(/\/$/, "");
 
 const nextConfig: NextConfig = {
+  outputFileTracingRoot: path.join(__dirname),
   output:
     process.env.NEXT_OUTPUT_STANDALONE === "true" ||
       process.env.BUILD_STANDALONE === "true"

@@ -30,8 +30,9 @@ echo   [13] Docker redeploy Frontend only (rebuild + recreate frontend container
 echo   [14] ResumeForge Full Stack (docs\ResumeForge-main: Go API :8080 + Next.js :3001)
 echo   [15] ResumeForge Backend Only (docs\ResumeForge-main: Go API on :8080)
 echo   [16] ResumeForge Frontend Only (docs\ResumeForge-main: Next.js on :3001)
+echo   [17] Local CMD Full Stack (API + Worker + Beat + Frontend, uses .env)
 echo.
-set /p CHOICE="Enter choice (1-16, press Enter for 1): "
+set /p CHOICE="Enter choice (1-17, press Enter for 1): "
 
 if "%CHOICE%"=="" set CHOICE=1
 
@@ -51,6 +52,7 @@ if "%CHOICE%"=="13" goto REDEPLOY_DOCKER_FRONTEND
 if "%CHOICE%"=="14" goto START_RESUMEFORGE_ALL
 if "%CHOICE%"=="15" goto START_RESUMEFORGE_BACKEND
 if "%CHOICE%"=="16" goto START_RESUMEFORGE_FRONTEND
+if "%CHOICE%"=="17" goto START_CMD_FULL_ENV
 
 echo Invalid choice. Starting full stack by default...
 goto START_ALL
@@ -67,6 +69,28 @@ echo [3/4] Launching Celery Beat Scheduler...
 call :LAUNCH_BEAT
 echo.
 echo [4/4] Launching Frontend Next.js App...
+call :LAUNCH_FRONTEND
+goto DISPLAY_INFO
+
+:START_CMD_FULL_ENV
+echo.
+echo ========================================================
+echo   [17] Local CMD Full Stack (uses backend\.env)
+echo ========================================================
+echo.
+echo [1/5] Running Alembic migrations and seeding admin/companies...
+call :RUN_LOCAL_MIGRATE_AND_SEED
+echo.
+echo [2/5] Launching Backend FastAPI Server (:8000)...
+call :LAUNCH_FASTAPI_ENV
+echo.
+echo [3/5] Launching Celery Worker (monitor,process,notify,forge)...
+call :LAUNCH_CELERY_ENV
+echo.
+echo [4/5] Launching Celery Beat Scheduler...
+call :LAUNCH_BEAT_ENV
+echo.
+echo [5/5] Launching Frontend Next.js App (:3000)...
 call :LAUNCH_FRONTEND
 goto DISPLAY_INFO
 
@@ -331,7 +355,40 @@ echo   Frontend: npm.cmd run dev
 echo.
 call :ENSURE_ENV_FILES
 echo [1/2] Launching Backend FastAPI Server (:8000)...
-call :LAUNCH_FASTAPI_PUBLIC
+call :LAUNCH_FASTAPI_ENV
+set "BACKEND_DIR=%PROJECT_DIR%backend"
+if exist "%BACKEND_DIR%\.venv\Scripts\python.exe" (
+    start "AutoJobs - Backend API (:8000)" cmd /k "cd /d "%BACKEND_DIR%" && .venv\Scripts\python.exe -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000"
+) else if exist "%BACKEND_DIR%\venv\Scripts\python.exe" (
+    start "AutoJobs - Backend API (:8000)" cmd /k "cd /d "%BACKEND_DIR%" && venv\Scripts\python.exe -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000"
+) else (
+    start "AutoJobs - Backend API (:8000)" cmd /k "cd /d "%BACKEND_DIR%" && python -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000"
+)
+exit /b 0
+
+:LAUNCH_CELERY_ENV
+set "BACKEND_DIR=%PROJECT_DIR%backend"
+if exist "%BACKEND_DIR%\.venv\Scripts\python.exe" (
+    start "AutoJobs - Celery Worker (monitor,process,notify,forge)" cmd /k "cd /d "%BACKEND_DIR%" && .venv\Scripts\python.exe -m celery -A app.workers.celery_app worker --loglevel=info -P solo -Q monitor,process,notify,forge"
+) else if exist "%BACKEND_DIR%\venv\Scripts\python.exe" (
+    start "AutoJobs - Celery Worker (monitor,process,notify,forge)" cmd /k "cd /d "%BACKEND_DIR%" && venv\Scripts\python.exe -m celery -A app.workers.celery_app worker --loglevel=info -P solo -Q monitor,process,notify,forge"
+) else (
+    start "AutoJobs - Celery Worker (monitor,process,notify,forge)" cmd /k "cd /d "%BACKEND_DIR%" && python -m celery -A app.workers.celery_app worker --loglevel=info -P solo -Q monitor,process,notify,forge"
+)
+exit /b 0
+
+:LAUNCH_BEAT_ENV
+set "BACKEND_DIR=%PROJECT_DIR%backend"
+if exist "%BACKEND_DIR%\.venv\Scripts\python.exe" (
+    start "AutoJobs - Celery Beat Scheduler" cmd /k "cd /d "%BACKEND_DIR%" && .venv\Scripts\python.exe -m celery -A app.workers.celery_app beat --loglevel=info"
+) else if exist "%BACKEND_DIR%\venv\Scripts\python.exe" (
+    start "AutoJobs - Celery Beat Scheduler" cmd /k "cd /d "%BACKEND_DIR%" && venv\Scripts\python.exe -m celery -A app.workers.celery_app beat --loglevel=info"
+) else (
+    start "AutoJobs - Celery Beat Scheduler" cmd /k "cd /d "%BACKEND_DIR%" && python -m celery -A app.workers.celery_app beat --loglevel=info"
+)
+exit /b 0
+
+:LAUNCH_FASTAPI_PUBLIC
 echo.
 echo [2/2] Launching Frontend Next.js App (:3000)...
 call :LAUNCH_FRONTEND
@@ -576,6 +633,39 @@ if exist "%BACKEND_DIR%\.venv\Scripts\activate.bat" (
     start "AutoJobs - Backend API (:8000)" cmd /k "cd /d "%BACKEND_DIR%" && call venv\Scripts\activate.bat && set REDIS_HOST_PORT=%REDIS_HOST_PORT% && set REDIS_URL=%REDIS_URL% && set CELERY_BROKER_URL=%CELERY_BROKER_URL% && set CELERY_RESULT_BACKEND=%CELERY_RESULT_BACKEND% && python -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000"
 ) else (
     start "AutoJobs - Backend API (:8000)" cmd /k "cd /d "%BACKEND_DIR%" && set REDIS_HOST_PORT=%REDIS_HOST_PORT% && set REDIS_URL=%REDIS_URL% && set CELERY_BROKER_URL=%CELERY_BROKER_URL% && set CELERY_RESULT_BACKEND=%CELERY_RESULT_BACKEND% && python -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000"
+)
+exit /b 0
+
+:LAUNCH_FASTAPI_ENV
+set "BACKEND_DIR=%PROJECT_DIR%backend"
+if exist "%BACKEND_DIR%\.venv\Scripts\python.exe" (
+    start "AutoJobs - Backend API (:8000)" cmd /k "cd /d "%BACKEND_DIR%" && .venv\Scripts\python.exe -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000"
+) else if exist "%BACKEND_DIR%\venv\Scripts\python.exe" (
+    start "AutoJobs - Backend API (:8000)" cmd /k "cd /d "%BACKEND_DIR%" && venv\Scripts\python.exe -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000"
+) else (
+    start "AutoJobs - Backend API (:8000)" cmd /k "cd /d "%BACKEND_DIR%" && python -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000"
+)
+exit /b 0
+
+:LAUNCH_CELERY_ENV
+set "BACKEND_DIR=%PROJECT_DIR%backend"
+if exist "%BACKEND_DIR%\.venv\Scripts\python.exe" (
+    start "AutoJobs - Celery Worker (monitor,process,notify,forge)" cmd /k "cd /d "%BACKEND_DIR%" && .venv\Scripts\python.exe -m celery -A app.workers.celery_app worker --loglevel=info -P solo -Q monitor,process,notify,forge"
+) else if exist "%BACKEND_DIR%\venv\Scripts\python.exe" (
+    start "AutoJobs - Celery Worker (monitor,process,notify,forge)" cmd /k "cd /d "%BACKEND_DIR%" && venv\Scripts\python.exe -m celery -A app.workers.celery_app worker --loglevel=info -P solo -Q monitor,process,notify,forge"
+) else (
+    start "AutoJobs - Celery Worker (monitor,process,notify,forge)" cmd /k "cd /d "%BACKEND_DIR%" && python -m celery -A app.workers.celery_app worker --loglevel=info -P solo -Q monitor,process,notify,forge"
+)
+exit /b 0
+
+:LAUNCH_BEAT_ENV
+set "BACKEND_DIR=%PROJECT_DIR%backend"
+if exist "%BACKEND_DIR%\.venv\Scripts\python.exe" (
+    start "AutoJobs - Celery Beat Scheduler" cmd /k "cd /d "%BACKEND_DIR%" && .venv\Scripts\python.exe -m celery -A app.workers.celery_app beat --loglevel=info"
+) else if exist "%BACKEND_DIR%\venv\Scripts\python.exe" (
+    start "AutoJobs - Celery Beat Scheduler" cmd /k "cd /d "%BACKEND_DIR%" && venv\Scripts\python.exe -m celery -A app.workers.celery_app beat --loglevel=info"
+) else (
+    start "AutoJobs - Celery Beat Scheduler" cmd /k "cd /d "%BACKEND_DIR%" && python -m celery -A app.workers.celery_app beat --loglevel=info"
 )
 exit /b 0
 

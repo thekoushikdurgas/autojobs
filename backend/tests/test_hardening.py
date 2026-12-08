@@ -529,7 +529,10 @@ async def test_remediate_failing_sources_dry_run_and_apply(db_session):
 @pytest.mark.asyncio
 async def test_auto_pause_unverified_generic_html_waf_429_like_ametek(db_session):
     """Never-succeeded generic_html stuck on HTTP 429 pauses after threshold (Ametek-shaped)."""
-    from app.services.maintenance_service import auto_pause_failing_companies, should_auto_pause_source
+    from app.services.maintenance_service import (
+        auto_pause_failing_companies,
+        should_auto_pause_source,
+    )
 
     pause, reason = should_auto_pause_source(
         "TransientHTTPError: HTTP 429 from https://ametek.com/careers",
