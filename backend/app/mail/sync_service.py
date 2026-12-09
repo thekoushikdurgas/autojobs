@@ -31,7 +31,39 @@ from app.services.settings_service import _decrypt_secret, _encrypt_secret
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_SYNC_FOLDERS = ("INBOX", "[Gmail]/Sent Mail")
+DEFAULT_SYNC_FOLDERS = ("INBOX", "[Gmail]/Sent Mail", "[Gmail]/All Mail")
+
+
+def _select_sync_folders(discovered_folders: list[str], sent_folder: str) -> list[str]:
+    """Order all selectable folders for sync: INBOX, Sent, custom labels, Spam, All Mail."""
+    skip_tokens = ("trash", "/bin", "deleted items", "deleted messages", "drafts", "outbox")
+    inbox: list[str] = []
+    sent: list[str] = []
+    custom: list[str] = []
+    spam: list[str] = []
+    all_mail: list[str] = []
+    seen: set[str] = set()
+
+    for raw in ["INBOX", sent_folder, *discovered_folders]:
+        name = (raw or "").strip()
+        if not name or name in seen:
+            continue
+        low = name.lower()
+        if low in ("[gmail]", "[google mail]") or any(tok in low for tok in skip_tokens):
+            continue
+        seen.add(name)
+        if low == "inbox":
+            inbox.append(name)
+        elif name == sent_folder or "sent" in low:
+            sent.append(name)
+        elif "all mail" in low or low == "archive":
+            all_mail.append(name)
+        elif "spam" in low or "junk" in low:
+            spam.append(name)
+        else:
+            custom.append(name)
+
+    return inbox + sent + custom + spam + all_mail
 
 InboundHook = Callable[[AsyncSession, EmailMessage, ParsedEmail, EmailAccount], Awaitable[None]]
 
@@ -417,9 +449,7 @@ async def sync_email_account(
         folders = list(DEFAULT_SYNC_FOLDERS)
 
     sent_folder = _resolve_sent_folder(folders)
-    target_folders = ["INBOX"]
-    if sent_folder not in target_folders:
-        target_folders.append(sent_folder)
+    target_folders = _select_sync_folders(folders, sent_folder)
 
     total_synced = 0
     total_skipped = 0

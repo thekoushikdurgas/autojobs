@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
-from sqlalchemy import desc, or_, select, update
+from sqlalchemy import desc, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -43,6 +43,7 @@ from app.mail.schemas import (
     EmailAccountPatch,
     EmailAccountResponse,
     EmailAttachmentResponse,
+    EmailFolderSummaryResponse,
     EmailJobAssociationResponse,
     EmailMessageResponse,
     EmailParticipantResponse,
@@ -436,9 +437,37 @@ async def sync_email_account_endpoint(
     }
 
 
+@router.get("/folders", response_model=list[EmailFolderSummaryResponse])
+async def list_email_folders(
+    account_id: int | None = None,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> list[EmailFolderSummaryResponse]:
+    stmt = select(
+        EmailMessage.folder_name,
+        func.count(EmailMessage.id),
+        func.count(func.distinct(EmailMessage.thread_id)),
+    ).where(EmailMessage.owner_id == user.id)
+    if account_id is not None:
+        stmt = stmt.where(EmailMessage.email_account_id == account_id)
+    stmt = stmt.group_by(EmailMessage.folder_name).order_by(
+        desc(func.count(EmailMessage.id)), EmailMessage.folder_name.asc()
+    )
+    rows = (await db.execute(stmt)).all()
+    return [
+        EmailFolderSummaryResponse(
+            folder_name=str(fname or "INBOX"),
+            message_count=int(mcnt),
+            thread_count=int(tcnt),
+        )
+        for fname, mcnt, tcnt in rows
+    ]
+
+
 @router.get("/threads", response_model=list[EmailThreadSummaryResponse])
 async def list_threads(
     account_id: int | None = None,
+    folder_name: str | None = None,
     category: str | None = None,
     q: str | None = None,
     limit: int = Query(default=50, ge=1, le=200),
@@ -456,9 +485,34 @@ async def list_threads(
     )
     if account_id is not None:
         stmt = stmt.where(EmailThread.email_account_id == account_id)
+    if folder_name and folder_name.strip():
+        folder_subq = select(EmailMessage.thread_id).where(
+            EmailMessage.owner_id == user.id,
+            EmailMessage.folder_name == folder_name.strip(),
+        )
+        stmt = stmt.where(EmailThread.id.in_(folder_subq))
+    if category and category.strip():
+        cat_subq = select(EmailMessage.thread_id).where(
+            EmailMessage.owner_id == user.id,
+            EmailMessage.email_category == category.strip(),
+        )
+        stmt = stmt.where(EmailThread.id.in_(cat_subq))
     if q and q.strip():
         needle = f"%{q.strip()}%"
-        stmt = stmt.where(EmailThread.subject_normalized.ilike(needle))
+        msg_subq = select(EmailMessage.thread_id).where(
+            EmailMessage.owner_id == user.id,
+            or_(
+                EmailMessage.subject.ilike(needle),
+                EmailMessage.from_email.ilike(needle),
+                EmailMessage.snippet.ilike(needle),
+            ),
+        )
+        stmt = stmt.where(
+            or_(
+                EmailThread.subject_normalized.ilike(needle),
+                EmailThread.id.in_(msg_subq),
+            )
+        )
     stmt = stmt.order_by(desc(EmailThread.last_message_at)).offset(offset).limit(limit)
     threads = (await db.execute(stmt)).scalars().unique().all()
 
@@ -509,6 +563,7 @@ async def list_threads(
                 latest_direction=latest.direction if latest else None,
                 latest_from_email=latest.from_email if latest else None,
                 email_category=latest.email_category if latest else None,
+                folders=sorted({m.folder_name for m in msgs if m.folder_name}),
                 participants=participants[:12],
                 linked_companies=linked_companies,
                 linked_job_ids=linked_jobs,
@@ -566,6 +621,7 @@ async def get_thread_detail(
 @router.get("/messages", response_model=list[EmailMessageResponse])
 async def list_messages(
     account_id: int | None = None,
+    folder_name: str | None = None,
     direction: str | None = None,
     category: str | None = None,
     q: str | None = None,
@@ -585,6 +641,8 @@ async def list_messages(
     )
     if account_id is not None:
         stmt = stmt.where(EmailMessage.email_account_id == account_id)
+    if folder_name and folder_name.strip():
+        stmt = stmt.where(EmailMessage.folder_name == folder_name.strip())
     if direction:
         stmt = stmt.where(EmailMessage.direction == direction)
     if category:

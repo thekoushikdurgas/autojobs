@@ -263,3 +263,134 @@ async def test_send_captures_bcc_appends_sent_and_reconciles_timeout(db_session)
         )
     ).scalars().all()
     assert len(msgs) == 1
+
+
+@pytest.mark.asyncio
+async def test_sync_all_selectable_imap_folders_and_dedup(db_session):
+    from app.mail.sync_service import _select_sync_folders
+
+    ordered = _select_sync_folders(
+        [
+            "[Gmail]",
+            "[Gmail]/Trash",
+            "[Gmail]/Drafts",
+            "[Gmail]/All Mail",
+            "[Gmail]/Spam",
+            "Jobs",
+            "[Gmail]/Sent Mail",
+            "INBOX",
+        ],
+        "[Gmail]/Sent Mail",
+    )
+    assert ordered == [
+        "INBOX",
+        "[Gmail]/Sent Mail",
+        "Jobs",
+        "[Gmail]/Spam",
+        "[Gmail]/All Mail",
+    ]
+
+    class MultiFolderAdapter(FakeMailAdapter):
+        def __init__(self) -> None:
+            super().__init__()
+            self.folder_msgs: dict[str, list[FetchedRawMessage]] = {}
+
+        async def test_connection(self, cfg: MailConnectionConfig) -> ConnectionCheckResult:
+            return ConnectionCheckResult(
+                ok=True,
+                imap_ok=True,
+                smtp_ok=True,
+                folders=list(self.folder_msgs.keys()),
+            )
+
+        async def discover_folders(self, cfg: MailConnectionConfig) -> list[str]:
+            return list(self.folder_msgs.keys())
+
+        async def sync_folder(
+            self,
+            cfg: MailConnectionConfig,
+            *,
+            folder_name: str,
+            uidvalidity: int | None,
+            last_uid: int,
+            since_date: datetime | None,
+            max_messages: int = 200,
+        ) -> FolderSyncResult:
+            pool = self.folder_msgs.get(folder_name, [])
+            new_msgs = [m for m in pool if m.uid > last_uid][:max_messages]
+            highest = max([last_uid] + [m.uid for m in new_msgs])
+            return FolderSyncResult(
+                folder_name=folder_name,
+                uidvalidity=100,
+                highest_uid=highest,
+                messages=new_msgs,
+            )
+
+    user, _ = await ensure_admin_user(db_session, "folderuser", "StrongPass123!")
+    mf = MultiFolderAdapter()
+    shared_inbox_raw = _make_raw_msg(
+        msg_id="<shared-1@corp.com>",
+        from_addr="hr@corp.com",
+        to_addr="f@gmail.com",
+        subject="Inbox Hello",
+        body="In inbox and all mail.",
+    )
+    spam_raw = _make_raw_msg(
+        msg_id="<spam-1@corp.com>",
+        from_addr="recruiter@corp.com",
+        to_addr="f@gmail.com",
+        subject="Recruiter Spam Folder",
+        body="Interview invite landed in spam.",
+    )
+    archived_raw = _make_raw_msg(
+        msg_id="<arch-1@corp.com>",
+        from_addr="eng@corp.com",
+        to_addr="f@gmail.com",
+        subject="Archived Referral",
+        body="Only in All Mail.",
+    )
+    mf.folder_msgs = {
+        "INBOX": [FetchedRawMessage(uid=10, raw_bytes=shared_inbox_raw)],
+        "[Gmail]/Sent Mail": [],
+        "[Gmail]/Spam": [FetchedRawMessage(uid=20, raw_bytes=spam_raw)],
+        "[Gmail]/All Mail": [
+            FetchedRawMessage(uid=30, raw_bytes=shared_inbox_raw),
+            FetchedRawMessage(uid=31, raw_bytes=archived_raw),
+        ],
+        "[Gmail]/Trash": [
+            FetchedRawMessage(
+                uid=40,
+                raw_bytes=_make_raw_msg(
+                    msg_id="<trash-1@corp.com>",
+                    from_addr="x@corp.com",
+                    to_addr="f@gmail.com",
+                    subject="Deleted",
+                    body="Should not sync.",
+                ),
+            )
+        ],
+    }
+    acct, _ = await connect_email_account(
+        db_session,
+        owner_id=user.id,
+        email_address="f@gmail.com",
+        app_password="abcd efgh ijkl mnop",
+        adapter=mf,
+    )
+    res = await sync_email_account(db_session, acct, adapter=mf)
+    assert res["synced"] == 3
+
+    saved = (
+        (
+            await db_session.execute(
+                select(EmailMessage).where(EmailMessage.email_account_id == acct.id)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    by_mid = {m.rfc_message_id: m.folder_name for m in saved}
+    assert by_mid["<shared-1@corp.com>"] == "INBOX"
+    assert by_mid["<spam-1@corp.com>"] == "[Gmail]/Spam"
+    assert by_mid["<arch-1@corp.com>"] == "[Gmail]/All Mail"
+    assert "<trash-1@corp.com>" not in by_mid

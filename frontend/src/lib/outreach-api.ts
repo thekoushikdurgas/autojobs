@@ -3,6 +3,7 @@ import type {
   CompanyDomain,
   ContactTimelineResponse,
   EmailAccount,
+  EmailFolderSummary,
   EmailJobAssociation,
   EmailMessageItem,
   EmailThreadDetail,
@@ -98,11 +99,20 @@ export const mailApi = {
       `/api/v1/email/accounts/${id}/sync?max_messages_per_folder=${maxMessagesPerFolder}`,
       { method: "POST" }
     ),
-  listThreads: (params?: { account_id?: number; category?: string; q?: string; limit?: number }) =>
-    apiFetch<EmailThreadSummary[]>(`/api/v1/email/threads${qs(params || {})}`),
+  listFolders: (params?: { account_id?: number }) =>
+    apiFetch<EmailFolderSummary[]>(`/api/v1/email/folders${qs(params || {})}`),
+  listThreads: (params?: {
+    account_id?: number;
+    folder_name?: string;
+    category?: string;
+    q?: string;
+    limit?: number;
+    offset?: number;
+  }) => apiFetch<EmailThreadSummary[]>(`/api/v1/email/threads${qs(params || {})}`),
   getThread: (id: number) => apiFetch<EmailThreadDetail>(`/api/v1/email/threads/${id}`),
   listMessages: (params?: {
     account_id?: number;
+    folder_name?: string;
     direction?: string;
     category?: string;
     q?: string;

@@ -437,6 +437,19 @@ async def test_multi_gmail_bulk_actions_and_analytics(api_client, db_session):
             threads_res = await client.get("/api/v1/email/threads")
             assert threads_res.status_code == 200
             assert threads_res.json()[0]["account_email"] == "pool1@gmail.com"
+            assert threads_res.json()[0]["folders"] == ["INBOX"]
+
+            folders_res = await client.get("/api/v1/email/folders")
+            assert folders_res.status_code == 200
+            assert folders_res.json()[0]["folder_name"] == "INBOX"
+            assert folders_res.json()[0]["message_count"] == 1
+
+            by_folder = await client.get(
+                "/api/v1/email/threads",
+                params={"folder_name": "INBOX", "q": "news@example.org", "category": "generic"},
+            )
+            assert by_folder.status_code == 200
+            assert len(by_folder.json()) == 1
 
             dismiss_res = await client.post(
                 "/api/v1/email/associations/bulk-review",

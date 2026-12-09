@@ -315,33 +315,57 @@ export default function PeoplePage() {
                 : "Ready and eligible for active referral & outreach campaigns."
             }
             action={
-              selectedIds.length > 0 && (
-                <div className="flex items-center gap-2">
-                  <span className="text-xs font-mono text-[var(--ink-muted)] tabular-nums">
-                    {selectedIds.length} selected
-                  </span>
-                  {tab === "pending_review" && (
+              activeRows.length > 0 && (
+                <div className="flex flex-wrap items-center gap-2">
+                  {!allVisibleSelected && (
                     <Button
                       type="button"
                       size="sm"
-                      variant="primary"
+                      variant="secondary"
                       disabled={bulkBusy}
-                      onClick={() => void handleBulkDecision("promote")}
+                      onClick={() => setSelectedIds(activeRows.map((r) => r.id))}
                     >
-                      <Check className="w-3.5 h-3.5" />
-                      Promote selected
+                      Select all ({activeRows.length})
                     </Button>
                   )}
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="secondary"
-                    disabled={bulkBusy}
-                    onClick={() => void handleBulkDecision("reject")}
-                  >
-                    <X className="w-3.5 h-3.5" />
-                    Reject selected
-                  </Button>
+                  {selectedIds.length > 0 && (
+                    <>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="secondary"
+                        disabled={bulkBusy}
+                        onClick={() => setSelectedIds([])}
+                      >
+                        Clear
+                      </Button>
+                      <span className="text-xs font-mono text-[var(--ink-muted)] tabular-nums">
+                        {selectedIds.length} selected
+                      </span>
+                      {tab === "pending_review" && (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="primary"
+                          disabled={bulkBusy}
+                          onClick={() => void handleBulkDecision("promote")}
+                        >
+                          <Check className="w-3.5 h-3.5" />
+                          Promote selected
+                        </Button>
+                      )}
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="secondary"
+                        disabled={bulkBusy}
+                        onClick={() => void handleBulkDecision("reject")}
+                      >
+                        <X className="w-3.5 h-3.5" />
+                        Reject selected
+                      </Button>
+                    </>
+                  )}
                 </div>
               )
             }

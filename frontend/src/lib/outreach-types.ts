@@ -80,6 +80,12 @@ export interface EmailMessageItem {
   associations: EmailJobAssociation[];
 }
 
+export interface EmailFolderSummary {
+  folder_name: string;
+  message_count: number;
+  thread_count: number;
+}
+
 export interface EmailThreadSummary {
   id: number;
   email_account_id: number;
@@ -91,6 +97,7 @@ export interface EmailThreadSummary {
   latest_direction: string | null;
   latest_from_email: string | null;
   email_category: string | null;
+  folders?: string[];
   participants: string[];
   linked_companies: string[];
   linked_job_ids: number[];

@@ -497,6 +497,12 @@ describe("Outreach UI workflows", () => {
           },
         ];
       }
+      if (path.startsWith("/api/v1/email/folders")) {
+        return [
+          { folder_name: "INBOX", message_count: 10, thread_count: 8 },
+          { folder_name: "[Gmail]/Spam", message_count: 2, thread_count: 2 },
+        ];
+      }
       if (path.startsWith("/api/v1/email/threads/40")) {
         return {
           id: 40,
@@ -547,6 +553,7 @@ describe("Outreach UI workflows", () => {
             latest_direction: "inbound",
             latest_from_email: "recruiter@nvidia.com",
             email_category: "interview_invitation",
+            folders: ["INBOX"],
             participants: ["recruiter@nvidia.com"],
             linked_companies: ["Nvidia"],
             linked_job_ids: [12],
@@ -584,6 +591,7 @@ describe("Outreach UI workflows", () => {
     render(<InboxIntelligencePage />);
     expect(await screen.findByText("Interview Invitation REQ-12")).toBeInTheDocument();
     expect(screen.getByLabelText("Filter by Gmail account")).toBeInTheDocument();
+    expect(screen.getByLabelText("Filter by IMAP folder")).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: /Ambiguous Job Links \(1\)/i }));
     expect(await screen.findByText(/Needs company\/job mapping/i)).toBeInTheDocument();

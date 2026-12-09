@@ -168,8 +168,8 @@ def sync_due_email_accounts() -> dict[str, Any]:
 
 @celery_app.task(
     name="app.workers.outreach_tasks.sync_email_account_task",
-    soft_time_limit=120,
-    time_limit=180,
+    soft_time_limit=180,
+    time_limit=240,
 )
 def sync_email_account_task(
     account_id: int, max_messages_per_folder: int = 75

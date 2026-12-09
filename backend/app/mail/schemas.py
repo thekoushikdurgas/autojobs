@@ -130,6 +130,12 @@ class EmailMessageResponse(BaseModel):
     associations: list[EmailJobAssociationResponse] = Field(default_factory=list)
 
 
+class EmailFolderSummaryResponse(BaseModel):
+    folder_name: str
+    message_count: int
+    thread_count: int
+
+
 class EmailThreadSummaryResponse(BaseModel):
     id: int
     email_account_id: int
@@ -141,6 +147,7 @@ class EmailThreadSummaryResponse(BaseModel):
     latest_direction: str | None = None
     latest_from_email: str | None = None
     email_category: str | None = None
+    folders: list[str] = Field(default_factory=list)
     participants: list[str] = Field(default_factory=list)
     linked_companies: list[str] = Field(default_factory=list)
     linked_job_ids: list[int] = Field(default_factory=list)

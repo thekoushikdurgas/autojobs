@@ -186,6 +186,10 @@ def _extract_folder_names_sync(imap: imaplib.IMAP4_SSL) -> list[str]:
     folders: list[str] = []
     for raw in lines:
         text = raw.decode("utf-8", errors="replace") if isinstance(raw, bytes) else str(raw)
+        flags_end = text.find(")")
+        flags = text[:flags_end].lower() if "(" in text and flags_end > 0 else ""
+        if "\\noselect" in flags:
+            continue
         if ' "/" ' in text:
             name = text.split(' "/" ', 1)[1].strip().strip('"')
         elif " " in text:
@@ -306,10 +310,14 @@ class GmailImapSmtpAdapter:
                 ]
                 uids.sort()
                 if max_messages > 0 and len(uids) > max_messages:
-                    uids = uids[:max_messages]
+                    uids = (
+                        uids[-max_messages:]
+                        if effective_last_uid == 0
+                        else uids[:max_messages]
+                    )
 
                 fetched: list[FetchedRawMessage] = []
-                highest = effective_last_uid
+                highest = max([effective_last_uid] + uids)
                 for uid in uids:
                     f_status, f_data = imap.uid("FETCH", str(uid), "(BODY.PEEK[])")
                     if f_status != "OK" or not f_data:
@@ -321,8 +329,6 @@ class GmailImapSmtpAdapter:
                             break
                     if raw_bytes:
                         fetched.append(FetchedRawMessage(uid=uid, raw_bytes=raw_bytes))
-                    if uid > highest:
-                        highest = uid
 
                 return FolderSyncResult(
                     folder_name=folder_name,

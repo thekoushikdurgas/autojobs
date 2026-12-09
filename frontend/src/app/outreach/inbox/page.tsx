@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Check, Download, Mail, RefreshCw, X } from "lucide-react";
 import { AppShell } from "@/components/shell/AppShell";
 import {
@@ -19,6 +19,7 @@ import { formatIST } from "@/lib/format";
 import { mailApi } from "@/lib/outreach-api";
 import type {
   EmailAccount,
+  EmailFolderSummary,
   EmailJobAssociation,
   EmailThreadDetail,
   EmailThreadSummary,
@@ -26,6 +27,7 @@ import type {
 
 export default function InboxIntelligencePage() {
   const [accounts, setAccounts] = useState<EmailAccount[]>([]);
+  const [folders, setFolders] = useState<EmailFolderSummary[]>([]);
   const [threads, setThreads] = useState<EmailThreadSummary[]>([]);
   const [selectedThreadId, setSelectedThreadId] = useState<number | null>(null);
   const [threadDetail, setThreadDetail] = useState<EmailThreadDetail | null>(null);
@@ -33,21 +35,34 @@ export default function InboxIntelligencePage() {
 
   const [viewTab, setViewTab] = useState<"threads" | "links">("threads");
   const [accountFilter, setAccountFilter] = useState<string>("");
+  const [folderFilter, setFolderFilter] = useState<string>("");
   const [category, setCategory] = useState("");
   const [search, setSearch] = useState("");
+  const [hasMore, setHasMore] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [banner, setBanner] = useState<{ tone: "ok" | "danger" | "info"; text: string } | null>(null);
+  const syncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (syncTimerRef.current) clearTimeout(syncTimerRef.current);
+    };
+  }, []);
 
   const load = useCallback(async () => {
     const acctId = accountFilter ? Number(accountFilter) : undefined;
     try {
-      const [accts, ths, assocs] = await Promise.all([
+      const [accts, flds, ths, assocs] = await Promise.all([
         mailApi.listAccounts(),
+        mailApi.listFolders({ account_id: acctId }).catch(() => []),
         mailApi.listThreads({
           account_id: acctId,
+          folder_name: folderFilter || undefined,
           category: category || undefined,
           q: search || undefined,
-          limit: 60,
+          limit: 50,
+          offset: 0,
         }),
         mailApi.listAssociations({
           review_status: "pending_review",
@@ -56,7 +71,9 @@ export default function InboxIntelligencePage() {
         }),
       ]);
       setAccounts(accts);
+      setFolders(Array.isArray(flds) ? flds : []);
       setThreads(ths);
+      setHasMore(ths.length === 50);
       setPendingLinks(assocs);
       if (ths.length > 0 && (selectedThreadId === null || !ths.some((t) => t.id === selectedThreadId))) {
         setSelectedThreadId(ths[0].id);
@@ -69,7 +86,29 @@ export default function InboxIntelligencePage() {
         text: err instanceof ApiError ? err.message : "Failed to load inbox intelligence.",
       });
     }
-  }, [accountFilter, category, search, selectedThreadId]);
+  }, [accountFilter, folderFilter, category, search, selectedThreadId]);
+
+  async function handleLoadMore() {
+    const acctId = accountFilter ? Number(accountFilter) : undefined;
+    setLoadingMore(true);
+    try {
+      const more = await mailApi.listThreads({
+        account_id: acctId,
+        folder_name: folderFilter || undefined,
+        category: category || undefined,
+        q: search || undefined,
+        limit: 50,
+        offset: threads.length,
+      });
+      setThreads((prev) => {
+        const seen = new Set(prev.map((x) => x.id));
+        return [...prev, ...more.filter((x) => !seen.has(x.id))];
+      });
+      setHasMore(more.length === 50);
+    } finally {
+      setLoadingMore(false);
+    }
+  }
 
   useEffect(() => {
     void load();
@@ -90,9 +129,13 @@ export default function InboxIntelligencePage() {
       const res = await mailApi.syncAllAccounts();
       setBanner({
         tone: "ok",
-        text: `Queued background sync for ${res.active_accounts} active Gmail account(s). Refresh in a few seconds for newly parsed messages.`,
+        text: `Queued background sync across all folders for ${res.active_accounts} active Gmail account(s). Refreshing…`,
       });
       await load();
+      if (syncTimerRef.current) clearTimeout(syncTimerRef.current);
+      syncTimerRef.current = setTimeout(() => {
+        void load();
+      }, 5000);
     } catch (err) {
       setBanner({ tone: "danger", text: err instanceof ApiError ? err.message : "Sync failed." });
     } finally {
@@ -167,17 +210,30 @@ export default function InboxIntelligencePage() {
           ))}
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Select
             aria-label="Filter by Gmail account"
             value={accountFilter}
             onChange={(e) => setAccountFilter(e.target.value)}
-            className="w-60"
+            className="w-56"
           >
             <option value="">All Gmail accounts ({accounts.length})</option>
             {accounts.map((a) => (
               <option key={a.id} value={String(a.id)}>
                 {a.email_address}
+              </option>
+            ))}
+          </Select>
+          <Select
+            aria-label="Filter by IMAP folder"
+            value={folderFilter}
+            onChange={(e) => setFolderFilter(e.target.value)}
+            className="w-52"
+          >
+            <option value="">All IMAP folders ({folders.length})</option>
+            {folders.map((f) => (
+              <option key={f.folder_name} value={f.folder_name}>
+                {f.folder_name} ({f.message_count})
               </option>
             ))}
           </Select>
@@ -289,10 +345,10 @@ export default function InboxIntelligencePage() {
               <div role="search">
                 <Input
                   type="search"
-                  aria-label="Search threads by subject"
+                  aria-label="Search threads"
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
-                  placeholder="Search subject..."
+                  placeholder="Search subject, sender, or snippet..."
                 />
               </div>
               <Select
@@ -341,6 +397,11 @@ export default function InboxIntelligencePage() {
                           {t.account_email}
                         </span>
                       )}
+                      {(t.folders || []).map((fname) => (
+                        <span key={fname} className="px-1.5 py-0.5 rounded bg-[var(--surface-subtle)] font-mono text-[10px] text-[var(--ink-secondary)]">
+                          {fname}
+                        </span>
+                      ))}
                       {t.linked_companies.map((cn) => (
                         <span key={cn} className="px-1.5 py-0.5 rounded bg-[var(--surface-subtle)] border border-[var(--border)] text-[var(--ink)]">
                           {cn}
@@ -352,6 +413,19 @@ export default function InboxIntelligencePage() {
                 ))
               )}
             </div>
+            {hasMore && (
+              <div className="p-3 border-t border-[var(--border)] flex justify-center">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  disabled={loadingMore}
+                  onClick={() => void handleLoadMore()}
+                >
+                  {loadingMore ? "Loading…" : "Load 50 more threads"}
+                </Button>
+              </div>
+            )}
           </Card>
 
           {/* Right: Thread Reader */}
@@ -375,6 +449,9 @@ export default function InboxIntelligencePage() {
                         <span className="font-semibold text-[var(--ink)]">{m.from_name || m.from_email}</span>
                         <span className="font-mono text-[var(--ink-muted)]">&lt;{m.from_email}&gt;</span>
                         <span className="px-2 py-0.5 rounded bg-[var(--surface-subtle)] text-[11px]">{m.direction}</span>
+                        <span className="px-2 py-0.5 rounded bg-[var(--surface-subtle)] font-mono text-[10px] text-[var(--ink-muted)]">
+                          {m.folder_name}
+                        </span>
                         {m.account_email && (
                           <span className="px-2 py-0.5 rounded bg-[var(--signal-soft)] text-[var(--signal)] font-mono text-[10px]">
                             {m.account_email}
