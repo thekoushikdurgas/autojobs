@@ -222,6 +222,7 @@ export interface OutreachCampaign {
   attach_tailored_pdf: boolean;
   timezone: string;
   minimum_match_score: number;
+  maximum_match_score?: number | null;
   max_job_age_days: number;
   weekly_interval_days: number;
   campaign_lifetime_days: number;

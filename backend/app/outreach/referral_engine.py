@@ -175,7 +175,10 @@ async def run_referral_discovery(
                 threshold=campaign.minimum_match_score,
             )
 
-        score_ok = match.total_score >= campaign.minimum_match_score
+        max_score = getattr(campaign, "maximum_match_score", None)
+        score_ok = match.total_score >= campaign.minimum_match_score and (
+            max_score is None or match.total_score <= max_score
+        )
 
         if not age_ok:
             elig_status = "expired_age"
@@ -183,9 +186,12 @@ async def run_referral_discovery(
         elif not loc_ok:
             elig_status = "location_ineligible"
             inelig_reason = f"location_eligibility={job.location_eligibility}"
-        elif not score_ok:
+        elif match.total_score < campaign.minimum_match_score:
             elig_status = "below_threshold"
             inelig_reason = f"Match score {match.total_score:.1f}% < {campaign.minimum_match_score:.1f}%"
+        elif not score_ok and max_score is not None:
+            elig_status = "above_max_threshold"
+            inelig_reason = f"Match score {match.total_score:.1f}% > {max_score:.1f}%"
         else:
             elig_status = "eligible"
             inelig_reason = None

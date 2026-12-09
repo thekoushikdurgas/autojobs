@@ -81,6 +81,7 @@ async def create_campaign(
     attach_tailored_pdf: bool = False,
     timezone_name: str = "Asia/Kolkata",
     minimum_match_score: float = 65.0,
+    maximum_match_score: float | None = None,
     max_job_age_days: int = 30,
     weekly_interval_days: int = 7,
     campaign_lifetime_days: int = 30,
@@ -110,6 +111,9 @@ async def create_campaign(
         if rp is None or (rp.owner_id is not None and rp.owner_id != owner_id):
             raise ValueError("Resume profile not found for this user")
 
+    if maximum_match_score is not None and float(maximum_match_score) < float(minimum_match_score):
+        raise ValueError("maximum_match_score must be >= minimum_match_score")
+
     policy = dict(DEFAULT_REFERRAL_FOLLOWUP_POLICY)
     if followup_policy:
         policy.update(followup_policy)
@@ -138,6 +142,7 @@ async def create_campaign(
         attach_tailored_pdf=bool(attach_tailored_pdf),
         timezone=timezone_name or "Asia/Kolkata",
         minimum_match_score=float(minimum_match_score),
+        maximum_match_score=float(maximum_match_score) if maximum_match_score is not None else None,
         max_job_age_days=int(max_job_age_days),
         weekly_interval_days=int(weekly_interval_days),
         campaign_lifetime_days=int(campaign_lifetime_days),

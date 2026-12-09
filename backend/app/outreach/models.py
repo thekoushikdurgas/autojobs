@@ -196,6 +196,7 @@ class OutreachCampaign(Base, TimestampMixin):
     timezone: Mapped[str] = mapped_column(String(64), default="Asia/Kolkata", nullable=False)
 
     minimum_match_score: Mapped[float] = mapped_column(Float, default=65.0, nullable=False)
+    maximum_match_score: Mapped[float | None] = mapped_column(Float, nullable=True, default=None)
     max_job_age_days: Mapped[int] = mapped_column(Integer, default=30, nullable=False)
     weekly_interval_days: Mapped[int] = mapped_column(Integer, default=7, nullable=False)
     campaign_lifetime_days: Mapped[int] = mapped_column(Integer, default=30, nullable=False)

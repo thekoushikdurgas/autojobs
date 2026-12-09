@@ -148,6 +148,7 @@ class CampaignCreate(BaseModel):
     attach_tailored_pdf: bool = False
     timezone: str = Field(default="Asia/Kolkata", max_length=64)
     minimum_match_score: float = Field(default=65.0, ge=0.0, le=100.0)
+    maximum_match_score: float | None = Field(default=None, ge=0.0, le=100.0)
     max_job_age_days: int = Field(default=30, ge=1, le=365)
     weekly_interval_days: int = Field(default=7, ge=1, le=90)
     campaign_lifetime_days: int = Field(default=30, ge=1, le=365)
@@ -171,6 +172,7 @@ class CampaignPatch(BaseModel):
     resume_profile_id: int | None = None
     attach_tailored_pdf: bool | None = None
     minimum_match_score: float | None = Field(default=None, ge=0.0, le=100.0)
+    maximum_match_score: float | None = Field(default=None, ge=0.0, le=100.0)
     max_job_age_days: int | None = Field(default=None, ge=1, le=365)
     weekly_interval_days: int | None = Field(default=None, ge=1, le=90)
     recipient_cooldown_days: int | None = Field(default=None, ge=0, le=365)
@@ -208,6 +210,7 @@ class CampaignResponse(BaseModel):
     attach_tailored_pdf: bool
     timezone: str
     minimum_match_score: float
+    maximum_match_score: float | None = None
     max_job_age_days: int
     weekly_interval_days: int
     campaign_lifetime_days: int

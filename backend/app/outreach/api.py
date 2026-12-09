@@ -293,6 +293,7 @@ async def _build_campaign_responses(
                 attach_tailored_pdf=c.attach_tailored_pdf,
                 timezone=c.timezone,
                 minimum_match_score=c.minimum_match_score,
+                maximum_match_score=c.maximum_match_score,
                 max_job_age_days=c.max_job_age_days,
                 weekly_interval_days=c.weekly_interval_days,
                 campaign_lifetime_days=c.campaign_lifetime_days,
@@ -943,6 +944,7 @@ async def create_campaign_endpoint(
             attach_tailored_pdf=payload.attach_tailored_pdf,
             timezone_name=payload.timezone,
             minimum_match_score=payload.minimum_match_score,
+            maximum_match_score=payload.maximum_match_score,
             max_job_age_days=payload.max_job_age_days,
             weekly_interval_days=payload.weekly_interval_days,
             campaign_lifetime_days=payload.campaign_lifetime_days,
@@ -1028,6 +1030,13 @@ async def patch_campaign_endpoint(
         camp.attach_tailored_pdf = payload.attach_tailored_pdf
     if payload.minimum_match_score is not None:
         camp.minimum_match_score = payload.minimum_match_score
+    if "maximum_match_score" in payload.model_fields_set:
+        camp.maximum_match_score = payload.maximum_match_score
+    if camp.maximum_match_score is not None and camp.maximum_match_score < camp.minimum_match_score:
+        raise HTTPException(
+            status_code=422,
+            detail="maximum_match_score must be >= minimum_match_score",
+        )
     if payload.max_job_age_days is not None:
         camp.max_job_age_days = payload.max_job_age_days
     if payload.weekly_interval_days is not None:

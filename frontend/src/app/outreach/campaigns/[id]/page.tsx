@@ -264,7 +264,10 @@ export default function CampaignDetailPage() {
               <div className="flex flex-wrap items-center gap-3">
                 <StatusPill status={campaign.status} />
                 <span className="text-xs font-mono text-[var(--ink-secondary)] tabular-nums">
-                  ≥{campaign.minimum_match_score}% match • ≤{campaign.max_job_age_days}d jobs • every {campaign.weekly_interval_days}d
+                  {campaign.maximum_match_score != null
+                    ? `${campaign.minimum_match_score}–${campaign.maximum_match_score}% match`
+                    : `≥${campaign.minimum_match_score}% match`}{" "}
+                  • ≤{campaign.max_job_age_days}d jobs • every {campaign.weekly_interval_days}d
                 </span>
               </div>
 

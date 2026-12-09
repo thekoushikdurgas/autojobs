@@ -49,6 +49,7 @@ export default function NewCampaignPage() {
   const [targetAllCompanies, setTargetAllCompanies] = useState(false);
 
   const [minScore, setMinScore] = useState(65);
+  const [maxScore, setMaxScore] = useState<string>("");
   const [maxJobAgeDays, setMaxJobAgeDays] = useState(30);
   const [weeklyIntervalDays, setWeeklyIntervalDays] = useState(7);
   const [lifetimeDays, setLifetimeDays] = useState(30);
@@ -130,6 +131,11 @@ export default function NewCampaignPage() {
       setError("Select at least one Gmail account or choose Auto-balance across all active Gmails.");
       return;
     }
+    const parsedMaxScore = maxScore.trim() === "" ? null : Number(maxScore);
+    if (parsedMaxScore !== null && (!Number.isFinite(parsedMaxScore) || parsedMaxScore < minScore)) {
+      setError("Max match % must be blank or greater than or equal to Min match %.");
+      return;
+    }
     setSubmitting(true);
     setError(null);
     const senderPoolIds = useAllActiveSenders ? [] : selectedAccountIds;
@@ -144,6 +150,7 @@ export default function NewCampaignPage() {
         resume_profile_id: resumeId === "" ? null : resumeId,
         attach_tailored_pdf: attachPdf,
         minimum_match_score: minScore,
+        maximum_match_score: parsedMaxScore,
         max_job_age_days: maxJobAgeDays,
         weekly_interval_days: weeklyIntervalDays,
         campaign_lifetime_days: lifetimeDays,
@@ -559,7 +566,7 @@ export default function NewCampaignPage() {
           <Card>
             <CardHeader title="Matching Window & Follow-ups" />
             <div className="p-6 space-y-5">
-              <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+              <div className="grid grid-cols-2 sm:grid-cols-6 gap-3">
                 <div>
                   <FieldLabel htmlFor="min-score">Min match %</FieldLabel>
                   <Input
@@ -570,6 +577,20 @@ export default function NewCampaignPage() {
                     step={1}
                     value={minScore}
                     onChange={(e) => setMinScore(Number(e.target.value))}
+                    className="tabular-nums"
+                  />
+                </div>
+                <div>
+                  <FieldLabel htmlFor="max-score">Max match %</FieldLabel>
+                  <Input
+                    id="max-score"
+                    type="number"
+                    min={0}
+                    max={100}
+                    step={1}
+                    placeholder="No cap"
+                    value={maxScore}
+                    onChange={(e) => setMaxScore(e.target.value)}
                     className="tabular-nums"
                   />
                 </div>
@@ -707,7 +728,9 @@ export default function NewCampaignPage() {
                   </span>
                   <span className="font-medium text-[var(--ink)] text-right tabular-nums">
                     {targetAllCompanies
-                      ? `All matching (≥${minScore}%)`
+                      ? maxScore.trim() !== ""
+                        ? `All matching (${minScore}–${maxScore}%)`
+                        : `All matching (≥${minScore}%)`
                       : `${selectedCompanies.length} compan${selectedCompanies.length === 1 ? "y" : "ies"}`}
                   </span>
                 </div>
