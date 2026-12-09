@@ -24,6 +24,8 @@ services:
     container_name: autojobs_db
     env_file:
       - ./backend/.env
+    ports:
+      - "5432:5432"
     command:
       - postgres
       - -c
@@ -50,6 +52,8 @@ services:
     <<: *default-logging
     image: redis:7-alpine
     container_name: autojobs_redis
+    ports:
+      - "6379:6379"
     command:
       - redis-server
       - --save
