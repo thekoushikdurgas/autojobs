@@ -183,7 +183,6 @@ async def search_opensearch_contacts(
 
     if only_with_email:
         must.append({"exists": {"field": "email"}})
-        must.append({"wildcard": {"email": "*@*"}})
     if verified_only:
         must.append({"match": {"email_status": "verified"}})
     if company_domain and company_domain.strip():
@@ -205,16 +204,21 @@ async def search_opensearch_contacts(
             }
         )
 
+    has_narrow_filter = bool(
+        (company_domain and company_domain.strip())
+        or (company_name and company_name.strip())
+    )
     body: dict[str, Any] = {
         "from": max(0, int(offset)),
         "size": max(1, min(100, int(limit))),
         "track_total_hits": False,
         "query": {"bool": {"must": must or [{"match_all": {}}], "must_not": must_not}},
-        "sort": [{"lead_score": {"order": "desc"}}, {"ai_score": {"order": "desc"}}],
     }
+    if has_narrow_filter:
+        body["sort"] = [{"lead_score": {"order": "desc"}}, {"ai_score": {"order": "desc"}}]
 
     owns_client = client is None
-    active_client = client or _build_client(timeout_s=15.0)
+    active_client = client or _build_client(timeout_s=25.0)
     try:
         resp = await active_client.post("/contacts_index/_search", json=body)
         resp.raise_for_status()
@@ -222,7 +226,7 @@ async def search_opensearch_contacts(
         hits = data.get("hits", {}).get("hits", [])
         items = [_normalize_contact_hit(h.get("_source") or {}) for h in hits]
         if only_with_email:
-            items = [i for i in items if i["email"]]
+            items = [i for i in items if i["email"] and "@" in i["email"]]
         return {"items": items, "count": len(items), "mode": "contacts"}
     finally:
         if owns_client:
