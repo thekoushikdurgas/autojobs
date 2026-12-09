@@ -133,7 +133,10 @@ describe("Outreach UI workflows", () => {
       return {};
     });
 
+    const user = userEvent.setup();
     render(<OverviewPage />);
+
+    await user.click(screen.getByRole("tab", { name: /Outreach & Referrals/i }));
 
     expect(await screen.findByText("Nvidia 30d Referrals")).toBeInTheDocument();
     expect(screen.getByText(/No Gmail account connected yet/i)).toBeInTheDocument();

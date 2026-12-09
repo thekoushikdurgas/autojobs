@@ -480,15 +480,15 @@
     "semantic_hash": ""
   },
   "backend/app/outreach/api.py": {
-    "mtime": 1796782311.2137396,
-    "seen": 1796782995.8514888,
-    "ast_hash": "def1db21011c3a107aa8ec50be7543ef",
+    "mtime": 1796786214.1039834,
+    "seen": 1796786399.262263,
+    "ast_hash": "0ce1d8f84635c42aec8b8201b0cfe8b4",
     "semantic_hash": ""
   },
   "backend/app/outreach/campaign_service.py": {
-    "mtime": 1796777409.8938205,
-    "seen": 1796778403.9750032,
-    "ast_hash": "7f83128eeba6b06defa18a7d6bafe220",
+    "mtime": 1796786213.197205,
+    "seen": 1796786399.2622712,
+    "ast_hash": "e0042eb989ce6c041f6b02975a2b6bbc",
     "semantic_hash": ""
   },
   "backend/app/outreach/contact_service.py": {
@@ -510,9 +510,9 @@
     "semantic_hash": ""
   },
   "backend/app/outreach/models.py": {
-    "mtime": 1796777316.9571626,
-    "seen": 1796778403.9750097,
-    "ast_hash": "0994be7330df09422121055678777eb6",
+    "mtime": 1796786211.7060943,
+    "seen": 1796786399.2636523,
+    "ast_hash": "8fa51bdd3b615f8a2f988c18e6d619d1",
     "semantic_hash": ""
   },
   "backend/app/outreach/personalizer.py": {
@@ -528,9 +528,9 @@
     "semantic_hash": ""
   },
   "backend/app/outreach/referral_engine.py": {
-    "mtime": 1796777410.1142871,
-    "seen": 1796778403.975018,
-    "ast_hash": "78686df6652a2fff07167cd835ab613a",
+    "mtime": 1796786214.6830728,
+    "seen": 1796786399.2651436,
+    "ast_hash": "5c25ab10009b0d8be6b75247e98bc157",
     "semantic_hash": ""
   },
   "backend/app/outreach/reply_classifier.py": {
@@ -540,9 +540,9 @@
     "semantic_hash": ""
   },
   "backend/app/outreach/schemas.py": {
-    "mtime": 1796782311.0363333,
-    "seen": 1796782995.8538766,
-    "ast_hash": "1398e120b88faadf31aa4cd51efc8399",
+    "mtime": 1796786220.8765564,
+    "seen": 1796786399.2656105,
+    "ast_hash": "abd984da2e69f79d9dd84527f32ccc0c",
     "semantic_hash": ""
   },
   "backend/app/schemas/__init__.py": {
@@ -894,9 +894,9 @@
     "semantic_hash": ""
   },
   "frontend/src/app/__tests__/outreach.test.tsx": {
-    "mtime": 1796785726.5896842,
-    "seen": 1796785862.7427607,
-    "ast_hash": "9aa7b3f8cb3a5b8589200ee8d409c4a5",
+    "mtime": 1796786233.2272294,
+    "seen": 1796786399.2961574,
+    "ast_hash": "525a2d370dde03bd6cbd5ceeff3d67dd",
     "semantic_hash": ""
   },
   "frontend/src/app/__tests__/pages.test.tsx": {
@@ -954,45 +954,45 @@
     "semantic_hash": ""
   },
   "frontend/src/app/outreach/campaigns/[id]/page.tsx": {
-    "mtime": 1796784961.839385,
-    "seen": 1796785542.3345866,
-    "ast_hash": "29872cbb2cfa9c58584d2439afdafeb8",
+    "mtime": 1796786239.989937,
+    "seen": 1796786399.3020127,
+    "ast_hash": "462fe237f6e5ee54d3344c8e69c9a12a",
     "semantic_hash": ""
   },
   "frontend/src/app/outreach/campaigns/new/page.tsx": {
-    "mtime": 1796784991.4858022,
-    "seen": 1796785542.3345942,
-    "ast_hash": "d0e400b1efb5f1a81e370f1eadb565ff",
+    "mtime": 1796786239.3509316,
+    "seen": 1796786399.3020227,
+    "ast_hash": "2419fcf9aace7e8b178f38b7d28a1e76",
     "semantic_hash": ""
   },
   "frontend/src/app/outreach/campaigns/page.tsx": {
-    "mtime": 1796785788.292131,
-    "seen": 1796785862.7475164,
-    "ast_hash": "5facb483fb5b4c035e218363d5b8cc3c",
+    "mtime": 1796785909.28107,
+    "seen": 1796786399.3020306,
+    "ast_hash": "d3666e13dc811779698fd3c32c78d672",
     "semantic_hash": ""
   },
   "frontend/src/app/outreach/followups/page.tsx": {
-    "mtime": 1796785100.9660952,
-    "seen": 1796785542.3346047,
-    "ast_hash": "1cc9e96f677a09ffcb09db928bea69ec",
+    "mtime": 1796786003.1129954,
+    "seen": 1796786399.3020384,
+    "ast_hash": "fcf756dde7ea1c6193358561530b3372",
     "semantic_hash": ""
   },
   "frontend/src/app/outreach/inbox/page.tsx": {
-    "mtime": 1796784962.126594,
-    "seen": 1796785542.3346102,
-    "ast_hash": "178bbebed9ca808a527f7b8fd7d31f9c",
+    "mtime": 1796786022.0652423,
+    "seen": 1796786399.3020456,
+    "ast_hash": "b48a9362c03f4a7dfe05ad970a898187",
     "semantic_hash": ""
   },
   "frontend/src/app/outreach/people/page.tsx": {
-    "mtime": 1796785101.2372646,
-    "seen": 1796785542.3346193,
-    "ast_hash": "981888605cef131388148dc1c2cd8369",
+    "mtime": 1796785983.092485,
+    "seen": 1796786399.3020525,
+    "ast_hash": "e50e4f8bd558f09f6c401828e504c7a4",
     "semantic_hash": ""
   },
   "frontend/src/app/page.tsx": {
-    "mtime": 1796785717.264547,
-    "seen": 1796785862.7488902,
-    "ast_hash": "0e5a383521f8aeaffa872880e217a963",
+    "mtime": 1796786168.0518334,
+    "seen": 1796786399.3020601,
+    "ast_hash": "0f3f45e2fa1dff14d190b98589fbee17",
     "semantic_hash": ""
   },
   "frontend/src/app/register/page.tsx": {
@@ -1104,9 +1104,9 @@
     "semantic_hash": ""
   },
   "frontend/src/components/ui/DataTable.tsx": {
-    "mtime": 1795836986.4713926,
-    "seen": 1796778403.975185,
-    "ast_hash": "58c8845d6d99a56750a5861fc4d42057",
+    "mtime": 1796785881.0155878,
+    "seen": 1796786399.3306243,
+    "ast_hash": "cca73ddde8ec07c1732a775b1e2dcbd4",
     "semantic_hash": ""
   },
   "frontend/src/components/ui/ScoreBadge.tsx": {
@@ -1200,9 +1200,9 @@
     "semantic_hash": ""
   },
   "frontend/src/lib/outreach-types.ts": {
-    "mtime": 1796780452.234272,
-    "seen": 1796782995.87664,
-    "ast_hash": "2b01bdb45523c6f8519903fd95beb4c9",
+    "mtime": 1796786238.7196271,
+    "seen": 1796786399.3417916,
+    "ast_hash": "d2d82ae51ce10890b1f67478a36b5f9d",
     "semantic_hash": ""
   },
   "frontend/src/lib/table.test.ts": {
@@ -1620,9 +1620,15 @@
     "semantic_hash": ""
   },
   "frontend/src/components/outreach/OutreachOverviewSection.tsx": {
-    "mtime": 1796785712.3153312,
-    "seen": 1796785862.7573867,
-    "ast_hash": "77091e29676e0be1d05955f74ff5635d",
+    "mtime": 1796785892.9600294,
+    "seen": 1796786399.3296118,
+    "ast_hash": "e459f031468b49590d529b41c1a3e9d3",
+    "semantic_hash": ""
+  },
+  "backend/alembic/versions/0008_campaign_max_match_score.py": {
+    "mtime": 1796786212.063621,
+    "seen": 1796786399.2339606,
+    "ast_hash": "114a2e86e11616a9b88d729c9a95e2f5",
     "semantic_hash": ""
   },
   "frontend/package-lock.json": {
