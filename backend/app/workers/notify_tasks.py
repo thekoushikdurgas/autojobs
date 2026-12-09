@@ -58,4 +58,7 @@ def sweep_pending_outbox() -> int:
 
 @celery_app.task(name="app.workers.notify_tasks.poll_telegram_commands")
 def poll_telegram_commands() -> dict[str, object]:
-    return asyncio.run(_poll_telegram_commands_async())
+    try:
+        return asyncio.run(_poll_telegram_commands_async())
+    except TimeoutError:
+        return {"status": "timeout", "processed": 0}

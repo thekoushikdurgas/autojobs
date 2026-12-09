@@ -16,6 +16,8 @@ import {
   LogOut,
   Mail,
   Menu,
+  PanelLeftClose,
+  PanelLeftOpen,
   Radio,
   Send,
   Settings,
@@ -76,6 +78,32 @@ export function AppShell({
   const auth = outerAuth.provided ? outerAuth : fallbackAuth;
   const { user, isAdmin } = auth;
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [pinnedCollapsed, setPinnedCollapsed] = useState(false);
+  const [hoverExpanded, setHoverExpanded] = useState(false);
+
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem("autojobs_sidebar_collapsed_v1");
+      if (saved === "true") setPinnedCollapsed(true);
+    } catch {
+      /* ignore storage errors */
+    }
+  }, []);
+
+  function toggleSidebar() {
+    setPinnedCollapsed((prev) => {
+      const next = !prev;
+      if (!next) setHoverExpanded(false);
+      try {
+        window.localStorage.setItem("autojobs_sidebar_collapsed_v1", String(next));
+      } catch {
+        /* ignore storage errors */
+      }
+      return next;
+    });
+  }
+
+  const sidebarExpanded = !pinnedCollapsed || hoverExpanded;
 
   const visibleNavItems = useMemo(
     () => BASE_NAV_ITEMS.filter((item) => !item.adminOnly || isAdmin),
@@ -107,7 +135,7 @@ export function AppShell({
     item.href === "/" ? pathname === "/" : pathname === item.href || pathname.startsWith(item.href + "/")
   );
 
-  function renderNavLinks(onNavigate?: () => void) {
+  function renderNavLinks(onNavigate?: () => void, collapsed = false) {
     const renderGroup = (
       items: Array<{ href: string; label: string; icon: typeof LayoutDashboard; exact?: boolean }>
     ) =>
@@ -123,8 +151,11 @@ export function AppShell({
             key={href}
             href={href}
             onClick={onNavigate}
+            title={collapsed ? label : undefined}
             aria-current={active ? "page" : undefined}
-            className={`group relative flex items-center gap-2.5 px-3 py-2 min-h-[36px] rounded-[var(--radius-md)] text-[13px] font-medium transition-[background-color,color,box-shadow] duration-150 ease-[var(--ease-out)] ${
+            className={`group relative flex items-center ${
+              collapsed ? "justify-center px-2" : "gap-2.5 px-3 hover:translate-x-0.5"
+            } py-2 min-h-[36px] rounded-[var(--radius-md)] text-[13px] font-medium transition-[background-color,color,box-shadow,transform] duration-150 ease-[var(--ease-out)] ${
               active
                 ? "bg-[var(--surface-rail-active)] text-[var(--ink)] shadow-[var(--shadow-xs)]"
                 : "text-[var(--ink-secondary)] hover:bg-[var(--surface-rail-hover)] hover:text-[var(--ink)]"
@@ -137,34 +168,40 @@ export function AppShell({
               />
             )}
             <Icon
-              className={`w-4 h-4 shrink-0 transition-colors duration-150 ${
+              className={`w-4 h-4 shrink-0 transition-transform duration-150 group-hover:scale-105 ${
                 active
                   ? "text-[var(--signal)]"
                   : "text-[var(--ink-muted)] group-hover:text-[var(--ink-secondary)]"
               }`}
               aria-hidden="true"
             />
-            <span className="truncate">{label}</span>
+            {!collapsed && <span className="truncate">{label}</span>}
           </Link>
         );
       });
 
     return (
       <>
-        <div className="px-3 mb-1.5 text-[10px] font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
-          Career Desk
-        </div>
+        {!collapsed && (
+          <div className="px-3 mb-1.5 text-[10px] font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
+            Career Desk
+          </div>
+        )}
         <div className="space-y-0.5">{renderGroup(visibleNavItems)}</div>
         <div className="pt-4 mt-4 border-t border-[var(--border)]">
-          <div className="px-3 mb-1.5 text-[10px] font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
-            Resume Forge
-          </div>
+          {!collapsed && (
+            <div className="px-3 mb-1.5 text-[10px] font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
+              Resume Forge
+            </div>
+          )}
           <div className="space-y-0.5">{renderGroup(FORGE_NAV_ITEMS)}</div>
         </div>
         <div className="pt-4 mt-4 border-t border-[var(--border)]">
-          <div className="px-3 mb-1.5 text-[10px] font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
-            Outreach
-          </div>
+          {!collapsed && (
+            <div className="px-3 mb-1.5 text-[10px] font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
+              Outreach
+            </div>
+          )}
           <div className="space-y-0.5">{renderGroup(OUTREACH_NAV_ITEMS)}</div>
         </div>
       </>
@@ -175,54 +212,98 @@ export function AppShell({
     <AuthContext.Provider value={auth}>
       <div className="min-h-screen flex bg-[var(--canvas)] text-[var(--ink)]">
         {/* Unified Warm Stone Desktop Sidebar */}
-        <aside className="hidden md:flex md:w-[244px] md:flex-col bg-[var(--surface-rail)] text-[var(--ink)] shrink-0 sticky top-0 h-screen border-r border-[var(--border)]">
-          <div className="px-4 py-4 border-b border-[var(--border)]">
-            <Link href="/" className="flex items-center gap-2.5 group rounded-[var(--radius-md)] p-1 -m-1">
-              <span className="w-8 h-8 rounded-[var(--radius-md)] bg-[var(--signal)] text-white flex items-center justify-center shrink-0 shadow-[var(--shadow-xs)]">
+        <aside
+          onMouseEnter={() => {
+            if (pinnedCollapsed) setHoverExpanded(true);
+          }}
+          onMouseLeave={() => {
+            if (pinnedCollapsed) setHoverExpanded(false);
+          }}
+          className={`hidden md:flex md:flex-col bg-[var(--surface-rail)] text-[var(--ink)] shrink-0 sticky top-0 h-screen border-r border-[var(--border)] transition-[width,box-shadow] duration-200 ease-[var(--ease-out)] ${
+            sidebarExpanded ? "md:w-[244px]" : "md:w-[68px]"
+          } ${pinnedCollapsed && hoverExpanded ? "shadow-[var(--shadow-elevated)] z-30" : ""}`}
+        >
+          <div
+            className={`py-4 border-b border-[var(--border)] flex items-center ${
+              sidebarExpanded ? "px-4 justify-between gap-2" : "px-2 justify-center"
+            }`}
+          >
+            <Link
+              href="/"
+              title={!sidebarExpanded ? "AutoJobs — Career signal monitor" : undefined}
+              className="flex items-center gap-2.5 group rounded-[var(--radius-md)] p-1 -m-1 min-w-0 transition-colors duration-150 hover:bg-[var(--surface-rail-hover)]"
+            >
+              <span className="w-8 h-8 rounded-[var(--radius-md)] bg-[var(--signal)] text-white flex items-center justify-center shrink-0 shadow-[var(--shadow-xs)] transition-transform duration-150 group-hover:scale-105">
                 <Radio className="w-4 h-4" />
               </span>
-              <div className="min-w-0">
-                <div className="text-[14px] font-semibold tracking-tight text-[var(--ink)] leading-tight">
-                  AutoJobs
+              {sidebarExpanded && (
+                <div className="min-w-0">
+                  <div className="text-[14px] font-semibold tracking-tight text-[var(--ink)] leading-tight truncate">
+                    AutoJobs
+                  </div>
+                  <div className="text-[11px] text-[var(--ink-muted)] leading-tight mt-0.5 truncate">
+                    Career signal monitor
+                  </div>
                 </div>
-                <div className="text-[11px] text-[var(--ink-muted)] leading-tight mt-0.5">
-                  Career signal monitor
-                </div>
-              </div>
+              )}
             </Link>
+            {sidebarExpanded && (
+              <button
+                type="button"
+                onClick={toggleSidebar}
+                aria-label={pinnedCollapsed ? "Pin sidebar open" : "Collapse sidebar"}
+                aria-expanded={!pinnedCollapsed}
+                title={pinnedCollapsed ? "Pin sidebar open" : "Collapse sidebar"}
+                className="p-1.5 rounded-[var(--radius-sm)] text-[var(--ink-muted)] hover:text-[var(--ink)] hover:bg-[var(--surface-rail-hover)] transition-colors duration-150 cursor-pointer shrink-0"
+              >
+                {pinnedCollapsed ? (
+                  <PanelLeftOpen className="w-4 h-4" />
+                ) : (
+                  <PanelLeftClose className="w-4 h-4" />
+                )}
+              </button>
+            )}
           </div>
 
-          <nav aria-label="Primary navigation" className="flex-1 px-3 py-4 overflow-y-auto">
-            {renderNavLinks()}
+          <nav aria-label="Primary navigation" className="flex-1 px-2.5 py-4 overflow-y-auto">
+            {renderNavLinks(undefined, !sidebarExpanded)}
           </nav>
 
-          <div className="px-3.5 py-3 border-t border-[var(--border)] flex items-center justify-between gap-2 text-xs">
-            <div className="flex items-center gap-2 min-w-0">
+          <div
+            className={`py-3 border-t border-[var(--border)] flex items-center text-xs ${
+              sidebarExpanded ? "px-3.5 justify-between gap-2" : "px-2 justify-center"
+            }`}
+          >
+            <div className="flex items-center gap-2 min-w-0" title={!sidebarExpanded ? `${displayName} (${roleLabel || "Member"})` : undefined}>
               <span
                 className="w-6 h-6 rounded-full bg-[var(--surface)] border border-[var(--border-strong)] text-[var(--ink)] font-semibold flex items-center justify-center uppercase shrink-0"
                 aria-hidden="true"
               >
                 {(user?.username || "U").slice(0, 1)}
               </span>
-              <div className="min-w-0">
-                <div className="text-[var(--ink-secondary)] font-medium truncate leading-tight">
-                  {displayName}
-                </div>
-                {roleLabel && (
-                  <div className="text-[10px] text-[var(--ink-muted)] leading-tight">
-                    {roleLabel}
+              {sidebarExpanded && (
+                <div className="min-w-0">
+                  <div className="text-[var(--ink-secondary)] font-medium truncate leading-tight">
+                    {displayName}
                   </div>
-                )}
-              </div>
+                  {roleLabel && (
+                    <div className="text-[10px] text-[var(--ink-muted)] leading-tight">
+                      {roleLabel}
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
-            <button
-              type="button"
-              onClick={handleLogout}
-              className="inline-flex items-center gap-1.5 min-h-[30px] px-2 py-1 rounded-[var(--radius-sm)] text-[var(--ink-muted)] hover:text-[var(--ink)] hover:bg-[var(--surface-rail-hover)] transition-colors duration-150 cursor-pointer shrink-0"
-            >
-              <LogOut className="w-3.5 h-3.5" />
-              <span>Sign out</span>
-            </button>
+            {sidebarExpanded && (
+              <button
+                type="button"
+                onClick={handleLogout}
+                className="inline-flex items-center gap-1.5 min-h-[30px] px-2 py-1 rounded-[var(--radius-sm)] text-[var(--ink-muted)] hover:text-[var(--ink)] hover:bg-[var(--surface-rail-hover)] transition-colors duration-150 cursor-pointer shrink-0"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                <span>Sign out</span>
+              </button>
+            )}
           </div>
         </aside>
 

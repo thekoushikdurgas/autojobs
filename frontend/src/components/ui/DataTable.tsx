@@ -74,7 +74,7 @@ export function SortableTh({
     <th
       scope="col"
       aria-sort={ariaSort}
-      className={`px-4 py-3 font-medium whitespace-nowrap ${
+      className={`px-3 py-2.5 font-medium whitespace-nowrap ${
         align === "right" ? "text-right" : "text-left"
       } ${className}`}
     >
@@ -175,8 +175,8 @@ export function Pagination({
       <div className="flex flex-wrap items-center gap-3">
         <span>{summary}</span>
         {onPageSizeChange && pageSize != null && (
-          <label className="inline-flex items-center gap-1.5 text-[var(--ink-secondary)]">
-            <span>Rows</span>
+          <label className="inline-flex items-center gap-1.5 text-[var(--ink-secondary)] leading-none">
+            <span className="leading-none">Rows</span>
             <select
               aria-label="Rows per page"
               value={pageSize}

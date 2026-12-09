@@ -46,9 +46,20 @@ def _run_async(coro):
     return asyncio.run(coro)
 
 
+_REDIS_POOL: redis.ConnectionPool | None = None
+
+
 def _get_redis():
+    global _REDIS_POOL
     try:
-        return redis.Redis.from_url(settings.REDIS_URL, socket_connect_timeout=5, socket_timeout=5)
+        if _REDIS_POOL is None:
+            _REDIS_POOL = redis.ConnectionPool.from_url(
+                settings.REDIS_URL,
+                socket_connect_timeout=2,
+                socket_timeout=2,
+                max_connections=8,
+            )
+        return redis.Redis(connection_pool=_REDIS_POOL)
     except Exception:
         return None
 
@@ -251,9 +262,9 @@ def get_worker_heartbeat() -> dict[str, object]:
     """Read monitor and process worker heartbeat timestamps from Redis."""
     client = None
     try:
-        client = redis.Redis.from_url(
-            settings.REDIS_URL, socket_connect_timeout=5, socket_timeout=5
-        )
+        client = _get_redis()
+        if client is None:
+            raise RuntimeError("Redis client unavailable")
         raw_mon = client.get(HEARTBEAT_REDIS_KEY)
         raw_proc = client.get(PROCESS_HEARTBEAT_REDIS_KEY)
         mon_ts = raw_mon.decode("utf-8") if raw_mon else None

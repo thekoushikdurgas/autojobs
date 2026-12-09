@@ -167,13 +167,63 @@ async def _process_job_event_async(job_event_id: int) -> dict[str, object]:
     }
 
 
+def _score_job_batch(
+    args: tuple[
+        list[tuple[int, str, str | None, list[str], list[str], float | None, float | None]],
+        object,
+        dict[str, float] | None,
+        float,
+        int,
+        int,
+        object,
+    ],
+) -> list[dict[str, object]]:
+    """Score a batch of eligible jobs against a prepared resume (picklable for ProcessPoolExecutor)."""
+    from app.services.matching_service import calculate_match_score_prepared
+
+    batch, prepared_resume, score_weights, threshold, resume_id, resume_version, now = args
+    inserts: list[dict[str, object]] = []
+    for job_id, title, description, req_skills, pref_skills, min_years, max_years in batch:
+        breakdown = calculate_match_score_prepared(
+            job_title=title,
+            job_description=description,
+            job_required_skills=req_skills,
+            job_preferred_skills=pref_skills,
+            job_min_years=min_years,
+            job_max_years=max_years,
+            prepared_resume=prepared_resume,
+            weights=score_weights,
+        )
+        inserts.append(
+            {
+                "job_posting_id": job_id,
+                "resume_profile_id": resume_id,
+                "profile_version": resume_version,
+                "total_score": breakdown.total_score,
+                "skills_score": breakdown.skills_score,
+                "responsibilities_score": breakdown.responsibilities_score,
+                "experience_score": breakdown.experience_score,
+                "title_score": breakdown.title_score,
+                "matched_skills_json": breakdown.matched_skills,
+                "missing_skills_json": breakdown.missing_skills,
+                "mandatory_blockers_json": breakdown.mandatory_blockers,
+                "explanation_json": breakdown.explanation,
+                "is_eligible_for_alert": breakdown.total_score >= threshold,
+                "scored_at": now,
+            }
+        )
+    return inserts
+
+
 async def _rescore_all_open_jobs_async(owner_id: int | None = None) -> int:
+    import os
     import time
+    from concurrent.futures import ProcessPoolExecutor
 
     from sqlalchemy import case, delete, func, insert, update
 
     from app.models.matching import JobMatch
-    from app.services.matching_service import calculate_match_score_prepared, prepare_resume
+    from app.services.matching_service import prepare_resume
 
     t0 = time.perf_counter()
     total_scored = 0
@@ -265,6 +315,25 @@ async def _rescore_all_open_jobs_async(owner_id: int | None = None) -> int:
             for i in range(0, len(loc_updates), chunk_size):
                 await db.execute(upd_stmt, loc_updates[i : i + chunk_size])
 
+        # Convert to lightweight picklable tuples once for parallel batch scoring
+        job_tuples = [
+            (
+                row.id,
+                row.title,
+                row.description,
+                row.required_skills_json or [],
+                row.preferred_skills_json or [],
+                row.experience_min_years,
+                row.experience_max_years,
+            )
+            for row in eligible_jobs
+        ]
+        batch_size = 500
+        job_batches = [
+            job_tuples[i : i + batch_size] for i in range(0, len(job_tuples), batch_size)
+        ]
+        max_workers = min(os.cpu_count() or 2, 4)
+
         # Score eligible jobs per active resume
         for resume in resumes:
             user_cfg = await get_all_settings(db, user_id=resume.owner_id)
@@ -282,36 +351,25 @@ async def _rescore_all_open_jobs_async(owner_id: int | None = None) -> int:
                 unpossessed_gaps=unpossessed_gaps,
             )
 
+            batch_args = [
+                (batch, prepared_resume, score_weights, threshold, resume.id, resume.version, now)
+                for batch in job_batches
+            ]
             match_inserts: list[dict[str, object]] = []
-            for row in eligible_jobs:
-                breakdown = calculate_match_score_prepared(
-                    job_title=row.title,
-                    job_description=row.description,
-                    job_required_skills=row.required_skills_json or [],
-                    job_preferred_skills=row.preferred_skills_json or [],
-                    job_min_years=row.experience_min_years,
-                    job_max_years=row.experience_max_years,
-                    prepared_resume=prepared_resume,
-                    weights=score_weights,
-                )
-                match_inserts.append(
-                    {
-                        "job_posting_id": row.id,
-                        "resume_profile_id": resume.id,
-                        "profile_version": resume.version,
-                        "total_score": breakdown.total_score,
-                        "skills_score": breakdown.skills_score,
-                        "responsibilities_score": breakdown.responsibilities_score,
-                        "experience_score": breakdown.experience_score,
-                        "title_score": breakdown.title_score,
-                        "matched_skills_json": breakdown.matched_skills,
-                        "missing_skills_json": breakdown.missing_skills,
-                        "mandatory_blockers_json": breakdown.mandatory_blockers,
-                        "explanation_json": breakdown.explanation,
-                        "is_eligible_for_alert": breakdown.total_score >= threshold,
-                        "scored_at": now,
-                    }
-                )
+            if len(job_batches) > 1 and max_workers > 1:
+                try:
+                    with ProcessPoolExecutor(max_workers=max_workers) as pool:
+                        for batch_result in pool.map(_score_job_batch, batch_args):
+                            match_inserts.extend(batch_result)
+                except Exception as exc:
+                    # Fallback for daemonic worker processes that cannot spawn children
+                    logger.debug("[Rescore] ProcessPoolExecutor unavailable (%s), using sequential", exc)
+                    match_inserts = []
+                    for args in batch_args:
+                        match_inserts.extend(_score_job_batch(args))
+            else:
+                for args in batch_args:
+                    match_inserts.extend(_score_job_batch(args))
 
             await db.execute(delete(JobMatch).where(JobMatch.resume_profile_id == resume.id))
             if match_inserts:

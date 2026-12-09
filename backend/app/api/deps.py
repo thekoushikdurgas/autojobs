@@ -9,6 +9,7 @@ from app.config import settings
 from app.database import get_db
 from app.models.auth import User
 from app.services.auth_service import decode_access_token
+from app.services.cache import api_cache
 
 
 async def get_current_user(
@@ -42,8 +43,30 @@ async def get_current_user(
             detail="Invalid session subject",
         )
 
-    user = await db.get(User, user_id)
+    async def _load_user() -> User | None:
+        row = await db.get(User, user_id)
+        if row is None:
+            return None
+        return User(
+            id=row.id,
+            username=row.username,
+            email=row.email,
+            full_name=row.full_name,
+            role=row.role,
+            is_active=row.is_active,
+            password_hash=row.password_hash,
+            created_at=row.created_at,
+        )
+
+    try:
+        user = await api_cache.get_or_load(f"auth:user:{user_id}", 30.0, _load_user)
+    except TimeoutError:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Database temporarily unavailable, please retry",
+        )
     if user is None or not user.is_active:
+        api_cache.invalidate(f"auth:user:{user_id}")
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Account not found or disabled",

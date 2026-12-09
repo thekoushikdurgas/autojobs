@@ -269,7 +269,7 @@ async def purge_expired_jobs(
     """Delete inactive JobPosting rows older than `retention_days` in safe batches.
 
     Age is evaluated as COALESCE(source_published_at, first_seen_at) < now() - retention_days,
-    and only rows with `status != 'active'` are deleted.
+    and only inactive rows with `status != 'open'` are deleted.
     Cascades cleanly to job_snapshots, job_events, job_matches, and notification_outbox
     while notification_logs.job_posting_id is safely set to NULL.
     """
@@ -283,7 +283,7 @@ async def purge_expired_jobs(
             (
                 await db.execute(
                     select(JobPosting.id)
-                    .where(age_expr < cutoff, JobPosting.status != "active")
+                    .where(age_expr < cutoff, JobPosting.status != "open")
                     .order_by(JobPosting.id)
                     .limit(batch_size)
                 )

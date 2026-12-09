@@ -168,7 +168,7 @@ jobs:
               'PATH=/usr/local/sbin:/usr/local/bin:/sbin:/bin:/usr/sbin:/usr/bin' \
               '0 2 * * * root S3_BUCKET=autojobss AWS_DEFAULT_REGION=us-east-1 [ -x /srv/autojobs/scripts/backup_db.sh ] && /srv/autojobs/scripts/backup_db.sh >> /var/log/autojobs-backup.log 2>&1' \
               '15 2 * * * root S3_BUCKET=autojobss AWS_DEFAULT_REGION=us-east-1 [ -x /srv/autojobs/scripts/backup_mails.sh ] && /srv/autojobs/scripts/backup_mails.sh >> /var/log/autojobs-backup.log 2>&1' \
-              '0 3 * * 0 root docker image prune -f >> /var/log/autojobs-prune.log 2>&1' \
+              '0 3 * * 0 root docker system prune -af --filter "until=168h" >> /var/log/autojobs-prune.log 2>&1; journalctl --vacuum-time=7d >> /var/log/autojobs-prune.log 2>&1' \
               | sudo tee /etc/cron.d/autojobs-maintenance >/dev/null
             sudo chmod 644 /etc/cron.d/autojobs-maintenance
             sudo rm -f /etc/cron.d/autojobs-backup
@@ -236,8 +236,9 @@ jobs:
             curl -fsS "https://${API_DOMAIN}/api/v1/health" >/dev/null
           fi
 
-          echo "[Deploy] Pruning unused Docker images..."
-          docker image prune -f
+          echo "[Deploy] Reclaiming unused Docker images and old build cache..."
+          docker image prune -af --filter "until=168h" || docker image prune -f
+          docker builder prune -f --filter "until=168h" || true
 
           echo "[Deploy] Complete (tag=${IMAGE_TAG})."
           REMOTE

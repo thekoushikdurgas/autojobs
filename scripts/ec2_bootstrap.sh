@@ -73,7 +73,7 @@ SHELL=/bin/bash
 PATH=/usr/local/sbin:/usr/local/bin:/sbin:/bin:/usr/sbin:/usr/bin
 0 2 * * * root S3_BUCKET=autojobss AWS_DEFAULT_REGION=us-east-1 [ -x /srv/autojobs/scripts/backup_db.sh ] && /srv/autojobs/scripts/backup_db.sh >> /var/log/autojobs-backup.log 2>&1
 15 2 * * * root S3_BUCKET=autojobss AWS_DEFAULT_REGION=us-east-1 [ -x /srv/autojobs/scripts/backup_mails.sh ] && /srv/autojobs/scripts/backup_mails.sh >> /var/log/autojobs-backup.log 2>&1
-0 3 * * 0 root docker image prune -f >> /var/log/autojobs-prune.log 2>&1
+0 3 * * 0 root docker system prune -af --filter "until=168h" >> /var/log/autojobs-prune.log 2>&1; journalctl --vacuum-time=7d >> /var/log/autojobs-prune.log 2>&1
 EOF
 chmod 644 /etc/cron.d/autojobs-maintenance
 

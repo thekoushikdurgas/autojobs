@@ -34,7 +34,7 @@ def _build_engine_kwargs() -> dict[str, Any]:
     is_sqlite = settings.DATABASE_URL.startswith("sqlite")
     if not is_sqlite:
         connect_args: dict[str, Any] = {
-            "timeout": float(max(5, settings.DB_POOL_TIMEOUT_SECONDS)),
+            "timeout": float(max(15, settings.DB_POOL_TIMEOUT_SECONDS)),
             "server_settings": {
                 "application_name": "autojobs-celery" if _is_celery else "autojobs-api",
                 "idle_in_transaction_session_timeout": "60000",

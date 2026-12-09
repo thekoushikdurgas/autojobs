@@ -866,7 +866,7 @@ function JobsPageInner() {
                         key={header.id}
                         scope="col"
                         aria-sort={ariaSort}
-                        className={`px-4 py-3 font-medium whitespace-nowrap ${header.id === "select" ? "w-10" : ""
+                        className={`px-3 py-2.5 font-medium whitespace-nowrap ${header.id === "select" ? "w-10 min-w-[40px] max-w-[40px]" : ""
                           }`}
                       >
                         {canSort ? (

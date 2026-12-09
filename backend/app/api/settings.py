@@ -11,6 +11,7 @@ from app.api.deps import get_current_user
 from app.database import get_db
 from app.models.auth import User
 from app.schemas import SettingsUpdateRequest
+from app.services.cache import api_cache
 from app.services.settings_service import get_all_settings, update_settings
 
 router = APIRouter(prefix="/api/v1/settings", tags=["settings"])
@@ -21,7 +22,11 @@ async def api_get_settings(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
-    return await get_all_settings(db, user_id=user.id)
+    return await api_cache.get_or_load(
+        f"settings:{user.id}",
+        30.0,
+        lambda: get_all_settings(db, user_id=user.id),
+    )
 
 
 @router.patch("")
@@ -39,6 +44,10 @@ async def api_update_settings(
             is_admin=(user.role == "admin"),
         )
         await db.commit()
+        api_cache.invalidate(f"settings:{user.id}")
+        api_cache.invalidate_prefix("settings:")
+        api_cache.invalidate_prefix("companies:")
+        api_cache.invalidate_prefix("notifications:")
         return result
     except PermissionError as exc:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc))

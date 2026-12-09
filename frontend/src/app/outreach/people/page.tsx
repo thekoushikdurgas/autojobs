@@ -408,8 +408,8 @@ export default function PeoplePage() {
       title="Contacts & Eligibility"
       subtitle="Verified employees, IMAP Pending Review queue, OpenSearch 47.8M directory, CSV import, and DNC registry"
       actions={
-        <Button type="button" variant="secondary" size="sm" onClick={() => void load()}>
-          <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
+        <Button type="button" variant="secondary" size="sm" onClick={() => void load()} disabled={loading}>
+          <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} aria-hidden="true" />
           Refresh
         </Button>
       }

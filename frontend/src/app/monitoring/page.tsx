@@ -252,7 +252,7 @@ export default function MonitoringPage() {
           <table className="w-full text-sm text-left">
             <thead className="bg-[var(--surface-subtle)] border-b border-[var(--border)] text-xs font-medium text-[var(--ink-secondary)]">
               <tr>
-                <th scope="col" className="px-4 py-3 w-10">
+                <th scope="col" className="px-3 py-2.5 w-10 min-w-[40px] max-w-[40px]">
                   <IndeterminateCheckbox
                     checked={selectionState.allSelected}
                     indeterminate={selectionState.someSelected}
@@ -324,7 +324,7 @@ export default function MonitoringPage() {
                           : "hover:bg-[var(--surface-subtle)]/60"
                       }`}
                     >
-                      <td className="px-4 py-3">
+                      <td className="px-3 py-2.5 w-10 min-w-[40px] max-w-[40px]">
                         <IndeterminateCheckbox
                           checked={isSelected}
                           onChange={() =>
@@ -333,26 +333,26 @@ export default function MonitoringPage() {
                           ariaLabel={`Select run #${r.id}`}
                         />
                       </td>
-                      <td className="px-4 py-3 font-medium text-[var(--ink)] max-w-[220px] truncate">
+                      <td className="px-3 py-2.5 font-medium text-[var(--ink)] max-w-[160px] truncate">
                         {r.company_name || `Source #${r.company_source_id}`}
                       </td>
-                      <td className="px-4 py-3 font-mono text-xs text-[var(--ink-secondary)]">
+                      <td className="px-3 py-2.5 font-mono text-xs text-[var(--ink-secondary)]">
                         {r.source_type || "—"}
                       </td>
-                      <td className="px-4 py-3 font-mono text-xs text-[var(--ink-muted)] tabular-nums whitespace-nowrap">
+                      <td className="px-3 py-2.5 font-mono text-xs text-[var(--ink-muted)] tabular-nums whitespace-nowrap">
                         {formatIST(r.started_at)}
                       </td>
-                      <td className="px-4 py-3 font-mono text-xs text-[var(--ink-secondary)] tabular-nums whitespace-nowrap">
+                      <td className="px-3 py-2.5 font-mono text-xs text-[var(--ink-secondary)] tabular-nums whitespace-nowrap">
                         {r.duration_ms != null ? `${r.duration_ms} ms` : "—"}
                       </td>
-                      <td className="px-4 py-3 font-mono text-xs text-[var(--ink-secondary)] tabular-nums whitespace-nowrap">
+                      <td className="px-3 py-2.5 font-mono text-xs text-[var(--ink-secondary)] tabular-nums whitespace-nowrap">
                         {r.jobs_discovered} (+{r.jobs_inserted} / ~{r.jobs_updated} / -
                         {r.jobs_closed} / ↻{r.jobs_reposted})
                       </td>
-                      <td className="px-4 py-3">
+                      <td className="px-3 py-2.5">
                         <StatusPill status={r.status} />
                       </td>
-                      <td className="px-4 py-3">
+                      <td className="px-3 py-2.5">
                         <ErrorDetailButton
                           error={r.error_message}
                           title={`Run #${r.id} error`}

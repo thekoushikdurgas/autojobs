@@ -31,14 +31,42 @@ export function useAuthOrFetch(): AuthContextValue {
   return outer.provided ? outer : fallback;
 }
 
+const AUTH_STORAGE_KEY = "autojobs_auth_user_v1";
+
+function readCachedUser(): User | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.sessionStorage.getItem(AUTH_STORAGE_KEY);
+    return raw ? (JSON.parse(raw) as User) : null;
+  } catch {
+    return null;
+  }
+}
+
 export function useCurrentUser(skip = false): AuthContextValue {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(!skip);
+
+  useEffect(() => {
+    if (skip) return;
+    const cached = readCachedUser();
+    if (cached) {
+      setUser(cached);
+      setLoading(false);
+    }
+  }, [skip]);
 
   const refresh = useCallback(async () => {
     try {
       const me = await apiFetch<User>("/api/v1/auth/me");
       setUser(me);
+      if (typeof window !== "undefined") {
+        try {
+          window.sessionStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(me));
+        } catch {
+          /* ignore storage errors */
+        }
+      }
     } catch {
       /* 401 handler redirects to /login */
     } finally {

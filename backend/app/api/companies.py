@@ -19,6 +19,7 @@ from app.schemas import (
     CompanyUpdateRequest,
     MonitoringRunResponse,
 )
+from app.services.cache import api_cache
 from app.services.company_service import (
     create_company,
     get_company,
@@ -54,10 +55,13 @@ async def api_list_companies(
     _user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> list[CompanyResponse]:
-    app_cfg = await get_all_settings(db)
-    global_interval = int(app_cfg.get("monitoring_interval_seconds", 300))
-    companies = await list_companies(db)
-    return [_company_to_response(c, global_interval) for c in companies]
+    async def _load() -> list[CompanyResponse]:
+        app_cfg = await get_all_settings(db)
+        global_interval = int(app_cfg.get("monitoring_interval_seconds", 300))
+        companies = await list_companies(db)
+        return [_company_to_response(c, global_interval) for c in companies]
+
+    return await api_cache.get_or_load("companies:list", 30.0, _load)
 
 
 @router.post("", response_model=CompanyResponse, status_code=status.HTTP_201_CREATED)
@@ -83,6 +87,8 @@ async def api_create_company(
     app_cfg = await get_all_settings(db)
     global_interval = int(app_cfg.get("monitoring_interval_seconds", 300))
     await db.commit()
+    api_cache.invalidate_prefix("companies:")
+    api_cache.invalidate_prefix("monitoring:")
     return _company_to_response(company, global_interval)
 
 
@@ -108,6 +114,8 @@ async def api_import_companies(
     except (ValueError, UnsafeURLError) as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
     await db.commit()
+    api_cache.invalidate_prefix("companies:")
+    api_cache.invalidate_prefix("monitoring:")
     return result
 
 
@@ -152,6 +160,8 @@ async def api_update_company(
     app_cfg = await get_all_settings(db)
     global_interval = int(app_cfg.get("monitoring_interval_seconds", 300))
     await db.commit()
+    api_cache.invalidate_prefix("companies:")
+    api_cache.invalidate_prefix("monitoring:")
     return _company_to_response(updated, global_interval)
 
 
@@ -170,6 +180,8 @@ async def api_delete_company(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Company not found")
     await db.delete(company)
     await db.commit()
+    api_cache.invalidate_prefix("companies:")
+    api_cache.invalidate_prefix("monitoring:")
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 

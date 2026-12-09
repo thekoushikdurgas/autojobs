@@ -356,14 +356,14 @@ function NewTailoringInner() {
           <form onSubmit={handlePreviewEval} className="p-6 space-y-5">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <div className="flex items-center justify-between mb-1">
-                  <FieldLabel htmlFor="forge-profile" className="mb-0">
+                <div className="flex items-center justify-between gap-2 mb-1.5">
+                  <FieldLabel htmlFor="forge-profile" className="mb-0 whitespace-nowrap">
                     Verified career profile
                   </FieldLabel>
                   {profiles.length === 0 && (
                     <Link
                       href="/resume"
-                      className="text-xs text-[var(--signal)] hover:underline"
+                      className="text-xs text-[var(--signal)] hover:underline whitespace-nowrap"
                     >
                       Import on Resume Profile
                     </Link>

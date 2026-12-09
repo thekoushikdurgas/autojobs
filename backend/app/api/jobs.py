@@ -25,6 +25,7 @@ from app.schemas import (
     JobSnapshotResponse,
     LatestTailoringRunSummary,
 )
+from app.services.cache import api_cache
 
 router = APIRouter(prefix="/api/v1/jobs", tags=["jobs"])
 
@@ -146,7 +147,11 @@ async def list_jobs(
     )
     if filters:
         count_stmt = count_stmt.where(*filters)
-    total = int((await db.execute(count_stmt)).scalar() or 0)
+    cache_key = (
+        f"jobs:list:{user.id}:{q or ''}:{company_id}:{job_status or ''}:"
+        f"{location_eligibility or ''}:{work_mode or ''}:{min_score}:"
+        f"{unscored_only}:{reposted_only}:{tailored}:{sort_by}:{sort_dir}:{limit}:{offset}"
+    )
 
     data_stmt = (
         select(
@@ -210,60 +215,65 @@ async def list_jobs(
         )
 
     data_stmt = data_stmt.offset(offset).limit(limit)
-    rows = (await db.execute(data_stmt)).all()
 
-    items: list[JobListItem] = []
-    for (
-        job,
-        score,
-        is_eligible_for_alert,
-        run_id,
-        run_status,
-        cov_score,
-        qual_score,
-        fact_status,
-        pdf_ready,
-    ) in rows:
-        latest_run = (
-            LatestTailoringRunSummary(
-                run_id=str(run_id),
-                run_status=str(run_status or "completed"),
-                coverage_score=float(cov_score or 0.0),
-                quality_score=float(qual_score or 0.0),
-                factual_status=str(fact_status or "PASS"),
-                pdf_ready=bool(pdf_ready),
-            )
-            if run_id is not None
-            else None
-        )
-        items.append(
-            JobListItem(
-                id=job.id,
-                company_id=job.company_id,
-                company_name=job.company.name if job.company else f"Company #{job.company_id}",
-                source_job_id=job.source_job_id,
-                title=job.title,
-                locations=job.locations_json,
-                work_mode=job.work_mode,
-                employment_type=job.employment_type,
-                experience_text=job.experience_text,
-                job_url=job.job_url,
-                apply_url=job.apply_url,
-                status=job.status,
-                repost_of_job_id=job.repost_of_job_id,
-                location_eligibility=job.location_eligibility,
-                location_reason=job.location_reason,
-                first_seen_at=job.first_seen_at,
-                last_seen_at=job.last_seen_at,
-                latest_score=float(score) if score is not None else None,
-                is_eligible_for_alert=bool(is_eligible_for_alert)
-                if is_eligible_for_alert is not None
-                else False,
-                latest_tailoring_run=latest_run,
-            )
-        )
+    async def _load() -> dict[str, object]:
+        total = int((await db.execute(count_stmt)).scalar() or 0)
+        rows = (await db.execute(data_stmt)).all()
 
-    return {"total": total, "items": [i.model_dump() for i in items]}
+        items: list[JobListItem] = []
+        for (
+            job,
+            score,
+            is_eligible_for_alert,
+            run_id,
+            run_status,
+            cov_score,
+            qual_score,
+            fact_status,
+            pdf_ready,
+        ) in rows:
+            latest_run = (
+                LatestTailoringRunSummary(
+                    run_id=str(run_id),
+                    run_status=str(run_status or "completed"),
+                    coverage_score=float(cov_score or 0.0),
+                    quality_score=float(qual_score or 0.0),
+                    factual_status=str(fact_status or "PASS"),
+                    pdf_ready=bool(pdf_ready),
+                )
+                if run_id is not None
+                else None
+            )
+            items.append(
+                JobListItem(
+                    id=job.id,
+                    company_id=job.company_id,
+                    company_name=job.company.name if job.company else f"Company #{job.company_id}",
+                    source_job_id=job.source_job_id,
+                    title=job.title,
+                    locations=job.locations_json,
+                    work_mode=job.work_mode,
+                    employment_type=job.employment_type,
+                    experience_text=job.experience_text,
+                    job_url=job.job_url,
+                    apply_url=job.apply_url,
+                    status=job.status,
+                    repost_of_job_id=job.repost_of_job_id,
+                    location_eligibility=job.location_eligibility,
+                    location_reason=job.location_reason,
+                    first_seen_at=job.first_seen_at,
+                    last_seen_at=job.last_seen_at,
+                    latest_score=float(score) if score is not None else None,
+                    is_eligible_for_alert=bool(is_eligible_for_alert)
+                    if is_eligible_for_alert is not None
+                    else False,
+                    latest_tailoring_run=latest_run,
+                )
+            )
+
+        return {"total": total, "items": [i.model_dump() for i in items]}
+
+    return await api_cache.get_or_load(cache_key, 15.0, _load)
 
 
 class BulkJobIdsRequest(BaseModel):

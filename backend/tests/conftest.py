@@ -10,6 +10,7 @@ from httpx import ASGITransport, AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 os.environ["DATABASE_URL"] = "sqlite+aiosqlite:///:memory:"
+os.environ["REDIS_URL"] = "redis://127.0.0.1:0/0"
 os.environ["APP_ENV"] = "test"
 os.environ["COOKIE_SECURE"] = "false"
 os.environ["DEBUG"] = "true"
@@ -18,8 +19,16 @@ from app.database import get_db
 from app.main import app
 from app.models import Base
 from app.services.auth_service import ensure_admin_user, reset_memory_rate_limiter
+from app.services.cache import api_cache
 from app.services.resume_service import ensure_default_resume
 from app.services.settings_service import ensure_default_settings
+
+
+@pytest_asyncio.fixture(autouse=True)
+async def _clear_api_cache():
+    api_cache.clear()
+    yield
+    api_cache.clear()
 
 
 @pytest_asyncio.fixture

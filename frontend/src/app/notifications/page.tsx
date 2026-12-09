@@ -635,8 +635,8 @@ export default function NotificationsPage() {
             description="Interactive commands you can send directly to your configured Telegram bot"
             action={
               <StatusPill
-                status={commandsEnabled ? "online" : "paused"}
-                label={commandsEnabled ? "Commands enabled" : "Commands disabled"}
+                status={loading ? "idle" : commandsEnabled ? "online" : "paused"}
+                label={loading ? "Checking..." : commandsEnabled ? "Commands enabled" : "Commands disabled"}
               />
             }
           />
@@ -651,7 +651,9 @@ export default function NotificationsPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-[var(--border)]">
-                {commands.length === 0 ? (
+                {loading && commands.length === 0 ? (
+                  <TableSkeleton rows={4} cols={4} />
+                ) : commands.length === 0 ? (
                   <tr>
                     <td colSpan={4}>
                       <EmptyState

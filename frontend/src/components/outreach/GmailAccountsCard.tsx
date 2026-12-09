@@ -423,9 +423,9 @@ export function GmailAccountsCard() {
               />
             </div>
 
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-start">
               <div>
-                <FieldLabel htmlFor="gmail-sync-window">Initial sync window</FieldLabel>
+                <FieldLabel htmlFor="gmail-sync-window" className="whitespace-nowrap">Initial sync window</FieldLabel>
                 <Select
                   id="gmail-sync-window"
                   value={syncWindowDays}

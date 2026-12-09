@@ -288,7 +288,7 @@ describe("Core desk & Resume Forge page states", () => {
 
     render(<ResumeProfilePage />);
 
-    expect(await screen.findByText(/Saved profiles \(1\)/i)).toBeInTheDocument();
+    expect(await screen.findByText(/Basics, contact & matching targets/i)).toBeInTheDocument();
     // Inline import form must NOT be rendered on the page by default
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(screen.queryByLabelText(/Candidate name \(optional\)/i)).not.toBeInTheDocument();

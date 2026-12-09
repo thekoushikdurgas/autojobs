@@ -22,6 +22,7 @@ from app.services.auth_service import (
     register_user,
     verify_password,
 )
+from app.services.cache import api_cache
 
 router = APIRouter(prefix="/api/v1/auth", tags=["auth"])
 
@@ -130,9 +131,12 @@ async def me(user: User = Depends(get_current_user)) -> UserResponse:
 @router.patch("/me", response_model=UserResponse)
 async def update_me(
     body: ProfileUpdateRequest,
-    user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> UserResponse:
+    user = await db.get(User, current_user.id)
+    if user is None:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Account not found")
     if body.full_name is not None:
         user.full_name = body.full_name.strip() or None
 
@@ -171,4 +175,6 @@ async def update_me(
 
     await db.commit()
     await db.refresh(user)
+    api_cache.invalidate(f"auth:user:{user.id}")
+    api_cache.invalidate("users:list")
     return UserResponse.model_validate(user)

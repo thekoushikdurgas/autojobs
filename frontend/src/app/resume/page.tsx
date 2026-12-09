@@ -1,7 +1,20 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { CheckCircle2, FileText, Plus, RefreshCw, Save, Trash2, Upload, X } from "lucide-react";
+import {
+  Award,
+  Briefcase,
+  CheckCircle2,
+  FileText,
+  Plus,
+  RefreshCw,
+  Save,
+  Trash2,
+  Upload,
+  User,
+  Wrench,
+  X,
+} from "lucide-react";
 import { toast } from "sonner";
 import { AppShell } from "@/components/shell/AppShell";
 import { ConfirmDialog, Dialog } from "@/components/ui/overlays";
@@ -15,14 +28,31 @@ import {
   Select,
   Skeleton,
   StatusBanner,
-  StatusPill,
   Textarea,
 } from "@/components/ui/primitives";
 import { apiFetch } from "@/lib/api";
 import { forgeApi } from "@/lib/forge-api";
 import type { ForgeHealthResponse, VerifiedCareerProfile } from "@/lib/forge-types";
 
+type ResumeTab = "basics" | "work" | "skills" | "education";
+
+const RESUME_TABS: Array<{
+  id: ResumeTab;
+  label: string;
+  icon: typeof User;
+}> = [
+  { id: "basics", label: "Basics & Targets", icon: User },
+  { id: "work", label: "Work Experience", icon: Briefcase },
+  { id: "skills", label: "Skills", icon: Wrench },
+  { id: "education", label: "Education & Credentials", icon: Award },
+];
+
+function isResumeTab(value: string | null): value is ResumeTab {
+  return RESUME_TABS.some((t) => t.id === value);
+}
+
 export default function ResumeProfilePage() {
+  const [activeTab, setActiveTab] = useState<ResumeTab>("basics");
   const [profiles, setProfiles] = useState<VerifiedCareerProfile[]>([]);
   const [selected, setSelected] = useState<VerifiedCareerProfile | null>(null);
   const [dirty, setDirty] = useState(false);
@@ -266,12 +296,98 @@ export default function ResumeProfilePage() {
     }));
   }
 
+  useEffect(() => {
+    const param = new URLSearchParams(window.location.search).get("tab");
+    if (isResumeTab(param)) {
+      setActiveTab(param);
+    }
+  }, []);
+
+  function selectTab(tab: ResumeTab) {
+    setActiveTab(tab);
+    const url = new URL(window.location.href);
+    url.searchParams.set("tab", tab);
+    window.history.replaceState(null, "", url.toString());
+  }
+
+  function handleTabKeyDown(e: React.KeyboardEvent, idx: number) {
+    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+    e.preventDefault();
+    const nextIdx =
+      e.key === "ArrowRight"
+        ? (idx + 1) % RESUME_TABS.length
+        : (idx - 1 + RESUME_TABS.length) % RESUME_TABS.length;
+    const nextTab = RESUME_TABS[nextIdx];
+    selectTab(nextTab.id);
+    document.getElementById(`resume-tab-${nextTab.id}`)?.focus();
+  }
+
+  const headerTabs = (
+    <div
+      role="tablist"
+      aria-label="Resume profile sections"
+      className="flex items-center gap-1 overflow-x-auto -mb-px"
+    >
+      {RESUME_TABS.map((tab, idx) => {
+        const Icon = tab.icon;
+        const selectedTab = activeTab === tab.id;
+        return (
+          <button
+            key={tab.id}
+            id={`resume-tab-${tab.id}`}
+            type="button"
+            role="tab"
+            aria-selected={selectedTab}
+            aria-controls={`resume-panel-${tab.id}`}
+            tabIndex={selectedTab ? 0 : -1}
+            onClick={() => selectTab(tab.id)}
+            onKeyDown={(e) => handleTabKeyDown(e, idx)}
+            className={`inline-flex items-center gap-2 px-3.5 py-2.5 text-[13px] font-medium whitespace-nowrap border-b-2 transition-colors duration-150 cursor-pointer ${
+              selectedTab
+                ? "border-[var(--signal)] text-[var(--ink)]"
+                : "border-transparent text-[var(--ink-muted)] hover:text-[var(--ink)] hover:border-[var(--border-strong)]"
+            }`}
+          >
+            <Icon
+              className={`w-3.5 h-3.5 shrink-0 ${
+                selectedTab ? "text-[var(--signal)]" : "text-[var(--ink-muted)]"
+              }`}
+              aria-hidden="true"
+            />
+            <span>{tab.label}</span>
+          </button>
+        );
+      })}
+    </div>
+  );
+
   return (
     <AppShell
       title="Resume profile"
       subtitle="Single source of truth for AutoJobs 65%+ job matching and grounded Resume Forge tailoring"
+      tabs={headerTabs}
       actions={
         <>
+          {profiles.length > 1 && (
+            <Select
+              aria-label="Select saved resume profile"
+              value={selected?.id ?? ""}
+              onChange={(e) => {
+                const found = profiles.find((p) => p.id === e.target.value);
+                if (found) {
+                  setSelected(found);
+                  setDirty(false);
+                }
+              }}
+              className="w-48 h-8 text-xs"
+            >
+              {profiles.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.basics.name || p.id} (v{p.version}{p.is_active ? " · Active" : ""})
+                </option>
+              ))}
+            </Select>
+          )}
           {dirty && (
             <span className="px-2.5 py-1 rounded-full bg-[var(--status-warn-bg)] text-[var(--status-warn)] border border-[var(--status-warn-border)] text-xs font-medium">
               Unsaved edits
@@ -317,65 +433,19 @@ export default function ResumeProfilePage() {
         </StatusBanner>
       )}
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
-        {/* Left: Saved Profiles Selector */}
-        <div className="space-y-6">
-          <Card>
-            <CardHeader
-              title={`Saved profiles (${profiles.length})`}
-              description={
-                loading ? "Loading..." : "Active profile drives 65%+ job matching & auto-tailoring"
-              }
-              action={
-                <Button variant="secondary" size="sm" onClick={openImportDialog}>
-                  <Plus className="w-3.5 h-3.5" />
-                  Import
-                </Button>
-              }
-            />
-            <div className="p-4 space-y-2">
-              {loading && profiles.length === 0 ? (
-                <div className="space-y-2">
-                  <Skeleton className="h-14 w-full" />
-                  <Skeleton className="h-14 w-full" />
-                </div>
-              ) : profiles.length === 0 ? (
-                <p className="text-xs text-[var(--ink-muted)]">No verified profiles yet.</p>
-              ) : (
-                profiles.map((p) => (
-                  <button
-                    key={p.id}
-                    type="button"
-                    onClick={() => {
-                      setSelected(p);
-                      setDirty(false);
-                    }}
-                    className={`w-full text-left rounded-[var(--radius-md)] border px-3 py-2.5 text-xs transition-colors cursor-pointer ${
-                      selected?.id === p.id
-                        ? "border-[var(--signal-border)] bg-[var(--signal-soft)]"
-                        : "border-[var(--border)] hover:bg-[var(--surface-subtle)]"
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-semibold text-[var(--ink)] truncate">
-                        {p.basics.name || p.id}
-                      </span>
-                      {p.is_active && <StatusPill status="active" />}
-                    </div>
-                    <div className="text-[var(--ink-muted)] mt-0.5 tabular-nums">
-                      v{p.version} • {p.work?.length ?? 0} roles • {p.skills?.length ?? 0} skill
-                      groups
-                    </div>
-                  </button>
-                ))
-              )}
-            </div>
-          </Card>
-        </div>
-
-        {/* Right: Structured Editor */}
-        <div className="lg:col-span-2 space-y-6 min-w-0">
-          {!selected ? (
+      <div className="w-full space-y-6">
+        {/* Structured Editor */}
+        <div className="w-full space-y-6 min-w-0">
+          {loading && !selected ? (
+            <Card className="p-6 space-y-4">
+              <Skeleton className="h-6 w-48" />
+              <Skeleton className="h-4 w-72" />
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2">
+                <Skeleton className="h-24 w-full" />
+                <Skeleton className="h-24 w-full" />
+              </div>
+            </Card>
+          ) : !selected ? (
             <Card className="p-8">
               <EmptyState
                 title="No resume profile selected"
@@ -389,7 +459,13 @@ export default function ResumeProfilePage() {
               />
             </Card>
           ) : (
-            <>
+            <div
+              role="tabpanel"
+              id={`resume-panel-${activeTab}`}
+              aria-labelledby={`resume-tab-${activeTab}`}
+              className="w-full space-y-6"
+            >
+              {activeTab === "basics" && (
               <Card>
                 <CardHeader
                   title="Basics, contact & matching targets"
@@ -553,6 +629,9 @@ export default function ResumeProfilePage() {
                 </div>
               </Card>
 
+              )}
+
+              {activeTab === "work" && (
               <Card>
                 <CardHeader
                   title={`Work experience (${selected.work.length})`}
@@ -667,6 +746,9 @@ export default function ResumeProfilePage() {
                 </div>
               </Card>
 
+              )}
+
+              {activeTab === "skills" && (
               <Card>
                 <CardHeader
                   title={`Skill groups (${selected.skills.length})`}
@@ -731,6 +813,10 @@ export default function ResumeProfilePage() {
                 </div>
               </Card>
 
+              )}
+
+              {activeTab === "education" && (
+              <>
               {(selected.education?.length ?? 0) > 0 && (
                 <Card>
                   <CardHeader
@@ -789,7 +875,9 @@ export default function ResumeProfilePage() {
                   </div>
                 </Card>
               )}
-            </>
+              </>
+              )}
+            </div>
           )}
         </div>
       </div>

@@ -10,6 +10,7 @@ from app.api.deps import require_admin
 from app.database import get_db
 from app.models.auth import User
 from app.schemas import AdminUserUpdateRequest, UserResponse
+from app.services.cache import api_cache
 
 router = APIRouter(prefix="/api/v1/users", tags=["users"])
 
@@ -19,8 +20,11 @@ async def api_list_users(
     _admin: User = Depends(require_admin),
     db: AsyncSession = Depends(get_db),
 ) -> list[UserResponse]:
-    res = await db.execute(select(User).order_by(asc(User.id)))
-    return [UserResponse.model_validate(u) for u in res.scalars().all()]
+    async def _load() -> list[UserResponse]:
+        res = await db.execute(select(User).order_by(asc(User.id)))
+        return [UserResponse.model_validate(u) for u in res.scalars().all()]
+
+    return await api_cache.get_or_load("users:list", 30.0, _load)
 
 
 @router.patch("/{user_id}", response_model=UserResponse)
@@ -69,4 +73,6 @@ async def api_update_user(
 
     await db.commit()
     await db.refresh(target)
+    api_cache.invalidate(f"auth:user:{user_id}")
+    api_cache.invalidate("users:list")
     return UserResponse.model_validate(target)

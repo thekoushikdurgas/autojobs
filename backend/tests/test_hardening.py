@@ -453,7 +453,19 @@ async def test_purge_expired_jobs_and_ingestion_retention_guard(db_session):
     )
     assert summary.jobs_inserted == 1
 
-    # 2. Seed an already-stored >30-day-old job + audit log, then purge
+    # 2. Seed an already-stored >30-day-old open job (must be kept) and closed job (must be purged) + audit log
+    aged_open = JobPosting(
+        company_id=company.id,
+        company_source_id=src.id,
+        source_job_id="AGED-OPEN-1",
+        fingerprint="aged-fp-open-1",
+        content_hash="aged-ch-open-1",
+        title="Aged Open Role",
+        status="open",
+        first_seen_at=now - timedelta(days=40),
+        last_seen_at=now - timedelta(days=1),
+        source_published_at=now - timedelta(days=40),
+    )
     aged = JobPosting(
         company_id=company.id,
         company_source_id=src.id,
@@ -461,11 +473,12 @@ async def test_purge_expired_jobs_and_ingestion_retention_guard(db_session):
         fingerprint="aged-fp-1",
         content_hash="aged-ch-1",
         title="Aged Role",
+        status="closed",
         first_seen_at=now - timedelta(days=40),
         last_seen_at=now - timedelta(days=1),
         source_published_at=now - timedelta(days=40),
     )
-    db_session.add(aged)
+    db_session.add_all([aged_open, aged])
     await db_session.flush()
     log = NotificationLog(job_posting_id=aged.id, status="sent", channel="telegram")
     db_session.add(log)
@@ -478,6 +491,7 @@ async def test_purge_expired_jobs_and_ingestion_retention_guard(db_session):
         r.source_job_id for r in (await db_session.execute(select(JobPosting))).scalars().all()
     ]
     assert "FRESH-1" in remaining_ids
+    assert "AGED-OPEN-1" in remaining_ids
     assert "AGED-DB-1" not in remaining_ids
     # Audit log row is preserved
     refreshed_log = await db_session.get(NotificationLog, log.id)
@@ -624,3 +638,35 @@ async def test_check_now_enqueues_source_ids(api_client, db_session, monkeypatch
     body = resp.json()
     assert body["queued_source_ids"] == [company.sources[0].id]
     assert queued == [company.sources[0].id]
+
+
+@pytest.mark.asyncio
+async def test_http_response_cache_hit_and_mutation_invalidation(api_client):
+    login = await api_client.post(
+        "/api/v1/auth/login",
+        json={"username": "admin", "password": "SuperSecret123!"},
+    )
+    assert login.status_code == 200
+
+    first = await api_client.get("/api/v1/companies")
+    assert first.status_code == 200
+    assert first.headers.get("X-Cache") == "MISS"
+
+    second = await api_client.get("/api/v1/companies")
+    assert second.status_code == 200
+    assert second.headers.get("X-Cache") == "HIT"
+
+    created = await api_client.post(
+        "/api/v1/companies",
+        json={
+            "name": "CacheInvalidationCo",
+            "careers_url": "https://boards.greenhouse.io/cacheco",
+            "source_type": "greenhouse",
+        },
+    )
+    assert created.status_code == 201
+
+    after_mutation = await api_client.get("/api/v1/companies")
+    assert after_mutation.status_code == 200
+    assert after_mutation.headers.get("X-Cache") == "MISS"
+    assert any(c["name"] == "CacheInvalidationCo" for c in after_mutation.json())
