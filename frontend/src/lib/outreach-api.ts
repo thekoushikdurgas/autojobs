@@ -384,6 +384,7 @@ export const outreachApi = {
     ),
   syncOpenSearchCompanyContacts: (body: {
     company_ids?: number[] | null;
+    include_all_companies?: boolean;
     max_per_company?: number;
     verified_email_only?: boolean;
   }) =>

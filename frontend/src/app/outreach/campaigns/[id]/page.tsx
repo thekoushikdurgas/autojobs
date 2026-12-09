@@ -15,6 +15,10 @@ import {
   ShieldCheck,
   X,
 } from "lucide-react";
+import {
+  OutreachTabs,
+  QuotaMeter,
+} from "@/components/outreach/OutreachPrimitives";
 import { AppShell } from "@/components/shell/AppShell";
 import { ConfirmDialog } from "@/components/ui/overlays";
 import {
@@ -116,24 +120,35 @@ export default function CampaignDetailPage() {
     }
   }
 
-  const pendingMessages = messages.filter((m) => m.status === "needs_approval" || m.status === "draft");
+  const pendingMessages = messages.filter(
+    (m) => m.status === "needs_approval" || m.status === "draft"
+  );
+
+  const lifetimeDays = campaign?.campaign_lifetime_days || 30;
+  let elapsedDays = 0;
+  if (campaign?.started_at) {
+    const startMs = new Date(campaign.started_at).getTime();
+    if (Number.isFinite(startMs)) {
+      elapsedDays = Math.max(0, Math.min(lifetimeDays, Math.floor((Date.now() - startMs) / 86400000)));
+    }
+  }
 
   return (
     <AppShell
       title={campaign ? campaign.name : `Campaign #${params?.id}`}
       subtitle={
         campaign
-          ? `${campaign.campaign_type.replace("_", " ")} • ${campaign.sending_mode.replace("_", " ")} • ${campaign.company_names.join(", ") || "All matching"}`
+          ? `${campaign.campaign_type.replaceAll("_", " ")} • ${campaign.sending_mode.replaceAll("_", " ")} • ${campaign.company_names.join(", ") || "All matching"}`
           : undefined
       }
       actions={
         <>
           <Link href="/outreach/campaigns" className={buttonClasses("secondary", "sm")}>
-            <ArrowLeft className="w-3.5 h-3.5" />
+            <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
             Campaigns
           </Link>
           <Button type="button" variant="secondary" size="sm" onClick={() => void load()}>
-            <RefreshCw className="w-3.5 h-3.5" />
+            <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
             Refresh
           </Button>
           {campaign?.status === "draft" && (
@@ -143,10 +158,13 @@ export default function CampaignDetailPage() {
               size="sm"
               disabled={busy}
               onClick={() =>
-                void runAction(() => outreachApi.activateCampaign(campaignId), "Campaign activated with fixed 30-day window.")
+                void runAction(
+                  () => outreachApi.activateCampaign(campaignId),
+                  "Campaign activated with fixed 30-day window."
+                )
               }
             >
-              <Play className="w-3.5 h-3.5" />
+              <Play className="w-3.5 h-3.5" aria-hidden="true" />
               Activate
             </Button>
           )}
@@ -167,7 +185,7 @@ export default function CampaignDetailPage() {
                   )
                 }
               >
-                <Send className="w-3.5 h-3.5" />
+                <Send className="w-3.5 h-3.5" aria-hidden="true" />
                 {campaign.campaign_type === "job_referral" ? "Run Discovery Now" : "Generate Drafts"}
               </Button>
               <Button
@@ -175,9 +193,11 @@ export default function CampaignDetailPage() {
                 variant="secondary"
                 size="sm"
                 disabled={busy}
-                onClick={() => void runAction(() => outreachApi.pauseCampaign(campaignId), "Campaign paused.")}
+                onClick={() =>
+                  void runAction(() => outreachApi.pauseCampaign(campaignId), "Campaign paused.")
+                }
               >
-                <Pause className="w-3.5 h-3.5" />
+                <Pause className="w-3.5 h-3.5" aria-hidden="true" />
                 Pause
               </Button>
             </>
@@ -188,9 +208,11 @@ export default function CampaignDetailPage() {
               variant="primary"
               size="sm"
               disabled={busy}
-              onClick={() => void runAction(() => outreachApi.resumeCampaign(campaignId), "Campaign resumed.")}
+              onClick={() =>
+                void runAction(() => outreachApi.resumeCampaign(campaignId), "Campaign resumed.")
+              }
             >
-              <Play className="w-3.5 h-3.5" />
+              <Play className="w-3.5 h-3.5" aria-hidden="true" />
               Resume
             </Button>
           )}
@@ -205,120 +227,123 @@ export default function CampaignDetailPage() {
 
       {campaign && (
         <div className="space-y-6">
-          {/* Status + Auto-Send Governance Strip */}
-          <Card className="p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-            <div className="flex flex-wrap items-center gap-4 text-xs">
-              <div>
-                <span className="text-[var(--ink-muted)] block">Status</span>
+          {/* Unified Governance & 30d Window Card */}
+          <Card className="overflow-hidden">
+            <div className="px-5 py-3.5 border-b border-[var(--border)] bg-[var(--surface-subtle)]/50 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-3">
                 <StatusPill status={campaign.status} />
-              </div>
-              <div>
-                <span className="text-[var(--ink-muted)] block">Started</span>
-                <span className="font-mono text-[var(--ink)]">
-                  {campaign.started_at ? formatIST(campaign.started_at) : "—"}
+                <span className="text-xs font-mono text-[var(--ink-secondary)] tabular-nums">
+                  ≥{campaign.minimum_match_score}% match • ≤{campaign.max_job_age_days}d jobs • every {campaign.weekly_interval_days}d
                 </span>
               </div>
-              <div>
-                <span className="text-[var(--ink-muted)] block">Fixed Expiry (30d)</span>
-                <span className="font-mono text-[var(--ink)]">
-                  {campaign.expires_at ? formatIST(campaign.expires_at) : "Starts on activation"}
+
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                {campaign.auto_send_authorized ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="danger"
+                    disabled={busy}
+                    onClick={() =>
+                      void runAction(
+                        () => outreachApi.revokeAutoSend(campaignId),
+                        "Automatic sending revoked; queued auto-drafts downgraded to manual approval."
+                      )
+                    }
+                  >
+                    <ShieldAlert className="w-3.5 h-3.5" aria-hidden="true" />
+                    Revoke Auto-Send
+                  </Button>
+                ) : (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="secondary"
+                    disabled={busy || ["cancelled", "expired"].includes(campaign.status)}
+                    onClick={() =>
+                      void runAction(
+                        () =>
+                          outreachApi.authorizeAutoSend(campaignId, {
+                            reason: "Authorized in cockpit",
+                          }),
+                        "Explicit automatic sending authorized within daily cap."
+                      )
+                    }
+                  >
+                    <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
+                    Authorize Auto-Send
+                  </Button>
+                )}
+                {!["cancelled", "expired"].includes(campaign.status) && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => setConfirmCancel(true)}
+                  >
+                    Cancel campaign
+                  </Button>
+                )}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-[var(--border)] text-xs">
+              <div className="p-4 space-y-1">
+                <span className="text-[var(--ink-muted)] block">30-Day Window</span>
+                <QuotaMeter
+                  used={elapsedDays}
+                  limit={lifetimeDays}
+                  label={
+                    campaign.started_at
+                      ? `Day ${elapsedDays} of ${lifetimeDays}`
+                      : `Fixed ${lifetimeDays}d on activation`
+                  }
+                />
+                <span className="text-[11px] font-mono text-[var(--ink-muted)] tabular-nums block">
+                  {campaign.expires_at ? `Expires ${formatIST(campaign.expires_at)}` : "Not started"}
                 </span>
               </div>
-              <div>
-                <span className="text-[var(--ink-muted)] block">Rules</span>
-                <span className="font-mono text-[var(--ink)] tabular-nums">
-                  ≥{campaign.minimum_match_score}% • ≤{campaign.max_job_age_days}d jobs • every {campaign.weekly_interval_days}d
-                </span>
-              </div>
-              <div>
-                <span className="text-[var(--ink-muted)] block">PDF Attach</span>
-                <span className="text-[var(--ink)] font-medium">
-                  {campaign.attach_tailored_pdf ? "Tailored PDF enabled" : "Text / HTML only"}
-                </span>
-              </div>
-              <div>
+              <div className="p-4 space-y-1">
                 <span className="text-[var(--ink-muted)] block">Sender Gmails</span>
-                <span className="text-[var(--ink)] font-medium">
+                <span className="text-[var(--ink)] font-medium block truncate" title={campaign.sender_account_emails?.join(", ") || "All active Gmails"}>
                   {campaign.sender_account_emails && campaign.sender_account_emails.length > 0
                     ? campaign.sender_account_emails.join(", ")
                     : "All active Gmails (auto-balanced)"}
                 </span>
               </div>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2 shrink-0">
-              {campaign.auto_send_authorized ? (
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="danger"
-                  disabled={busy}
-                  onClick={() =>
-                    void runAction(
-                      () => outreachApi.revokeAutoSend(campaignId),
-                      "Automatic sending revoked; queued auto-drafts downgraded to manual approval."
-                    )
-                  }
-                >
-                  <ShieldAlert className="w-3.5 h-3.5" />
-                  Revoke Auto-Send
-                </Button>
-              ) : (
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="secondary"
-                  disabled={busy || ["cancelled", "expired"].includes(campaign.status)}
-                  onClick={() =>
-                    void runAction(
-                      () => outreachApi.authorizeAutoSend(campaignId, { reason: "Authorized in cockpit" }),
-                      "Explicit automatic sending authorized within daily cap."
-                    )
-                  }
-                >
-                  <ShieldCheck className="w-3.5 h-3.5" />
-                  Authorize Auto-Send
-                </Button>
-              )}
-              {!["cancelled", "expired"].includes(campaign.status) && (
-                <Button type="button" size="sm" variant="ghost" onClick={() => setConfirmCancel(true)}>
-                  Cancel campaign
-                </Button>
-              )}
+              <div className="p-4 space-y-1">
+                <span className="text-[var(--ink-muted)] block">PDF Attachment</span>
+                <span className="text-[var(--ink)] font-medium block">
+                  {campaign.attach_tailored_pdf ? "Tailored PDF enabled" : "Text / HTML only"}
+                </span>
+              </div>
+              <div className="p-4 space-y-1">
+                <span className="text-[var(--ink-muted)] block">Funnel Progress</span>
+                <span className="font-mono font-semibold text-[var(--ink)] tabular-nums block">
+                  {campaign.recipient_count} recipients • {campaign.sent_count} sent • {campaign.replied_count} replies
+                </span>
+              </div>
             </div>
           </Card>
 
-          {/* Tabs */}
-          <div className="flex flex-wrap items-center gap-2 border-b border-[var(--border)] pb-2">
-            {(
-              [
-                ["queue", `Messages & Approvals (${messages.length})`],
-                ["jobs", `Qualifying Jobs (${matches.length})`],
-                ["recipients", `Recipients & Outcomes (${recipients.length})`],
-                ["audit", `Runs & Audit (${runs.length})`],
-              ] as const
-            ).map(([k, label]) => (
-              <button
-                key={k}
-                type="button"
-                onClick={() => setTab(k)}
-                className={`px-3 py-1.5 rounded-[var(--radius-sm)] text-xs font-medium transition-colors ${
-                  tab === k
-                    ? "bg-[var(--signal)] text-white"
-                    : "text-[var(--ink-secondary)] hover:bg-[var(--surface-subtle)]"
-                }`}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
+          <OutreachTabs
+            ariaLabel="Campaign workspace sections"
+            activeKey={tab}
+            onChange={setTab}
+            items={[
+              { key: "queue", label: `Messages & Approvals (${messages.length})` },
+              { key: "jobs", label: `Qualifying Jobs (${matches.length})` },
+              { key: "recipients", label: `Recipients & Outcomes (${recipients.length})` },
+              { key: "audit", label: `Runs & Audit (${runs.length})` },
+            ]}
+          />
 
           {/* Tab 1: Approval & Delivery Queue */}
           {tab === "queue" && (
             <Card>
               <CardHeader
                 title="Message Approval & Delivery Queue"
-                description="Review, edit, approve, or send each draft through the pre-send policy & suppression gate."
+                description="Review, edit, approve, or deliver each draft through the pre-send policy & suppression gate"
                 action={
                   pendingMessages.length > 0 && (
                     <Button
@@ -333,7 +358,7 @@ export default function CampaignDetailPage() {
                         )
                       }
                     >
-                      <CheckCheck className="w-3.5 h-3.5" />
+                      <CheckCheck className="w-3.5 h-3.5" aria-hidden="true" />
                       Approve all pending ({pendingMessages.length})
                     </Button>
                   )
@@ -351,7 +376,7 @@ export default function CampaignDetailPage() {
                     return (
                       <div key={m.id} className="p-5 space-y-3">
                         <div className="flex flex-wrap items-start justify-between gap-3">
-                          <div className="space-y-1">
+                          <div className="space-y-1 min-w-0">
                             <div className="flex flex-wrap items-center gap-2">
                               <span className="font-semibold text-sm text-[var(--ink)]">
                                 To: {m.recipient_name || m.recipient_email}
@@ -386,7 +411,7 @@ export default function CampaignDetailPage() {
                             )}
                           </div>
 
-                          <div className="flex flex-wrap items-center gap-2">
+                          <div className="flex flex-wrap items-center gap-2 shrink-0">
                             {!["sent", "sending", "cancelled"].includes(m.status) && !isEditing && (
                               <Button
                                 type="button"
@@ -408,10 +433,13 @@ export default function CampaignDetailPage() {
                                 variant="primary"
                                 disabled={busy}
                                 onClick={() =>
-                                  void runAction(() => outreachApi.approveMessage(m.id), `Approved draft #${m.id}.`)
+                                  void runAction(
+                                    () => outreachApi.approveMessage(m.id),
+                                    `Approved draft #${m.id}.`
+                                  )
                                 }
                               >
-                                <Check className="w-3.5 h-3.5" />
+                                <Check className="w-3.5 h-3.5" aria-hidden="true" />
                                 Approve
                               </Button>
                             )}
@@ -422,10 +450,13 @@ export default function CampaignDetailPage() {
                                 variant="primary"
                                 disabled={busy}
                                 onClick={() =>
-                                  void runAction(() => outreachApi.sendMessage(m.id), `Delivered message #${m.id} via Gmail SMTP.`)
+                                  void runAction(
+                                    () => outreachApi.sendMessage(m.id),
+                                    `Delivered message #${m.id} via Gmail SMTP.`
+                                  )
                                 }
                               >
-                                <Send className="w-3.5 h-3.5" />
+                                <Send className="w-3.5 h-3.5" aria-hidden="true" />
                                 Send now
                               </Button>
                             )}
@@ -436,10 +467,13 @@ export default function CampaignDetailPage() {
                                 variant="ghost"
                                 disabled={busy}
                                 onClick={() =>
-                                  void runAction(() => outreachApi.rejectMessage(m.id), `Rejected message #${m.id}.`)
+                                  void runAction(
+                                    () => outreachApi.rejectMessage(m.id),
+                                    `Rejected message #${m.id}.`
+                                  )
                                 }
                               >
-                                <X className="w-3.5 h-3.5" />
+                                <X className="w-3.5 h-3.5" aria-hidden="true" />
                                 Reject
                               </Button>
                             )}
@@ -460,7 +494,12 @@ export default function CampaignDetailPage() {
                               aria-label="Edit email body"
                             />
                             <div className="flex justify-end gap-2">
-                              <Button type="button" size="sm" variant="secondary" onClick={() => setEditingMsgId(null)}>
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="secondary"
+                                onClick={() => setEditingMsgId(null)}
+                              >
                                 Cancel
                               </Button>
                               <Button
@@ -470,7 +509,11 @@ export default function CampaignDetailPage() {
                                 onClick={() => {
                                   setEditingMsgId(null);
                                   void runAction(
-                                    () => outreachApi.editMessage(m.id, { subject: editSubject, body_text: editBody }),
+                                    () =>
+                                      outreachApi.editMessage(m.id, {
+                                        subject: editSubject,
+                                        body_text: editBody,
+                                      }),
                                     "Saved edits (re-approval applied)."
                                   );
                                 }}
@@ -480,14 +523,22 @@ export default function CampaignDetailPage() {
                             </div>
                           </div>
                         ) : (
-                          <div className="rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--canvas)] p-3 text-xs space-y-1.5">
+                          <div className="rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--canvas)]/70 p-4 text-xs space-y-2">
                             <div className="font-semibold text-[var(--ink)]">{m.subject}</div>
-                            <pre className="whitespace-pre-wrap font-sans text-[var(--ink-secondary)] leading-relaxed">
+                            <pre className="whitespace-pre-wrap font-sans text-[var(--ink-secondary)] leading-relaxed max-w-[70ch]">
                               {m.body_text}
                             </pre>
                             {m.fact_refs_json.length > 0 && (
-                              <div className="text-[11px] font-mono text-[var(--ink-muted)] pt-1 border-t border-[var(--border)]">
-                                Grounded facts: {m.fact_refs_json.join(", ")}
+                              <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-[var(--border)]">
+                                <span className="text-[11px] text-[var(--ink-muted)] mr-1">Facts:</span>
+                                {m.fact_refs_json.map((ref) => (
+                                  <span
+                                    key={ref}
+                                    className="px-1.5 py-0.5 rounded bg-[var(--surface)] border border-[var(--border)] font-mono text-[10px] text-[var(--ink-muted)]"
+                                  >
+                                    {ref}
+                                  </span>
+                                ))}
                               </div>
                             )}
                           </div>
@@ -505,7 +556,7 @@ export default function CampaignDetailPage() {
             <Card className="overflow-hidden">
               <CardHeader
                 title={<span id={tableTitleId}>Evaluated Jobs ({matches.length})</span>}
-                description="Historical & active job snapshots evaluated against the ≥65% match & ≤30-day age rule"
+                description="Historical and active job snapshots evaluated against the ≥65% match & ≤30-day age rule"
               />
               {matches.length === 0 ? (
                 <EmptyState title="No jobs evaluated yet" />
@@ -547,7 +598,10 @@ export default function CampaignDetailPage() {
                                 size="sm"
                                 variant="ghost"
                                 onClick={() =>
-                                  void runAction(() => outreachApi.excludeCampaignMatch(campaignId, jm.id), "Excluded job from future selections.")
+                                  void runAction(
+                                    () => outreachApi.excludeCampaignMatch(campaignId, jm.id),
+                                    "Excluded job from future selections."
+                                  )
                                 }
                               >
                                 Exclude
@@ -567,7 +621,10 @@ export default function CampaignDetailPage() {
           {tab === "recipients" && (
             <div className="space-y-6">
               <Card className="overflow-hidden">
-                <CardHeader title="Campaign Recipients" description="One active outreach per verified employee per cooldown window" />
+                <CardHeader
+                  title="Campaign Recipients"
+                  description="One active outreach per verified employee per cooldown window"
+                />
                 {recipients.length === 0 ? (
                   <EmptyState title="No recipients paired yet" />
                 ) : (
@@ -593,10 +650,10 @@ export default function CampaignDetailPage() {
                               {r.selected_job_title_snapshot || "—"} ({r.company_name || "—"})
                             </td>
                             <td className="px-4 py-2.5"><StatusPill status={r.status} /></td>
-                            <td className="px-4 py-2.5 text-xs font-mono text-[var(--ink-muted)]">
+                            <td className="px-4 py-2.5 text-xs font-mono text-[var(--ink-muted)] tabular-nums">
                               {r.last_contacted_at ? formatIST(r.last_contacted_at) : "—"}
                             </td>
-                            <td className="px-4 py-2.5 text-xs font-mono text-[var(--ink-muted)]">
+                            <td className="px-4 py-2.5 text-xs font-mono text-[var(--ink-muted)] tabular-nums">
                               {r.reply_received_at ? formatIST(r.reply_received_at) : "None"}
                             </td>
                           </tr>
@@ -608,7 +665,10 @@ export default function CampaignDetailPage() {
               </Card>
 
               <Card>
-                <CardHeader title={`Outcomes (${outcomes.length})`} description="Log referral submissions, interviews, or recruiter handoffs (auto-stops remaining follow-ups)" />
+                <CardHeader
+                  title={`Outcomes (${outcomes.length})`}
+                  description="Log referral submissions, interviews, or recruiter handoffs (auto-stops remaining follow-ups)"
+                />
                 <div className="p-5 space-y-4">
                   <form
                     onSubmit={(e) => {
@@ -654,7 +714,7 @@ export default function CampaignDetailPage() {
                       aria-label="Outcome notes"
                       value={outcomeNotes}
                       onChange={(e) => setOutcomeNotes(e.target.value)}
-                      placeholder="Optional notes or req link..."
+                      placeholder="Optional notes or req link…"
                     />
                     <Button type="submit" variant="primary" disabled={busy}>
                       Record outcome
@@ -665,11 +725,11 @@ export default function CampaignDetailPage() {
                     {outcomes.map((o) => (
                       <div key={o.id} className="flex items-center justify-between border-b border-[var(--border)] pb-2">
                         <div>
-                          <span className="font-semibold text-[var(--ink)]">{o.outcome_type.replace("_", " ")}</span>{" "}
+                          <span className="font-semibold text-[var(--ink)]">{o.outcome_type.replaceAll("_", " ")}</span>{" "}
                           <span className="text-[var(--ink-muted)]">({o.source})</span>
                           {o.notes && <span className="ml-2 text-[var(--ink-secondary)]">— {o.notes}</span>}
                         </div>
-                        <span className="font-mono text-[var(--ink-muted)]">{formatIST(o.occurred_at)}</span>
+                        <span className="font-mono text-[var(--ink-muted)] tabular-nums">{formatIST(o.occurred_at)}</span>
                       </div>
                     ))}
                   </div>
@@ -683,20 +743,20 @@ export default function CampaignDetailPage() {
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
               <Card>
                 <CardHeader title="Weekly Discovery Runs" />
-                <div className="p-4 space-y-2 text-xs">
+                <div className="divide-y divide-[var(--border)] text-xs">
                   {runs.length === 0 ? (
-                    <p className="text-[var(--ink-muted)]">No runs executed yet.</p>
+                    <div className="p-4 text-[var(--ink-muted)]">No runs executed yet.</div>
                   ) : (
                     runs.map((r) => (
-                      <div key={r.id} className="rounded border border-[var(--border)] p-3 space-y-1">
-                        <div className="flex justify-between">
+                      <div key={r.id} className="p-4 space-y-1">
+                        <div className="flex justify-between items-center">
                           <span className="font-semibold">{r.run_type} #{r.id}</span>
                           <StatusPill status={r.status} />
                         </div>
-                        <div className="font-mono text-[var(--ink-muted)]">
+                        <div className="font-mono text-[var(--ink-muted)] tabular-nums">
                           Scanned {r.jobs_scanned} jobs → {r.jobs_eligible} eligible → {r.messages_created} drafts ({r.messages_blocked} blocked)
                         </div>
-                        <div className="text-[var(--ink-muted)]">{formatIST(r.started_at)}</div>
+                        <div className="text-[var(--ink-muted)] tabular-nums">{formatIST(r.started_at)}</div>
                       </div>
                     ))
                   )}
@@ -707,10 +767,10 @@ export default function CampaignDetailPage() {
                 <CardHeader title="Campaign Audit Trail" />
                 <div className="p-4 space-y-2 text-xs max-h-96 overflow-y-auto">
                   {audit.map((a) => (
-                    <div key={a.id} className="border-b border-[var(--border)] pb-2">
+                    <div key={a.id} className="border-b border-[var(--border)] pb-2 last:border-0">
                       <div className="font-mono text-[var(--signal)]">{a.event_type}</div>
                       <div className="text-[var(--ink)]">{a.summary}</div>
-                      <div className="text-[var(--ink-muted)]">{formatIST(a.created_at)}</div>
+                      <div className="text-[var(--ink-muted)] tabular-nums">{formatIST(a.created_at)}</div>
                     </div>
                   ))}
                 </div>
@@ -725,7 +785,10 @@ export default function CampaignDetailPage() {
         onClose={() => setConfirmCancel(false)}
         onConfirm={() => {
           setConfirmCancel(false);
-          void runAction(() => outreachApi.cancelCampaign(campaignId), "Campaign cancelled and unsent work halted.");
+          void runAction(
+            () => outreachApi.cancelCampaign(campaignId),
+            "Campaign cancelled and unsent work halted."
+          );
         }}
         title="Cancel this campaign?"
         description="Cancels all pending drafts and scheduled follow-ups while keeping sent history and outcomes intact."

@@ -1,7 +1,18 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Eye, EyeOff, RefreshCw, Save, Send, Trash2 } from "lucide-react";
+import {
+  Bell,
+  Eye,
+  EyeOff,
+  Mail,
+  RefreshCw,
+  Save,
+  Send,
+  SlidersHorizontal,
+  Sparkles,
+  Trash2,
+} from "lucide-react";
 import { toast } from "sonner";
 import { AppShell } from "@/components/shell/AppShell";
 import { ForgeLLMSettingsCard } from "@/components/forge/ForgeLLMSettingsCard";
@@ -22,8 +33,26 @@ import { ApiError, apiFetch } from "@/lib/api";
 import { useAuthOrFetch } from "@/lib/auth";
 import type { AppSettings } from "@/lib/types";
 
+type SettingsTab = "monitoring" | "telegram" | "llm" | "gmail";
+
+const SETTINGS_TABS: Array<{
+  id: SettingsTab;
+  label: string;
+  icon: typeof SlidersHorizontal;
+}> = [
+  { id: "monitoring", label: "Monitoring & Scoring", icon: SlidersHorizontal },
+  { id: "telegram", label: "Telegram", icon: Bell },
+  { id: "llm", label: "Resume Forge LLM", icon: Sparkles },
+  { id: "gmail", label: "Gmail Accounts", icon: Mail },
+];
+
+function isSettingsTab(value: string | null): value is SettingsTab {
+  return SETTINGS_TABS.some((t) => t.id === value);
+}
+
 export default function SettingsPage() {
   const { isAdmin } = useAuthOrFetch();
+  const [activeTab, setActiveTab] = useState<SettingsTab>("monitoring");
   const [cfg, setCfg] = useState<AppSettings | null>(null);
   const [loadErr, setLoadErr] = useState<string | null>(null);
   const [customLocText, setCustomLocText] = useState("");
@@ -34,6 +63,20 @@ export default function SettingsPage() {
   const [clearingTelegram, setClearingTelegram] = useState(false);
   const [confirmClearTg, setConfirmClearTg] = useState(false);
   const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    const param = new URLSearchParams(window.location.search).get("tab");
+    if (isSettingsTab(param)) {
+      setActiveTab(param);
+    }
+  }, []);
+
+  function selectTab(tab: SettingsTab) {
+    setActiveTab(tab);
+    const url = new URL(window.location.href);
+    url.searchParams.set("tab", tab);
+    window.history.replaceState(null, "", url.toString());
+  }
 
   useEffect(() => {
     apiFetch<AppSettings>("/api/v1/settings")
@@ -156,140 +199,216 @@ export default function SettingsPage() {
     : 1;
   const weightSumValid = Math.abs(weightSum - 1.0) <= 0.01;
 
+  const activeTabMeta = SETTINGS_TABS.find((t) => t.id === activeTab);
+
+  function handleTabKeyDown(e: React.KeyboardEvent, idx: number) {
+    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+    e.preventDefault();
+    const nextIdx =
+      e.key === "ArrowRight"
+        ? (idx + 1) % SETTINGS_TABS.length
+        : (idx - 1 + SETTINGS_TABS.length) % SETTINGS_TABS.length;
+    const nextTab = SETTINGS_TABS[nextIdx];
+    selectTab(nextTab.id);
+    document.getElementById(`settings-tab-${nextTab.id}`)?.focus();
+  }
+
+  const headerTabs = (
+    <div
+      role="tablist"
+      aria-label="Settings sections"
+      className="flex items-center gap-1 overflow-x-auto -mb-px"
+    >
+      {SETTINGS_TABS.map((tab, idx) => {
+        const Icon = tab.icon;
+        const selected = activeTab === tab.id;
+        return (
+          <button
+            key={tab.id}
+            id={`settings-tab-${tab.id}`}
+            type="button"
+            role="tab"
+            aria-selected={selected}
+            aria-controls={`settings-panel-${tab.id}`}
+            tabIndex={selected ? 0 : -1}
+            onClick={() => selectTab(tab.id)}
+            onKeyDown={(e) => handleTabKeyDown(e, idx)}
+            className={`inline-flex items-center gap-2 px-3.5 py-2.5 text-[13px] font-medium whitespace-nowrap border-b-2 transition-colors duration-150 cursor-pointer ${
+              selected
+                ? "border-[var(--signal)] text-[var(--ink)]"
+                : "border-transparent text-[var(--ink-muted)] hover:text-[var(--ink)] hover:border-[var(--border-strong)]"
+            }`}
+          >
+            <Icon
+              className={`w-3.5 h-3.5 shrink-0 ${
+                selected ? "text-[var(--signal)]" : "text-[var(--ink-muted)]"
+              }`}
+              aria-hidden="true"
+            />
+            <span>{tab.label}</span>
+          </button>
+        );
+      })}
+    </div>
+  );
+
   return (
     <AppShell
       title="Settings"
       subtitle="Configure monitoring interval, location policy, match threshold, and scoring weights"
+      tabs={headerTabs}
     >
-      <div className="max-w-3xl space-y-6">
-        {loadErr && <StatusBanner tone="danger">{loadErr}</StatusBanner>}
+      <div className="w-full space-y-6">
+        {(activeTab === "monitoring" || activeTab === "telegram") && (
+          <div
+            role="tabpanel"
+            id={`settings-panel-${activeTab}`}
+            aria-labelledby={`settings-tab-${activeTabMeta?.id}`}
+            className="w-full space-y-6"
+          >
+            {loadErr && <StatusBanner tone="danger">{loadErr}</StatusBanner>}
 
-        {!cfg && !loadErr ? (
-          <div className="space-y-6">
-            {Array.from({ length: 3 }).map((_, idx) => (
-              <Card key={idx} className="p-6 space-y-4">
-                <Skeleton className="h-5 w-48" />
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                  <Skeleton className="h-10 w-full" />
-                  <Skeleton className="h-10 w-full" />
-                  <Skeleton className="h-10 w-full" />
-                </div>
-              </Card>
-            ))}
-          </div>
-        ) : (
-          cfg && (
-            <form onSubmit={handleSave} className="space-y-6">
-              <Card>
-                <CardHeader
-                  title={isAdmin ? "Monitoring and thresholds" : "Matching and alert preferences"}
-                  description={
-                    isAdmin
-                      ? "Polling cadence, match alert threshold, and closure confirmation policy"
-                      : "Your personal match alert threshold, timezone, and notification preferences"
-                  }
-                />
-                <div className="p-6 space-y-4">
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                    {isAdmin && (
-                      <div>
-                        <FieldLabel htmlFor="set-interval">Global interval (seconds)</FieldLabel>
-                        <Input
-                          id="set-interval"
-                          type="number"
-                          min={60}
-                          max={86400}
-                          value={cfg.monitoring_interval_seconds}
-                          onChange={(e) =>
-                            setCfg({ ...cfg, monitoring_interval_seconds: Number(e.target.value) })
-                          }
-                          className="tabular-nums"
-                        />
-                      </div>
-                    )}
-                    <div>
-                      <FieldLabel htmlFor="set-threshold">Match threshold (%)</FieldLabel>
-                      <Input
-                        id="set-threshold"
-                        type="number"
-                        min={0}
-                        max={100}
-                        value={cfg.match_threshold}
-                        onChange={(e) =>
-                          setCfg({ ...cfg, match_threshold: Number(e.target.value) })
-                        }
-                        className="tabular-nums"
-                      />
+            {!cfg && !loadErr ? (
+              <div className="space-y-6">
+                {Array.from({ length: 2 }).map((_, idx) => (
+                  <Card key={idx} className="p-6 space-y-4">
+                    <Skeleton className="h-5 w-48" />
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                      <Skeleton className="h-10 w-full" />
+                      <Skeleton className="h-10 w-full" />
+                      <Skeleton className="h-10 w-full" />
                     </div>
-                    {isAdmin ? (
-                      <div>
-                        <FieldLabel htmlFor="set-closure">Closure confirm runs</FieldLabel>
-                        <Input
-                          id="set-closure"
-                          type="number"
-                          min={1}
-                          max={20}
-                          value={cfg.closure_confirmation_runs}
-                          onChange={(e) =>
-                            setCfg({ ...cfg, closure_confirmation_runs: Number(e.target.value) })
+                  </Card>
+                ))}
+              </div>
+            ) : (
+              cfg && (
+                <form onSubmit={handleSave} className="w-full space-y-6">
+                  {activeTab === "monitoring" && (
+                    <>
+                      <Card>
+                        <CardHeader
+                          title={isAdmin ? "Monitoring and thresholds" : "Matching and alert preferences"}
+                          description={
+                            isAdmin
+                              ? "Polling cadence, match alert threshold, and closure confirmation policy"
+                              : "Your personal match alert threshold and display timezone"
                           }
-                          className="tabular-nums"
                         />
-                      </div>
-                    ) : (
-                      <div>
-                        <FieldLabel htmlFor="set-tz">Display timezone (IANA)</FieldLabel>
-                        <Input
-                          id="set-tz"
-                          value={cfg.display_timezone}
-                          onChange={(e) => setCfg({ ...cfg, display_timezone: e.target.value })}
-                          placeholder="Asia/Kolkata"
-                          className="font-mono text-xs"
-                        />
-                      </div>
-                    )}
-                  </div>
-                  <label className="flex items-center gap-2.5 text-sm text-[var(--ink-secondary)] cursor-pointer select-none">
-                    <input
-                      type="checkbox"
-                      checked={cfg.notify_on_material_update}
-                      onChange={(e) =>
-                        setCfg({ ...cfg, notify_on_material_update: e.target.checked })
-                      }
-                      className="accent-[var(--signal)] w-4 h-4"
-                    />
-                    Send Telegram alert on material job-description updates
-                  </label>
-                  <label className="flex items-center gap-2.5 text-sm text-[var(--ink-secondary)] cursor-pointer select-none">
-                    <input
-                      type="checkbox"
-                      checked={cfg.notify_on_tailoring_complete ?? true}
-                      onChange={(e) =>
-                        setCfg({ ...cfg, notify_on_tailoring_complete: e.target.checked })
-                      }
-                      className="accent-[var(--signal)] w-4 h-4"
-                    />
-                    Send tailored resume PDF &amp; LaTeX (.tex) to Telegram when a tailoring run finishes
-                  </label>
-                  {isAdmin && (
-                    <label className="flex items-center gap-2.5 text-sm text-[var(--ink-secondary)] cursor-pointer select-none">
-                      <input
-                        type="checkbox"
-                        checked={cfg.telegram_bot_commands_enabled ?? true}
-                        onChange={(e) =>
-                          setCfg({ ...cfg, telegram_bot_commands_enabled: e.target.checked })
-                        }
-                        className="accent-[var(--signal)] w-4 h-4"
-                      />
-                      Enable interactive Telegram bot commands (/latest, /search, /job &lt;id&gt;, /tailor &lt;id&gt;, /status)
-                    </label>
+                        <div className="p-6">
+                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                            {isAdmin && (
+                              <div>
+                                <FieldLabel htmlFor="set-interval">Global interval (seconds)</FieldLabel>
+                                <Input
+                                  id="set-interval"
+                                  type="number"
+                                  min={60}
+                                  max={86400}
+                                  value={cfg.monitoring_interval_seconds}
+                                  onChange={(e) =>
+                                    setCfg({ ...cfg, monitoring_interval_seconds: Number(e.target.value) })
+                                  }
+                                  className="tabular-nums"
+                                />
+                              </div>
+                            )}
+                            <div>
+                              <FieldLabel htmlFor="set-threshold">Match threshold (%)</FieldLabel>
+                              <Input
+                                id="set-threshold"
+                                type="number"
+                                min={0}
+                                max={100}
+                                value={cfg.match_threshold}
+                                onChange={(e) =>
+                                  setCfg({ ...cfg, match_threshold: Number(e.target.value) })
+                                }
+                                className="tabular-nums"
+                              />
+                            </div>
+                            {isAdmin ? (
+                              <div>
+                                <FieldLabel htmlFor="set-closure">Closure confirm runs</FieldLabel>
+                                <Input
+                                  id="set-closure"
+                                  type="number"
+                                  min={1}
+                                  max={20}
+                                  value={cfg.closure_confirmation_runs}
+                                  onChange={(e) =>
+                                    setCfg({ ...cfg, closure_confirmation_runs: Number(e.target.value) })
+                                  }
+                                  className="tabular-nums"
+                                />
+                              </div>
+                            ) : (
+                              <div>
+                                <FieldLabel htmlFor="set-tz">Display timezone (IANA)</FieldLabel>
+                                <Input
+                                  id="set-tz"
+                                  value={cfg.display_timezone}
+                                  onChange={(e) => setCfg({ ...cfg, display_timezone: e.target.value })}
+                                  placeholder="Asia/Kolkata"
+                                  className="font-mono text-xs"
+                                />
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      </Card>
+                    </>
                   )}
-                </div>
-              </Card>
 
-              <Card>
-                <CardHeader
-                  title="Telegram bot configuration"
+                  {activeTab === "telegram" && (
+                    <>
+                      <Card>
+                        <CardHeader
+                          title="Telegram alerts & bot commands"
+                          description="Control which events trigger Telegram notifications and interactive bot commands"
+                        />
+                        <div className="p-6 space-y-3">
+                          <label className="flex items-center gap-2.5 text-sm text-[var(--ink-secondary)] cursor-pointer select-none">
+                            <input
+                              type="checkbox"
+                              checked={cfg.notify_on_material_update}
+                              onChange={(e) =>
+                                setCfg({ ...cfg, notify_on_material_update: e.target.checked })
+                              }
+                              className="accent-[var(--signal)] w-4 h-4"
+                            />
+                            Send Telegram alert on material job-description updates
+                          </label>
+                          <label className="flex items-center gap-2.5 text-sm text-[var(--ink-secondary)] cursor-pointer select-none">
+                            <input
+                              type="checkbox"
+                              checked={cfg.notify_on_tailoring_complete ?? true}
+                              onChange={(e) =>
+                                setCfg({ ...cfg, notify_on_tailoring_complete: e.target.checked })
+                              }
+                              className="accent-[var(--signal)] w-4 h-4"
+                            />
+                            Send tailored resume PDF &amp; LaTeX (.tex) to Telegram when a tailoring run finishes
+                          </label>
+                          {isAdmin && (
+                            <label className="flex items-center gap-2.5 text-sm text-[var(--ink-secondary)] cursor-pointer select-none">
+                              <input
+                                type="checkbox"
+                                checked={cfg.telegram_bot_commands_enabled ?? true}
+                                onChange={(e) =>
+                                  setCfg({ ...cfg, telegram_bot_commands_enabled: e.target.checked })
+                                }
+                                className="accent-[var(--signal)] w-4 h-4"
+                              />
+                              Enable interactive Telegram bot commands (/latest, /search, /job &lt;id&gt;, /tailor &lt;id&gt;, /status)
+                            </label>
+                          )}
+                        </div>
+                      </Card>
+
+                      <Card>
+                        <CardHeader
+                          title="Telegram bot configuration"
                   description="Configure TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID for instant job alerts (encrypted at rest; overrides .env)"
                   action={
                     <StatusPill
@@ -400,11 +519,15 @@ export default function SettingsPage() {
                       )}
                   </div>
                 </div>
-              </Card>
+                      </Card>
+                    </>
+                  )}
 
-              <Card>
-                <CardHeader
-                  title="Weighted scoring formula"
+                  {activeTab === "monitoring" && (
+                    <>
+                      <Card>
+                        <CardHeader
+                          title="Weighted scoring formula"
                   description="Weights must sum to 1.00 (location is evaluated separately before scoring)"
                   action={
                     <StatusPill
@@ -439,7 +562,7 @@ export default function SettingsPage() {
                 </div>
               </Card>
 
-              {isAdmin && (
+              {activeTab === "monitoring" && isAdmin && (
               <Card>
                 <CardHeader
                   title="Location filter policy"
@@ -535,23 +658,48 @@ export default function SettingsPage() {
                 </div>
               </Card>
               )}
+                    </>
+                  )}
 
-              <div className="flex flex-wrap items-center gap-3">
-                <Button type="submit" variant="primary" disabled={!weightSumValid || saving}>
-                  <Save className="w-4 h-4" />
-                  {saving ? "Saving..." : "Save settings"}
-                </Button>
-                <Button type="button" variant="secondary" onClick={handleRescore}>
-                  <RefreshCw className="w-4 h-4" />
-                  Re-score open jobs
-                </Button>
-              </div>
-            </form>
-          )
+                  <div className="flex flex-wrap items-center gap-3">
+                    <Button type="submit" variant="primary" disabled={!weightSumValid || saving}>
+                      <Save className="w-4 h-4" />
+                      {saving ? "Saving..." : "Save settings"}
+                    </Button>
+                    {activeTab === "monitoring" && (
+                      <Button type="button" variant="secondary" onClick={handleRescore}>
+                        <RefreshCw className="w-4 h-4" />
+                        Re-score open jobs
+                      </Button>
+                    )}
+                  </div>
+                </form>
+              )
+            )}
+          </div>
         )}
 
-        <ForgeLLMSettingsCard />
-        <GmailAccountsCard />
+        {activeTab === "llm" && (
+          <div
+            role="tabpanel"
+            id="settings-panel-llm"
+            aria-labelledby="settings-tab-llm"
+            className="w-full"
+          >
+            <ForgeLLMSettingsCard />
+          </div>
+        )}
+
+        {activeTab === "gmail" && (
+          <div
+            role="tabpanel"
+            id="settings-panel-gmail"
+            aria-labelledby="settings-tab-gmail"
+            className="w-full"
+          >
+            <GmailAccountsCard />
+          </div>
+        )}
       </div>
 
       <ConfirmDialog

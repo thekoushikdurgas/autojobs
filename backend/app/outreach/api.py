@@ -2153,6 +2153,7 @@ async def opensearch_sync_company_contacts_endpoint(
             db,
             owner_id=user.id,
             company_ids=payload.company_ids,
+            include_all_companies=payload.include_all_companies,
             max_per_company=payload.max_per_company,
             verified_email_only=payload.verified_email_only,
         )

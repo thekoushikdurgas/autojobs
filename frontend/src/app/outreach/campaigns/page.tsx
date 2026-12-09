@@ -9,9 +9,11 @@ import {
   Card,
   CardHeader,
   EmptyState,
+  Input,
   Select,
   StatusBanner,
   StatusPill,
+  TableSkeleton,
   buttonClasses,
 } from "@/components/ui/primitives";
 import { ApiError } from "@/lib/api";
@@ -23,6 +25,7 @@ export default function CampaignsListPage() {
   const [campaigns, setCampaigns] = useState<OutreachCampaign[]>([]);
   const [statusFilter, setStatusFilter] = useState("");
   const [typeFilter, setTypeFilter] = useState("");
+  const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(true);
   const [banner, setBanner] = useState<{ tone: "ok" | "danger" | "info"; text: string } | null>(null);
   const tableTitleId = useId();
@@ -69,18 +72,30 @@ export default function CampaignsListPage() {
     }
   }
 
+  const visibleCampaigns = search.trim()
+    ? campaigns.filter((c) => {
+        const q = search.trim().toLowerCase();
+        return (
+          c.name.toLowerCase().includes(q) ||
+          c.company_names.some((cn) => cn.toLowerCase().includes(q))
+        );
+      })
+    : campaigns;
+
+  const hasFilter = Boolean(statusFilter || typeFilter || search.trim());
+
   return (
     <AppShell
       title="Outreach Campaigns"
       subtitle="Manage 30-day Job Referral cycles, Networking, Warm Outreach, Cold Outreach, and Partnerships"
       actions={
         <>
-          <Button type="button" variant="secondary" size="sm" onClick={() => void load()}>
-            <RefreshCw className="w-3.5 h-3.5" />
+          <Button type="button" variant="secondary" size="sm" onClick={() => void load()} disabled={loading}>
+            <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} aria-hidden="true" />
             Refresh
           </Button>
           <Link href="/outreach/campaigns/new" className={buttonClasses("primary", "sm")}>
-            <Plus className="w-3.5 h-3.5" />
+            <Plus className="w-3.5 h-3.5" aria-hidden="true" />
             New campaign
           </Link>
         </>
@@ -94,14 +109,24 @@ export default function CampaignsListPage() {
 
       <Card className="overflow-hidden">
         <CardHeader
-          title={<span id={tableTitleId}>All Campaigns ({campaigns.length})</span>}
+          title={<span id={tableTitleId}>All Campaigns ({visibleCampaigns.length})</span>}
           action={
             <div className="flex flex-wrap items-center gap-2">
+              <div role="search">
+                <Input
+                  type="search"
+                  aria-label="Filter campaigns by name or company"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="Search campaigns…"
+                  className="w-48 h-9 text-xs"
+                />
+              </div>
               <Select
                 aria-label="Filter by status"
                 value={statusFilter}
                 onChange={(e) => setStatusFilter(e.target.value)}
-                className="w-36"
+                className="w-36 h-9 text-xs"
               >
                 <option value="">All statuses</option>
                 <option value="draft">Draft</option>
@@ -114,7 +139,7 @@ export default function CampaignsListPage() {
                 aria-label="Filter by type"
                 value={typeFilter}
                 onChange={(e) => setTypeFilter(e.target.value)}
-                className="w-44"
+                className="w-44 h-9 text-xs"
               >
                 <option value="">All types</option>
                 <option value="job_referral">Job Referral</option>
@@ -128,22 +153,24 @@ export default function CampaignsListPage() {
         />
 
         {loading && campaigns.length === 0 ? (
-          <div className="p-6 text-xs text-[var(--ink-muted)]">Loading campaigns…</div>
-        ) : campaigns.length === 0 ? (
+          <div className="responsive-table-wrap">
+            <table className="w-full text-sm">
+              <tbody>
+                <TableSkeleton rows={4} cols={6} />
+              </tbody>
+            </table>
+          </div>
+        ) : visibleCampaigns.length === 0 ? (
           <EmptyState
-            title={
-              statusFilter || typeFilter
-                ? "No campaigns match this filter"
-                : "No outreach campaigns yet"
-            }
+            title={hasFilter ? "No campaigns match this filter" : "No outreach campaigns yet"}
             description={
-              statusFilter || typeFilter
-                ? "Try clearing your active status or workflow filters to see all campaigns."
-                : "Create a new campaign to match high-scoring open roles with verified company contacts across your Gmail pool."
+              hasFilter
+                ? "Try clearing your active filters to see all campaigns."
+                : "Create a campaign to match qualifying roles (>= 65% score, <= 30d old) and balance sending across your connected Gmail accounts."
             }
             action={
               <div className="flex items-center gap-2">
-                {(statusFilter || typeFilter) && (
+                {hasFilter && (
                   <Button
                     type="button"
                     variant="secondary"
@@ -151,13 +178,14 @@ export default function CampaignsListPage() {
                     onClick={() => {
                       setStatusFilter("");
                       setTypeFilter("");
+                      setSearch("");
                     }}
                   >
                     Clear filters
                   </Button>
                 )}
                 <Link href="/outreach/campaigns/new" className={buttonClasses("primary", "sm")}>
-                  <Plus className="w-3.5 h-3.5" />
+                  <Plus className="w-3.5 h-3.5" aria-hidden="true" />
                   Create campaign
                 </Link>
               </div>
@@ -169,40 +197,47 @@ export default function CampaignsListPage() {
               <thead>
                 <tr className="border-b border-[var(--border)] bg-[var(--surface-subtle)] text-left text-xs font-medium text-[var(--ink-secondary)]">
                   <th scope="col" className="px-4 py-3">Campaign</th>
-                  <th scope="col" className="px-4 py-3">Type</th>
-                  <th scope="col" className="px-4 py-3">Sending Mode</th>
+                  <th scope="col" className="px-4 py-3">Workflow &amp; Mode</th>
+                  <th scope="col" className="px-4 py-3">Sender Gmails</th>
                   <th scope="col" className="px-4 py-3">Status</th>
-                  <th scope="col" className="px-4 py-3">Recipients / Pending / Sent</th>
+                  <th scope="col" className="px-4 py-3">Recip / Pend / Sent</th>
                   <th scope="col" className="px-4 py-3">Expires (IST)</th>
                   <th scope="col" className="px-4 py-3 text-right">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[var(--border)]">
-                {campaigns.map((c) => (
+                {visibleCampaigns.map((c) => (
                   <tr key={c.id} className="hover:bg-[var(--surface-subtle)]/40">
-                    <td className="px-4 py-3">
+                    <td className="px-4 py-3 min-w-0">
                       <Link
                         href={`/outreach/campaigns/${c.id}`}
                         className="font-medium text-[var(--ink)] hover:text-[var(--signal)]"
                       >
                         {c.name}
                       </Link>
-                      <div className="text-xs text-[var(--ink-muted)] mt-0.5">
-                        {c.company_names.join(", ") || (c.target_all_matching_companies ? "All matching companies" : "No company filter")}
-                        {" • "}
-                        Sender:{" "}
-                        {c.sender_account_emails && c.sender_account_emails.length > 0
-                          ? c.sender_account_emails.join(", ")
-                          : "All active Gmails (auto-balanced)"}
+                      <div className="text-xs text-[var(--ink-muted)] mt-0.5 truncate max-w-xs">
+                        {c.company_names.join(", ") ||
+                          (c.target_all_matching_companies ? "All matching companies" : "No company filter")}
                       </div>
                     </td>
-                    <td className="px-4 py-3 text-xs capitalize">{c.campaign_type.replace("_", " ")}</td>
                     <td className="px-4 py-3 text-xs">
-                      <div>{c.sending_mode.replace("_", " ")}</div>
-                      {c.auto_send_authorized && (
-                        <span className="text-[11px] text-[var(--status-ok)] font-medium">
-                          Auto-send authorized ({c.auto_send_daily_limit}/d)
+                      <div className="capitalize font-medium text-[var(--ink)]">
+                        {c.campaign_type.replaceAll("_", " ")}
+                      </div>
+                      <div className="text-[11px] text-[var(--ink-muted)]">
+                        {c.sending_mode.replaceAll("_", " ")}
+                        {c.auto_send_authorized ? ` • Auto ${c.auto_send_daily_limit}/d` : ""}
+                      </div>
+                    </td>
+                    <td className="px-4 py-3 text-xs font-mono text-[var(--ink-secondary)]">
+                      {c.sender_account_emails && c.sender_account_emails.length > 0 ? (
+                        <span className="truncate block max-w-[200px]" title={c.sender_account_emails.join(", ")}>
+                          {c.sender_account_emails.length === 1
+                            ? c.sender_account_emails[0]
+                            : `${c.sender_account_emails.length} Gmails selected`}
                         </span>
+                      ) : (
+                        <span className="font-sans text-[var(--ink-muted)]">All active (balanced)</span>
                       )}
                     </td>
                     <td className="px-4 py-3">
@@ -235,7 +270,7 @@ export default function CampaignsListPage() {
                             variant="secondary"
                             onClick={() => void handleRunNow(c)}
                           >
-                            <Play className="w-3.5 h-3.5" />
+                            <Play className="w-3.5 h-3.5" aria-hidden="true" />
                             Run
                           </Button>
                         ) : null}
@@ -243,7 +278,7 @@ export default function CampaignsListPage() {
                           href={`/outreach/campaigns/${c.id}`}
                           className={buttonClasses("ghost", "sm")}
                         >
-                          Open <ArrowUpRight className="w-3.5 h-3.5" />
+                          Open <ArrowUpRight className="w-3.5 h-3.5" aria-hidden="true" />
                         </Link>
                       </div>
                     </td>

@@ -2,7 +2,9 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { GmailAccountsCard } from "@/components/outreach/GmailAccountsCard";
+import { OutreachTabs } from "@/components/outreach/OutreachPrimitives";
 import CampaignDetailPage from "@/app/outreach/campaigns/[id]/page";
+import CampaignsListPage from "@/app/outreach/campaigns/page";
 import NewCampaignPage from "@/app/outreach/campaigns/new/page";
 import FollowupsAnalyticsPage from "@/app/outreach/followups/page";
 import InboxIntelligencePage from "@/app/outreach/inbox/page";
@@ -666,5 +668,81 @@ describe("Outreach UI workflows", () => {
     expect(
       await screen.findByText(/Imported 1 OpenSearch contact\(s\) into Verified Contacts/i)
     ).toBeInTheDocument();
+  });
+
+  it("CampaignsListPage filters by search, renders Sender Gmails, and clears filters", async () => {
+    const user = userEvent.setup();
+    mockedApiFetch.mockImplementation(async (path: string) => {
+      if (path === "/api/v1/auth/me") return MOCK_USER;
+      if (path.startsWith("/api/v1/outreach/campaigns")) {
+        return [
+          {
+            ...MOCK_CAMPAIGN,
+            sender_account_emails: ["sender1@gmail.com", "sender2@gmail.com"],
+          },
+          {
+            ...MOCK_CAMPAIGN,
+            id: 8,
+            name: "Google Cloud Referrals",
+            company_names: ["Google"],
+            status: "draft",
+            sender_account_emails: [],
+          },
+        ];
+      }
+      return {};
+    });
+
+    render(<CampaignsListPage />);
+    expect(await screen.findByText("Nvidia 30d Referrals")).toBeInTheDocument();
+    expect(screen.getByText("2 Gmails selected")).toBeInTheDocument();
+    expect(screen.getByText("All active (balanced)")).toBeInTheDocument();
+
+    const searchInput = screen.getByLabelText("Filter campaigns by name or company");
+    await user.type(searchInput, "Google");
+    expect(screen.queryByText("Nvidia 30d Referrals")).not.toBeInTheDocument();
+    expect(screen.getByText("Google Cloud Referrals")).toBeInTheDocument();
+
+    await user.clear(searchInput);
+    await user.type(searchInput, "NonexistentCo");
+    expect(await screen.findByText("No campaigns match this filter")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Clear filters" }));
+    expect(await screen.findByText("Nvidia 30d Referrals")).toBeInTheDocument();
+  });
+
+  it("OutreachTabs supports ArrowRight, ArrowLeft, Home, and End keyboard focus navigation", async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    render(
+      <OutreachTabs
+        ariaLabel="Test sections"
+        activeKey="first"
+        onChange={onChange}
+        items={[
+          { key: "first", label: "First" },
+          { key: "second", label: "Second" },
+          { key: "third", label: "Third" },
+        ]}
+      />
+    );
+
+    const firstBtn = screen.getByRole("button", { name: "First" });
+    const secondBtn = screen.getByRole("button", { name: "Second" });
+    const thirdBtn = screen.getByRole("button", { name: "Third" });
+
+    expect(firstBtn).toHaveAttribute("aria-pressed", "true");
+    firstBtn.focus();
+    await user.keyboard("{ArrowRight}");
+    expect(secondBtn).toHaveFocus();
+
+    await user.keyboard("{End}");
+    expect(thirdBtn).toHaveFocus();
+
+    await user.keyboard("{ArrowLeft}");
+    expect(secondBtn).toHaveFocus();
+
+    await user.keyboard("{Home}");
+    expect(firstBtn).toHaveFocus();
   });
 });

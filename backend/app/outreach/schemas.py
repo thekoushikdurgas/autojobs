@@ -409,5 +409,6 @@ class OpenSearchImportRequest(BaseModel):
 
 class OpenSearchCompanySyncRequest(BaseModel):
     company_ids: list[int] | None = None
+    include_all_companies: bool = False
     max_per_company: int = Field(default=15, ge=1, le=50)
     verified_email_only: bool = True

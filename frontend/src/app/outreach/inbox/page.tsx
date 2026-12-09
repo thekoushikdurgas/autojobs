@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Check, Download, Mail, RefreshCw, X } from "lucide-react";
+import { OutreachTabs } from "@/components/outreach/OutreachPrimitives";
 import { AppShell } from "@/components/shell/AppShell";
 import {
   Button,
@@ -165,11 +166,11 @@ export default function InboxIntelligencePage() {
   return (
     <AppShell
       title="Inbox & Email Intelligence"
-      subtitle="Synced Gmail threads, corporate domain linking, ambiguous job verification, and on-demand attachments"
+      subtitle="All-folder Gmail threads across connected accounts, corporate domain linking, and job-signal verification"
       actions={
         <>
           <Button type="button" variant="secondary" size="sm" onClick={() => void load()}>
-            <RefreshCw className="w-3.5 h-3.5" />
+            <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
             Refresh
           </Button>
           <Button
@@ -179,7 +180,7 @@ export default function InboxIntelligencePage() {
             disabled={syncing || accounts.length === 0}
             onClick={() => void handleSyncAll()}
           >
-            <Mail className="w-3.5 h-3.5" />
+            <Mail className="w-3.5 h-3.5" aria-hidden="true" />
             {syncing ? "Syncing…" : "Sync Gmail Now"}
           </Button>
         </>
@@ -188,34 +189,22 @@ export default function InboxIntelligencePage() {
       {banner && <StatusBanner tone={banner.tone} className="mb-5">{banner.text}</StatusBanner>}
 
       <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
-        <div className="flex flex-wrap items-center gap-2">
-          {(
-            [
-              ["threads", `Inbox Threads (${threads.length})`],
-              ["links", `Ambiguous Job Links (${pendingLinks.length})`],
-            ] as const
-          ).map(([k, label]) => (
-            <button
-              key={k}
-              type="button"
-              onClick={() => setViewTab(k)}
-              className={`px-3 py-1.5 rounded-[var(--radius-sm)] text-xs font-medium transition-colors ${
-                viewTab === k
-                  ? "bg-[var(--signal)] text-white"
-                  : "border border-[var(--border)] bg-[var(--surface)] text-[var(--ink-secondary)] hover:bg-[var(--surface-subtle)]"
-              }`}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
+        <OutreachTabs
+          ariaLabel="Inbox views"
+          activeKey={viewTab}
+          onChange={setViewTab}
+          items={[
+            { key: "threads", label: `Inbox Threads (${threads.length})` },
+            { key: "links", label: `Ambiguous Job Links (${pendingLinks.length})` },
+          ]}
+        />
 
         <div className="flex flex-wrap items-center gap-2">
           <Select
             aria-label="Filter by Gmail account"
             value={accountFilter}
             onChange={(e) => setAccountFilter(e.target.value)}
-            className="w-56"
+            className="w-56 h-9 text-xs"
           >
             <option value="">All Gmail accounts ({accounts.length})</option>
             {accounts.map((a) => (
@@ -228,7 +217,7 @@ export default function InboxIntelligencePage() {
             aria-label="Filter by IMAP folder"
             value={folderFilter}
             onChange={(e) => setFolderFilter(e.target.value)}
-            className="w-52"
+            className="w-52 h-9 text-xs"
           >
             <option value="">All IMAP folders ({folders.length})</option>
             {folders.map((f) => (
@@ -241,10 +230,10 @@ export default function InboxIntelligencePage() {
       </div>
 
       {viewTab === "links" && (
-        <Card className="mb-6">
+        <Card className="mb-6 overflow-hidden">
           <CardHeader
             title={`Ambiguous Email → Job Associations (${pendingLinks.length})`}
-            description="Job-signal emails whose company or job opening needs confirmation before permanent linking."
+            description="Job-signal messages whose company or job opening needs confirmation before permanent linking."
             action={
               pendingLinks.length > 0 && (
                 <div className="flex flex-wrap items-center gap-2">
@@ -284,8 +273,8 @@ export default function InboxIntelligencePage() {
           ) : (
             <div className="divide-y divide-[var(--border)]">
               {pendingLinks.map((assoc) => (
-                <div key={assoc.id} className="p-4 flex flex-col md:flex-row md:items-center justify-between gap-3 text-xs">
-                  <div className="space-y-0.5">
+                <div key={assoc.id} className="p-4 flex flex-col md:flex-row md:items-center justify-between gap-3 text-xs hover:bg-[var(--surface-subtle)]/35">
+                  <div className="space-y-1 min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="font-medium text-[var(--ink)]">{assoc.email_subject || "(no subject)"}</span>
                       {assoc.account_email && (
@@ -296,7 +285,7 @@ export default function InboxIntelligencePage() {
                     </div>
                     <div className="text-[var(--ink-muted)]">
                       From <span className="font-mono">{assoc.from_email}</span> • {assoc.company_name || "Unmatched domain"} →{" "}
-                      <strong>
+                      <strong className="text-[var(--ink-secondary)]">
                         {assoc.job_title_snapshot ||
                           (assoc.job_posting_id ? `Job #${assoc.job_posting_id}` : "Needs company/job mapping")}
                       </strong>{" "}
@@ -313,7 +302,7 @@ export default function InboxIntelligencePage() {
                         await load();
                       }}
                     >
-                      <Check className="w-3.5 h-3.5" />
+                      <Check className="w-3.5 h-3.5" aria-hidden="true" />
                       Confirm link
                     </Button>
                     <Button
@@ -325,7 +314,7 @@ export default function InboxIntelligencePage() {
                         await load();
                       }}
                     >
-                      <X className="w-3.5 h-3.5" />
+                      <X className="w-3.5 h-3.5" aria-hidden="true" />
                       Dismiss
                     </Button>
                   </div>
@@ -337,24 +326,26 @@ export default function InboxIntelligencePage() {
       )}
 
       {viewTab === "threads" && (
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          {/* Left: Thread List */}
+        <div className="grid grid-cols-1 lg:grid-cols-[370px_minmax(0,1fr)] gap-5 items-start">
+          {/* Left: Master Thread List */}
           <Card className="overflow-hidden">
             <CardHeader title={`Threads (${threads.length})`} />
-            <div className="p-3 border-b border-[var(--border)] space-y-2">
+            <div className="p-3 border-b border-[var(--border)] bg-[var(--surface-subtle)]/35 space-y-2">
               <div role="search">
                 <Input
                   type="search"
                   aria-label="Search threads"
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
-                  placeholder="Search subject, sender, or snippet..."
+                  placeholder="Search subject, sender, or snippet…"
+                  className="h-9 text-xs"
                 />
               </div>
               <Select
                 aria-label="Filter by email category"
                 value={category}
                 onChange={(e) => setCategory(e.target.value)}
+                className="h-9 text-xs"
               >
                 <option value="">All categories</option>
                 <option value="offer">Offers</option>
@@ -369,7 +360,7 @@ export default function InboxIntelligencePage() {
                 <option value="generic">General</option>
               </Select>
             </div>
-            <div className="divide-y divide-[var(--border)] max-h-[600px] overflow-y-auto">
+            <div className="divide-y divide-[var(--border)] max-h-[640px] overflow-y-auto">
               {threads.length === 0 ? (
                 <EmptyState title="No synced threads" description="Connect Gmail in Settings and click Sync Gmail Now." />
               ) : (
@@ -378,26 +369,32 @@ export default function InboxIntelligencePage() {
                     key={t.id}
                     type="button"
                     onClick={() => setSelectedThreadId(t.id)}
-                    className={`w-full text-left p-3.5 transition-colors ${
+                    className={`relative w-full text-left p-3.5 transition-colors duration-150 ${
                       selectedThreadId === t.id
-                        ? "bg-[var(--signal-soft)]"
+                        ? "bg-[var(--signal-soft)]/70"
                         : "hover:bg-[var(--surface-subtle)]/60"
                     }`}
                   >
-                    <div className="flex items-center justify-between gap-2 text-xs">
-                      <span className="font-semibold text-[var(--ink)] truncate">{t.subject}</span>
-                      <span className="font-mono text-[11px] text-[var(--ink-muted)] shrink-0">
+                    {selectedThreadId === t.id && (
+                      <span
+                        className="absolute left-0 top-2 bottom-2 w-[3px] rounded-r-full bg-[var(--signal)]"
+                        aria-hidden="true"
+                      />
+                    )}
+                    <div className="flex items-center justify-between gap-2 text-xs min-w-0">
+                      <span className="font-semibold text-[var(--ink)] truncate min-w-0">{t.subject}</span>
+                      <span className="font-mono text-[11px] text-[var(--ink-muted)] shrink-0 tabular-nums">
                         {t.message_count}
                       </span>
                     </div>
                     <div className="text-xs text-[var(--ink-secondary)] truncate mt-0.5">{t.snippet || "—"}</div>
-                    <div className="flex flex-wrap items-center gap-1.5 mt-1.5 text-[11px]">
+                    <div className="flex flex-wrap items-center gap-1.5 mt-2 text-[11px]">
                       {t.account_email && (
-                        <span className="px-1.5 py-0.5 rounded bg-[var(--surface)] border border-[var(--border)] font-mono text-[10px] text-[var(--ink-muted)]">
+                        <span className="px-1.5 py-0.5 rounded bg-[var(--surface)] border border-[var(--border)] font-mono text-[10px] text-[var(--ink-muted)] truncate max-w-[170px]">
                           {t.account_email}
                         </span>
                       )}
-                      {(t.folders || []).map((fname) => (
+                      {(t.folders || []).slice(0, 2).map((fname) => (
                         <span key={fname} className="px-1.5 py-0.5 rounded bg-[var(--surface-subtle)] font-mono text-[10px] text-[var(--ink-secondary)]">
                           {fname}
                         </span>
@@ -407,7 +404,9 @@ export default function InboxIntelligencePage() {
                           {cn}
                         </span>
                       ))}
-                      {t.email_category && <StatusPill status="active" label={t.email_category.replaceAll("_", " ")} />}
+                      {t.email_category && t.email_category !== "generic" && (
+                        <StatusPill status={t.email_category === "bounce" ? "failed" : "active"} label={t.email_category.replaceAll("_", " ")} />
+                      )}
                     </div>
                   </button>
                 ))
@@ -428,26 +427,26 @@ export default function InboxIntelligencePage() {
             )}
           </Card>
 
-          {/* Right: Thread Reader */}
-          <Card className="lg:col-span-2">
+          {/* Right: Calm Thread Reader Workspace */}
+          <Card className="min-h-[540px]">
             <CardHeader
               title={threadDetail ? threadDetail.subject_normalized || "Conversation" : "Select a thread"}
               description={
                 threadDetail
                   ? `${threadDetail.message_count} message(s)${threadDetail.account_email ? ` • ${threadDetail.account_email}` : ""} • updated ${formatIST(threadDetail.last_message_at)}`
-                  : undefined
+                  : "Choose a conversation on the left to read full messages, folders, and attachments."
               }
             />
             {!threadDetail ? (
-              <EmptyState title="Choose an email thread on the left" />
+              <EmptyState title="No thread selected" />
             ) : (
-              <div className="p-5 space-y-4">
+              <div className="divide-y divide-[var(--border)]">
                 {threadDetail.messages.map((m) => (
-                  <div key={m.id} className="rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--canvas)] p-4 space-y-2.5">
+                  <article key={m.id} className="p-5 space-y-3">
                     <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                      <div className="flex flex-wrap items-center gap-1.5">
+                      <div className="flex flex-wrap items-center gap-1.5 min-w-0">
                         <span className="font-semibold text-[var(--ink)]">{m.from_name || m.from_email}</span>
-                        <span className="font-mono text-[var(--ink-muted)]">&lt;{m.from_email}&gt;</span>
+                        <span className="font-mono text-[var(--ink-muted)] truncate">&lt;{m.from_email}&gt;</span>
                         <span className="px-2 py-0.5 rounded bg-[var(--surface-subtle)] text-[11px]">{m.direction}</span>
                         <span className="px-2 py-0.5 rounded bg-[var(--surface-subtle)] font-mono text-[10px] text-[var(--ink-muted)]">
                           {m.folder_name}
@@ -458,12 +457,12 @@ export default function InboxIntelligencePage() {
                           </span>
                         )}
                       </div>
-                      <span className="font-mono text-[var(--ink-muted)]">
+                      <span className="font-mono text-[var(--ink-muted)] tabular-nums shrink-0">
                         {m.sent_at ? formatIST(m.sent_at) : "—"}
                       </span>
                     </div>
-                    <div className="text-sm font-medium text-[var(--ink)]">{m.subject}</div>
-                    <pre className="whitespace-pre-wrap font-sans text-xs text-[var(--ink-secondary)] leading-relaxed">
+                    <h3 className="text-sm font-semibold text-[var(--ink)]">{m.subject}</h3>
+                    <pre className="whitespace-pre-wrap font-sans text-[13px] text-[var(--ink-secondary)] leading-relaxed max-w-[70ch]">
                       {m.body_text}
                     </pre>
 
@@ -477,7 +476,7 @@ export default function InboxIntelligencePage() {
                             rel="noopener noreferrer"
                             className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded border border-[var(--border)] bg-[var(--surface)] text-xs hover:border-[var(--signal)]"
                           >
-                            <Download className="w-3.5 h-3.5 text-[var(--signal)]" />
+                            <Download className="w-3.5 h-3.5 text-[var(--signal)]" aria-hidden="true" />
                             {att.filename} ({Math.max(1, Math.round(att.size_bytes / 1024))} KB)
                           </a>
                         ))}
@@ -497,7 +496,7 @@ export default function InboxIntelligencePage() {
                         ))}
                       </div>
                     )}
-                  </div>
+                  </article>
                 ))}
               </div>
             )}

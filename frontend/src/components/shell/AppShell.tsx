@@ -62,11 +62,13 @@ export function AppShell({
   title,
   subtitle,
   actions,
+  tabs,
   children,
 }: {
   title: string;
   subtitle?: string;
   actions?: React.ReactNode;
+  tabs?: React.ReactNode;
   children: React.ReactNode;
 }) {
   const pathname = usePathname();
@@ -293,9 +295,13 @@ export function AppShell({
 
         {/* Main Content */}
         <div className="flex-1 flex flex-col min-w-0">
-          <header className="sticky top-0 z-30 bg-[var(--canvas)]/90 backdrop-blur-md border-b border-[var(--border)] px-4 sm:px-8 py-3.5">
-            <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-3 min-w-0">
+          <header
+            className={`sticky top-0 z-30 bg-[var(--canvas)]/90 backdrop-blur-md border-b border-[var(--border)] px-4 sm:px-8 ${
+              tabs ? "pt-3.5 pb-0" : "py-3.5"
+            }`}
+          >
+            <div className="max-w-7xl w-full mx-auto flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-3 flex-1 min-w-0">
                 <button
                   type="button"
                   onClick={() => setMobileOpen(true)}
@@ -305,7 +311,7 @@ export function AppShell({
                 >
                   <Menu className="w-5 h-5" />
                 </button>
-                <div className="min-w-0">
+                <div className="flex-1 min-w-0 w-full">
                   <h1 className="text-lg sm:text-[21px] font-semibold text-[var(--ink)] leading-snug truncate">
                     {title}
                   </h1>
@@ -320,6 +326,9 @@ export function AppShell({
                 <div className="flex flex-wrap items-center gap-2 shrink-0">{actions}</div>
               )}
             </div>
+            {tabs && (
+              <div className="max-w-7xl w-full mx-auto mt-3">{tabs}</div>
+            )}
           </header>
 
           <main className="flex-1 p-4 pb-24 sm:p-8 md:pb-8 max-w-7xl w-full mx-auto min-w-0">

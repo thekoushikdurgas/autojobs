@@ -2,7 +2,11 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useId, useState } from "react";
-import { Play, RefreshCw, X } from "lucide-react";
+import { Activity, Ban, Mail, Play, RefreshCw, Send, Sparkles, X } from "lucide-react";
+import {
+  OutreachSignalStrip,
+  QuotaMeter,
+} from "@/components/outreach/OutreachPrimitives";
 import { AppShell } from "@/components/shell/AppShell";
 import {
   Button,
@@ -70,18 +74,22 @@ export default function FollowupsAnalyticsPage() {
     }
   }
 
+  const referralsTotal =
+    (analytics?.outcomes_by_type?.referral_offered ?? 0) +
+    (analytics?.outcomes_by_type?.referral_submitted ?? 0);
+
   return (
     <AppShell
       title="Follow-ups & Outcomes Analytics"
-      subtitle="Conditional same-thread follow-ups (Day 7 / 14 / 21), stop conditions, reply rates, and referral funnel"
+      subtitle="Conditional same-thread follow-ups (Day 7 / 14 / 21), stop conditions, reply rates, and per-Gmail quotas"
       actions={
         <>
-          <Button type="button" variant="secondary" size="sm" onClick={() => void load()}>
-            <RefreshCw className="w-3.5 h-3.5" />
+          <Button type="button" variant="secondary" size="sm" onClick={() => void load()} disabled={loading}>
+            <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} aria-hidden="true" />
             Refresh
           </Button>
           <Button type="button" variant="primary" size="sm" disabled={busy} onClick={() => void handleProcessDue()}>
-            <Play className="w-3.5 h-3.5" />
+            <Play className="w-3.5 h-3.5" aria-hidden="true" />
             Evaluate Due Follow-ups
           </Button>
         </>
@@ -89,41 +97,51 @@ export default function FollowupsAnalyticsPage() {
     >
       {banner && <StatusBanner tone={banner.tone} className="mb-5">{banner.text}</StatusBanner>}
 
-      <div className="grid grid-cols-2 md:grid-cols-5 gap-4 mb-6">
-        <Card className="p-4">
-          <div className="text-xs text-[var(--ink-muted)]">Sent Total</div>
-          <div className="mt-1 text-2xl font-semibold tabular-nums">
-            {loading && !analytics ? "—" : analytics?.sent_total ?? 0}
-          </div>
-        </Card>
-        <Card className="p-4">
-          <div className="text-xs text-[var(--ink-muted)]">Replies</div>
-          <div className="mt-1 text-2xl font-semibold tabular-nums">
-            {loading && !analytics ? "—" : analytics?.replied_total ?? 0}
-          </div>
-        </Card>
-        <Card className="p-4">
-          <div className="text-xs text-[var(--ink-muted)]">Reply Rate</div>
-          <div className="mt-1 text-2xl font-semibold text-[var(--signal)] tabular-nums">
-            {loading && !analytics ? "—" : `${analytics?.reply_rate_pct ?? 0}%`}
-          </div>
-        </Card>
-        <Card className="p-4">
-          <div className="text-xs text-[var(--ink-muted)]">Referrals Offered / Submitted</div>
-          <div className="mt-1 text-2xl font-semibold tabular-nums">
-            {loading && !analytics
-              ? "—"
-              : (analytics?.outcomes_by_type?.referral_offered ?? 0) +
-                (analytics?.outcomes_by_type?.referral_submitted ?? 0)}
-          </div>
-        </Card>
-        <Card className="p-4">
-          <div className="text-xs text-[var(--ink-muted)]">Suppressed Emails</div>
-          <div className="mt-1 text-2xl font-semibold tabular-nums">
-            {loading && !analytics ? "—" : analytics?.suppressed_total ?? 0}
-          </div>
-        </Card>
-      </div>
+      <OutreachSignalStrip
+        loading={loading && !analytics}
+        headerLeft={
+          <>
+            <StatusPill status="active" label="Same-thread conditional engine" />
+            <span className="font-mono text-[var(--ink-tertiary)] tabular-nums">
+              {analytics?.recipients_total ?? 0} total recipients tracked
+            </span>
+          </>
+        }
+        metrics={[
+          {
+            label: "Sent total",
+            value: analytics?.sent_total ?? 0,
+            hint: "delivered messages",
+            icon: <Send className="w-3.5 h-3.5 text-[var(--signal)]" />,
+          },
+          {
+            label: "Replies",
+            value: analytics?.replied_total ?? 0,
+            hint: "auto-stops follow-ups",
+            icon: <Mail className="w-3.5 h-3.5 text-[var(--signal)]" />,
+          },
+          {
+            label: "Reply rate",
+            value: `${analytics?.reply_rate_pct ?? 0}%`,
+            hint: "replied / delivered",
+            icon: <Activity className="w-3.5 h-3.5 text-[var(--signal)]" />,
+            tone: "signal",
+          },
+          {
+            label: "Referrals",
+            value: referralsTotal,
+            hint: "offered & submitted",
+            icon: <Sparkles className="w-3.5 h-3.5 text-[var(--status-ok)]" />,
+            tone: referralsTotal > 0 ? "ok" : "default",
+          },
+          {
+            label: "Suppressed emails",
+            value: analytics?.suppressed_total ?? 0,
+            hint: "globally DNC blocked",
+            icon: <Ban className="w-3.5 h-3.5 text-[var(--ink-muted)]" />,
+          },
+        ]}
+      />
 
       {Array.isArray(analytics?.accounts) && analytics.accounts.length > 0 && (
         <Card className="overflow-hidden mb-6">
@@ -137,7 +155,7 @@ export default function FollowupsAnalyticsPage() {
                 <tr className="border-b border-[var(--border)] bg-[var(--surface-subtle)] text-left text-xs font-medium text-[var(--ink-secondary)]">
                   <th scope="col" className="px-4 py-2.5">Gmail Account</th>
                   <th scope="col" className="px-4 py-2.5">Status</th>
-                  <th scope="col" className="px-4 py-2.5">Today (24h / Limit)</th>
+                  <th scope="col" className="px-4 py-2.5">Daily Quota (24h)</th>
                   <th scope="col" className="px-4 py-2.5">Drafted / Queued</th>
                   <th scope="col" className="px-4 py-2.5">Sent Total</th>
                   <th scope="col" className="px-4 py-2.5">Replies</th>
@@ -146,22 +164,26 @@ export default function FollowupsAnalyticsPage() {
               </thead>
               <tbody className="divide-y divide-[var(--border)]">
                 {analytics.accounts.map((a) => (
-                  <tr key={a.id}>
-                    <td className="px-4 py-2.5 font-mono text-xs font-medium text-[var(--ink)]">
+                  <tr key={a.id} className="hover:bg-[var(--surface-subtle)]/40">
+                    <td className="px-4 py-3 font-mono text-xs font-medium text-[var(--ink)]">
                       {a.email_address}
                     </td>
-                    <td className="px-4 py-2.5">
+                    <td className="px-4 py-3">
                       <StatusPill status={a.status} />
                     </td>
-                    <td className="px-4 py-2.5 font-mono text-xs tabular-nums">
-                      {a.sent_24h} / {a.daily_send_limit}
+                    <td className="px-4 py-3">
+                      <QuotaMeter
+                        used={a.sent_24h}
+                        limit={a.daily_send_limit}
+                        label={`${a.sent_24h} / ${a.daily_send_limit}`}
+                      />
                     </td>
-                    <td className="px-4 py-2.5 font-mono text-xs tabular-nums">{a.drafted_count}</td>
-                    <td className="px-4 py-2.5 font-mono text-xs tabular-nums">{a.sent_count}</td>
-                    <td className="px-4 py-2.5 font-mono text-xs tabular-nums text-[var(--signal)]">
+                    <td className="px-4 py-3 font-mono text-xs tabular-nums">{a.drafted_count}</td>
+                    <td className="px-4 py-3 font-mono text-xs tabular-nums">{a.sent_count}</td>
+                    <td className="px-4 py-3 font-mono text-xs tabular-nums text-[var(--signal)] font-semibold">
                       {a.replied_count}
                     </td>
-                    <td className="px-4 py-2.5 font-mono text-xs tabular-nums text-[var(--ink-muted)]">
+                    <td className="px-4 py-3 font-mono text-xs tabular-nums text-[var(--ink-muted)]">
                       {a.failed_count}
                     </td>
                   </tr>
@@ -174,14 +196,14 @@ export default function FollowupsAnalyticsPage() {
 
       <Card className="overflow-hidden">
         <CardHeader
-          title={<span id={tableTitleId}>Scheduled & Historical Follow-ups ({followups.length})</span>}
+          title={<span id={tableTitleId}>Scheduled &amp; Historical Follow-ups ({followups.length})</span>}
           description="Automatically cancels on reply, bounce, unsubscribe, closed job, or Day 30 campaign expiry"
           action={
             <Select
               aria-label="Filter follow-up status"
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value)}
-              className="w-40"
+              className="w-40 h-9 text-xs"
             >
               <option value="">All statuses</option>
               <option value="planned">Planned</option>
@@ -195,7 +217,10 @@ export default function FollowupsAnalyticsPage() {
         />
 
         {followups.length === 0 ? (
-          <EmptyState title="No follow-ups scheduled yet" description="Follow-ups are scheduled automatically after initial outreach delivery." />
+          <EmptyState
+            title="No follow-ups scheduled yet"
+            description="Follow-ups are scheduled automatically after initial outreach delivery."
+          />
         ) : (
           <div tabIndex={0} role="region" aria-labelledby={tableTitleId} className="responsive-table-wrap">
             <table className="w-full text-sm">
@@ -212,7 +237,7 @@ export default function FollowupsAnalyticsPage() {
               </thead>
               <tbody className="divide-y divide-[var(--border)]">
                 {followups.map((f) => (
-                  <tr key={f.id}>
+                  <tr key={f.id} className="hover:bg-[var(--surface-subtle)]/40">
                     <td className="px-4 py-2.5">
                       <Link href={`/outreach/campaigns/${f.campaign_id}`} className="text-[var(--signal)] hover:underline font-medium">
                         {f.campaign_name || `Campaign #${f.campaign_id}`}
@@ -222,7 +247,11 @@ export default function FollowupsAnalyticsPage() {
                       <div className="font-medium text-[var(--ink)]">{f.recipient_name || f.recipient_email}</div>
                       <div className="text-xs font-mono text-[var(--ink-muted)]">{f.recipient_email}</div>
                     </td>
-                    <td className="px-4 py-2.5 font-mono text-xs">Step {f.sequence_step}</td>
+                    <td className="px-4 py-2.5 font-mono text-xs">
+                      <span className="px-2 py-0.5 rounded bg-[var(--surface-subtle)] text-[var(--ink-secondary)]">
+                        Step {f.sequence_step}
+                      </span>
+                    </td>
                     <td className="px-4 py-2.5 font-mono text-xs text-[var(--ink-muted)] tabular-nums">
                       {formatIST(f.due_at)}
                     </td>
@@ -239,7 +268,7 @@ export default function FollowupsAnalyticsPage() {
                             await load();
                           }}
                         >
-                          <X className="w-3.5 h-3.5" />
+                          <X className="w-3.5 h-3.5" aria-hidden="true" />
                           Cancel
                         </Button>
                       )}

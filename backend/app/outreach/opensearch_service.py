@@ -499,12 +499,16 @@ async def sync_tracked_company_contacts(
     *,
     owner_id: int,
     company_ids: list[int] | None = None,
+    include_all_companies: bool = False,
     max_per_company: int = 15,
     verified_email_only: bool = True,
     client: httpx.AsyncClient | None = None,
 ) -> dict[str, Any]:
     """Pull top contacts from OpenSearch for tracked Autojobs companies (or >=65% job companies)."""
-    if company_ids:
+    if include_all_companies:
+        rows = (await db.execute(select(Company.id).order_by(Company.name.asc()))).scalars().all()
+        target_ids = [int(x) for x in rows]
+    elif company_ids:
         target_ids = list(dict.fromkeys(int(x) for x in company_ids))[:20]
     else:
         rows = (

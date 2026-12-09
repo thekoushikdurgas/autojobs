@@ -1,7 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react";
-import { Ban, Check, Database, RefreshCw, Search, Trash2, Upload, UserPlus, X } from "lucide-react";
+import { Ban, Check, Database, ExternalLink, RefreshCw, Search, Trash2, Upload, UserPlus, X } from "lucide-react";
+import { OutreachTabs } from "@/components/outreach/OutreachPrimitives";
 import { AppShell } from "@/components/shell/AppShell";
 import {
   Button,
@@ -33,6 +34,13 @@ import type { Company } from "@/lib/types";
 function domainFromEmail(email: string): string | null {
   const idx = email.indexOf("@");
   return idx >= 0 && idx < email.length - 1 ? email.slice(idx + 1) : null;
+}
+
+function initialsOf(name: string): string {
+  const parts = name.trim().split(/[\s._-]+/).filter(Boolean);
+  if (!parts.length) return "?";
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
 }
 
 export default function PeoplePage() {
@@ -240,9 +248,11 @@ export default function PeoplePage() {
   }
 
   async function runOpenSearchQuery(
-    overrideMode?: "contacts" | "priority" | "companies"
+    overrideMode?: "contacts" | "priority" | "companies",
+    overrideCompany?: string
   ) {
     const activeMode = overrideMode || osMode;
+    const activeCompany = overrideCompany !== undefined ? overrideCompany : osCompany;
     setOsLoading(true);
     setOsSelected([]);
     try {
@@ -250,13 +260,13 @@ export default function PeoplePage() {
         osStatus ? Promise.resolve(osStatus) : outreachApi.opensearchStatus().catch(() => null),
         activeMode === "companies"
           ? outreachApi.searchOpenSearchCompanies({
-              q: osQuery.trim() || osCompany.trim() || undefined,
+              q: osQuery.trim() || activeCompany.trim() || undefined,
               limit: 25,
             })
           : outreachApi.searchOpenSearchContacts({
               mode: activeMode,
               q: osQuery.trim() || undefined,
-              company_name: osCompany.trim() || undefined,
+              company_name: activeCompany.trim() || undefined,
               verified_only: osVerifiedOnly,
               limit: 25,
             }),
@@ -316,7 +326,11 @@ export default function PeoplePage() {
     setBanner(null);
     try {
       const res = await outreachApi.syncOpenSearchCompanyContacts({
-        company_ids: osSyncCompanyId ? [Number(osSyncCompanyId)] : null,
+        company_ids:
+          osSyncCompanyId && osSyncCompanyId !== "__all__"
+            ? [Number(osSyncCompanyId)]
+            : null,
+        include_all_companies: osSyncCompanyId === "__all__",
         max_per_company: 15,
         verified_email_only: true,
       });
@@ -345,9 +359,10 @@ export default function PeoplePage() {
   const suppressedTotal =
     typeof counts?.suppressed === "number" ? counts.suppressed : suppressions.length;
   const filteredSuppressions = search.trim()
-    ? suppressions.filter((s) =>
-        s.normalized_email.toLowerCase().includes(search.trim().toLowerCase()) ||
-        (s.reason || "").toLowerCase().includes(search.trim().toLowerCase())
+    ? suppressions.filter(
+        (s) =>
+          s.normalized_email.toLowerCase().includes(search.trim().toLowerCase()) ||
+          (s.reason || "").toLowerCase().includes(search.trim().toLowerCase())
       )
     : suppressions;
   const allVisibleSelected =
@@ -356,10 +371,10 @@ export default function PeoplePage() {
   return (
     <AppShell
       title="Contacts & Eligibility"
-      subtitle="Verified employee directory, IMAP-discovered Pending Review promotion queue, CSV import, and DNC suppression list"
+      subtitle="Verified employees, IMAP Pending Review queue, OpenSearch 47.8M directory, CSV import, and DNC registry"
       actions={
         <Button type="button" variant="secondary" size="sm" onClick={() => void load()}>
-          <RefreshCw className="w-3.5 h-3.5" />
+          <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
           Refresh
         </Button>
       }
@@ -367,35 +382,23 @@ export default function PeoplePage() {
       {banner && <StatusBanner tone={banner.tone} className="mb-5">{banner.text}</StatusBanner>}
 
       <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
-        <div className="flex flex-wrap items-center gap-2">
-          {(
-            [
-              ["verified", `Verified (${verifiedTotal})`],
-              ["pending_review", `Pending Review (${pendingTotal})`],
-              ["import", "Add / Import CSV"],
-              ["opensearch", "OpenSearch Directory"],
-              ["suppressed", `Suppressed / DNC (${suppressedTotal})`],
-            ] as const
-          ).map(([k, label]) => (
-            <button
-              key={k}
-              type="button"
-              onClick={() => {
-                setTab(k);
-                if (k === "opensearch" && !osStatus && !osLoading) {
-                  void runOpenSearchQuery();
-                }
-              }}
-              className={`px-3 py-1.5 rounded-[var(--radius-sm)] text-xs font-medium transition-colors ${
-                tab === k
-                  ? "bg-[var(--signal)] text-white"
-                  : "border border-[var(--border)] bg-[var(--surface)] text-[var(--ink-secondary)] hover:bg-[var(--surface-subtle)]"
-              }`}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
+        <OutreachTabs
+          ariaLabel="Contacts workspace views"
+          activeKey={tab}
+          onChange={(k) => {
+            setTab(k);
+            if (k === "opensearch" && !osStatus && !osLoading) {
+              void runOpenSearchQuery();
+            }
+          }}
+          items={[
+            { key: "verified", label: `Verified (${verifiedTotal})` },
+            { key: "pending_review", label: `Pending Review (${pendingTotal})` },
+            { key: "import", label: "Add / Import CSV" },
+            { key: "opensearch", label: "OpenSearch Directory" },
+            { key: "suppressed", label: `Suppressed / DNC (${suppressedTotal})` },
+          ]}
+        />
 
         {tab !== "import" && tab !== "opensearch" && (
           <div role="search">
@@ -406,10 +409,10 @@ export default function PeoplePage() {
               onChange={(e) => setSearch(e.target.value)}
               placeholder={
                 tab === "suppressed"
-                  ? "Filter suppressed emails..."
-                  : "Filter name, email, or title..."
+                  ? "Filter suppressed emails…"
+                  : "Filter name, email, or title…"
               }
-              className="w-64"
+              className="w-64 h-9 text-xs"
             />
           </div>
         )}
@@ -428,60 +431,36 @@ export default function PeoplePage() {
             description={
               tab === "pending_review"
                 ? "Contacts discovered from Gmail headers never enter referral campaigns until explicitly confirmed."
-                : "Ready and eligible for active referral & outreach campaigns."
+                : "Eligible employees ready for active referral & outreach campaigns."
             }
             action={
-              activeRows.length > 0 && (
-                <div className="flex flex-wrap items-center gap-2">
-                  {!allVisibleSelected && (
+              selectedIds.length > 0 && (
+                <div className="flex items-center gap-2">
+                  <span className="text-xs font-mono text-[var(--ink-muted)] tabular-nums">
+                    {selectedIds.length} selected
+                  </span>
+                  {tab === "pending_review" && (
                     <Button
                       type="button"
                       size="sm"
-                      variant="secondary"
+                      variant="primary"
                       disabled={bulkBusy}
-                      onClick={() => setSelectedIds(activeRows.map((r) => r.id))}
+                      onClick={() => void handleBulkDecision("promote")}
                     >
-                      Select all ({activeRows.length})
+                      <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                      Promote selected
                     </Button>
                   )}
-                  {selectedIds.length > 0 && (
-                    <>
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="secondary"
-                        disabled={bulkBusy}
-                        onClick={() => setSelectedIds([])}
-                      >
-                        Clear
-                      </Button>
-                      <span className="text-xs font-mono text-[var(--ink-muted)] tabular-nums">
-                        {selectedIds.length} selected
-                      </span>
-                      {tab === "pending_review" && (
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="primary"
-                          disabled={bulkBusy}
-                          onClick={() => void handleBulkDecision("promote")}
-                        >
-                          <Check className="w-3.5 h-3.5" />
-                          Promote selected
-                        </Button>
-                      )}
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="secondary"
-                        disabled={bulkBusy}
-                        onClick={() => void handleBulkDecision("reject")}
-                      >
-                        <X className="w-3.5 h-3.5" />
-                        Reject selected
-                      </Button>
-                    </>
-                  )}
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="secondary"
+                    disabled={bulkBusy}
+                    onClick={() => void handleBulkDecision("reject")}
+                  >
+                    <X className="w-3.5 h-3.5" aria-hidden="true" />
+                    Reject selected
+                  </Button>
                 </div>
               )
             }
@@ -489,7 +468,11 @@ export default function PeoplePage() {
           {activeRows.length === 0 ? (
             <EmptyState
               title={tab === "pending_review" ? "No pending IMAP contacts" : "No verified contacts yet"}
-              description={tab === "pending_review" ? "Sync Gmail to automatically surface unknown corporate emails for confirmation." : "Add contacts individually or import a CSV list."}
+              description={
+                tab === "pending_review"
+                  ? "Sync Gmail to automatically surface corporate emails for confirmation."
+                  : "Add contacts manually, import a CSV, or pull verified employees from OpenSearch Directory."
+              }
             />
           ) : (
             <>
@@ -548,16 +531,28 @@ export default function PeoplePage() {
                             />
                           </td>
                           <td className="px-4 py-2.5">
-                            <button
-                              type="button"
-                              onClick={() => void openTimeline(c.id)}
-                              className="font-medium text-[var(--ink)] hover:text-[var(--signal)] text-left"
-                            >
-                              {displayName}
-                            </button>
-                            {c.job_title && (
-                              <div className="text-xs text-[var(--ink-muted)]">{c.job_title}</div>
-                            )}
+                            <div className="flex items-center gap-2.5 min-w-0">
+                              <span
+                                aria-hidden="true"
+                                className="w-7 h-7 rounded-full bg-[var(--signal-soft)] text-[var(--signal)] text-[11px] font-semibold flex items-center justify-center shrink-0"
+                              >
+                                {initialsOf(displayName)}
+                              </span>
+                              <div className="min-w-0">
+                                <button
+                                  type="button"
+                                  onClick={() => void openTimeline(c.id)}
+                                  className="font-medium text-[var(--ink)] hover:text-[var(--signal)] text-left truncate block max-w-[200px]"
+                                >
+                                  {displayName}
+                                </button>
+                                {c.job_title && (
+                                  <div className="text-xs text-[var(--ink-muted)] truncate max-w-[220px]">
+                                    {c.job_title}
+                                  </div>
+                                )}
+                              </div>
+                            </div>
                           </td>
                           <td className="px-4 py-2.5 font-mono text-xs text-[var(--ink-secondary)]">
                             {primaryEmail || "—"}
@@ -569,7 +564,7 @@ export default function PeoplePage() {
                           </td>
                           <td className="px-4 py-2.5 text-xs">
                             {c.company_name || (
-                              <span className="text-[var(--ink-muted)]">
+                              <span className="px-1.5 py-0.5 rounded bg-[var(--surface-subtle)] text-[var(--ink-muted)] font-mono text-[11px]">
                                 {emailDomain ? `${emailDomain} (unlinked)` : "—"}
                               </span>
                             )}
@@ -597,7 +592,7 @@ export default function PeoplePage() {
                                       await load();
                                     }}
                                   >
-                                    <Check className="w-3.5 h-3.5" />
+                                    <Check className="w-3.5 h-3.5" aria-hidden="true" />
                                     Promote
                                   </Button>
                                   <Button
@@ -610,7 +605,7 @@ export default function PeoplePage() {
                                       await load();
                                     }}
                                   >
-                                    <X className="w-3.5 h-3.5" />
+                                    <X className="w-3.5 h-3.5" aria-hidden="true" />
                                   </Button>
                                 </>
                               )}
@@ -632,7 +627,7 @@ export default function PeoplePage() {
               </div>
               {hasMore && (
                 <div className="p-4 border-t border-[var(--border)] flex items-center justify-between text-xs text-[var(--ink-muted)]">
-                  <span>
+                  <span className="tabular-nums">
                     Showing {activeRows.length} loaded contacts
                     {tab === "pending_review" ? ` of ${pendingTotal}` : ` of ${verifiedTotal}`}
                   </span>
@@ -659,7 +654,7 @@ export default function PeoplePage() {
             <form onSubmit={handleAddContact} className="p-5 space-y-4 mwg-field">
               <div>
                 <FieldLabel htmlFor="add-email">Work email</FieldLabel>
-                <Input id="add-email" type="email" required autoCorrect="off" autoCapitalize="none" spellCheck={false} value={email} onChange={(e) => setEmail(e.target.value)} placeholder="engineer@company.com" />
+                <Input id="add-email" name="email" type="email" required autoCorrect="off" autoCapitalize="none" spellCheck={false} value={email} onChange={(e) => setEmail(e.target.value)} placeholder="engineer@company.com…" />
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
@@ -681,7 +676,7 @@ export default function PeoplePage() {
                 </Select>
               </div>
               <Button type="submit" variant="primary">
-                <UserPlus className="w-4 h-4" />
+                <UserPlus className="w-4 h-4" aria-hidden="true" />
                 Save Verified Contact
               </Button>
             </form>
@@ -692,7 +687,7 @@ export default function PeoplePage() {
             <div className="p-5 space-y-4">
               <div>
                 <label className={`${buttonClasses("secondary", "sm")} cursor-pointer`}>
-                  <Upload className="w-3.5 h-3.5" />
+                  <Upload className="w-3.5 h-3.5" aria-hidden="true" />
                   Upload CSV or JSON file
                   <input
                     type="file"
@@ -731,277 +726,280 @@ export default function PeoplePage() {
       )}
 
       {tab === "opensearch" && (
-        <div className="space-y-5">
-          <Card>
-            <CardHeader
-              title="OpenSearch Contacts & Companies Directory"
-              description={
-                osStatus?.connected
-                  ? `Connected to OpenSearch v${osStatus.version || "3.x"} — query 47.8M contacts, 18.6k priority contacts, and 5.49M companies without bloating local PostgreSQL`
-                  : "Query your online OpenSearch indexes and import verified corporate contacts directly into Outreach"
-              }
-              action={
-                <div className="flex flex-wrap items-center gap-2">
-                  <Select
-                    aria-label="Select tracked company to auto-pull contacts"
-                    value={osSyncCompanyId}
-                    onChange={(e) => setOsSyncCompanyId(e.target.value)}
-                    className="w-48"
-                  >
-                    <option value="">Top ≥65% job companies</option>
-                    {companies.slice(0, 100).map((c) => (
-                      <option key={c.id} value={String(c.id)}>
-                        {c.name}
-                      </option>
-                    ))}
-                  </Select>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="primary"
-                    disabled={osLoading}
-                    onClick={() => void handleSyncTrackedFromOpenSearch()}
-                  >
-                    <Database className="w-3.5 h-3.5" />
-                    Auto-Pull Verified Contacts
-                  </Button>
-                </div>
-              }
-            />
-            <div className="p-5 space-y-4">
-              {osStatus?.indexes && osStatus.indexes.length > 0 && (
-                <div className="flex flex-wrap gap-2 text-[11px]">
-                  {osStatus.indexes.slice(0, 8).map((idx) => (
-                    <span
-                      key={idx.index}
-                      className="px-2 py-1 rounded border border-[var(--border)] bg-[var(--surface-subtle)]/50 font-mono text-[var(--ink-secondary)] tabular-nums"
-                    >
-                      {idx.index}: {idx.docs_count.toLocaleString()}
-                    </span>
+        <Card className="overflow-hidden">
+          <CardHeader
+            title="OpenSearch Contacts & Companies Directory"
+            description={
+              osStatus?.connected
+                ? `Connected OpenSearch v${osStatus.version || "3.x"} — query online indexes directly and selectively import verified contacts`
+                : "Query your online OpenSearch indexes and import verified corporate contacts directly into Outreach"
+            }
+            action={
+              <div className="flex flex-wrap items-center gap-2">
+                <Select
+                  aria-label="Select tracked company to auto-pull contacts"
+                  value={osSyncCompanyId}
+                  onChange={(e) => setOsSyncCompanyId(e.target.value)}
+                  className="w-52 h-9 text-xs"
+                >
+                  <option value="">Top ≥65% job companies</option>
+                  <option value="__all__">All companies ({companies.length})</option>
+                  {companies.map((c) => (
+                    <option key={c.id} value={String(c.id)}>
+                      {c.name}
+                    </option>
                   ))}
-                </div>
-              )}
-
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  void runOpenSearchQuery();
-                }}
-                className="flex flex-wrap items-end gap-3"
-              >
-                <div>
-                  <FieldLabel htmlFor="os-mode">Index View</FieldLabel>
-                  <Select
-                    id="os-mode"
-                    value={osMode}
-                    onChange={(e) => {
-                      const next = e.target.value as "contacts" | "priority" | "companies";
-                      setOsMode(next);
-                      void runOpenSearchQuery(next);
-                    }}
-                    className="w-48"
-                  >
-                    <option value="contacts">All Contacts (contacts_index)</option>
-                    <option value="priority">Priority Contacts (priority_job_contacts)</option>
-                    <option value="companies">Companies (companies_index)</option>
-                  </Select>
-                </div>
-                <div className="w-60">
-                  <FieldLabel htmlFor="os-query">Keyword / Title / Name</FieldLabel>
-                  <Input
-                    id="os-query"
-                    value={osQuery}
-                    onChange={(e) => setOsQuery(e.target.value)}
-                    placeholder="e.g. Staff Engineer, Recruiter..."
-                  />
-                </div>
-                <div className="w-52">
-                  <FieldLabel htmlFor="os-company">Company</FieldLabel>
-                  <Input
-                    id="os-company"
-                    value={osCompany}
-                    onChange={(e) => setOsCompany(e.target.value)}
-                    placeholder="e.g. Nutanix, Nvidia..."
-                  />
-                </div>
-                {osMode !== "companies" && (
-                  <label className="flex items-center gap-2 text-xs text-[var(--ink-secondary)] pb-2 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={osVerifiedOnly}
-                      onChange={(e) => setOsVerifiedOnly(e.target.checked)}
-                      className="accent-[var(--signal)]"
-                    />
-                    Verified emails only
-                  </label>
-                )}
-                <Button type="submit" variant="primary" disabled={osLoading}>
-                  <Search className="w-3.5 h-3.5" />
-                  {osLoading ? "Searching…" : "Search OpenSearch"}
+                </Select>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="primary"
+                  disabled={osLoading}
+                  onClick={() => void handleSyncTrackedFromOpenSearch()}
+                >
+                  <Database className="w-3.5 h-3.5" aria-hidden="true" />
+                  Auto-Pull Verified Contacts
                 </Button>
-              </form>
-            </div>
-          </Card>
+              </div>
+            }
+          />
+
+          <div className="px-5 py-4 border-b border-[var(--border)] bg-[var(--surface-subtle)]/35 space-y-3.5">
+            {osStatus?.indexes && osStatus.indexes.length > 0 && (
+              <div className="flex flex-wrap gap-1.5 text-[11px]">
+                {osStatus.indexes.slice(0, 8).map((idx) => (
+                  <span
+                    key={idx.index}
+                    className="px-2 py-0.5 rounded border border-[var(--border)] bg-[var(--surface)] font-mono text-[var(--ink-secondary)] tabular-nums"
+                  >
+                    {idx.index}: {idx.docs_count.toLocaleString()}
+                  </span>
+                ))}
+              </div>
+            )}
+
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                void runOpenSearchQuery();
+              }}
+              className="flex flex-wrap items-end gap-3"
+            >
+              <div>
+                <FieldLabel htmlFor="os-mode">Index View</FieldLabel>
+                <Select
+                  id="os-mode"
+                  value={osMode}
+                  onChange={(e) => {
+                    const next = e.target.value as "contacts" | "priority" | "companies";
+                    setOsMode(next);
+                    void runOpenSearchQuery(next);
+                  }}
+                  className="w-48 h-9 text-xs"
+                >
+                  <option value="contacts">All Contacts (contacts_index)</option>
+                  <option value="priority">Priority Contacts (priority_job_contacts)</option>
+                  <option value="companies">Companies (companies_index)</option>
+                </Select>
+              </div>
+              <div className="w-56">
+                <FieldLabel htmlFor="os-query">Keyword / Title / Name</FieldLabel>
+                <Input
+                  id="os-query"
+                  value={osQuery}
+                  onChange={(e) => setOsQuery(e.target.value)}
+                  placeholder="Staff Engineer, Recruiter…"
+                  className="h-9 text-xs"
+                />
+              </div>
+              <div className="w-48">
+                <FieldLabel htmlFor="os-company">Company</FieldLabel>
+                <Input
+                  id="os-company"
+                  value={osCompany}
+                  onChange={(e) => setOsCompany(e.target.value)}
+                  placeholder="Nutanix, Nvidia…"
+                  className="h-9 text-xs"
+                />
+              </div>
+              {osMode !== "companies" && (
+                <label className="flex items-center gap-2 text-xs text-[var(--ink-secondary)] pb-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={osVerifiedOnly}
+                    onChange={(e) => setOsVerifiedOnly(e.target.checked)}
+                    className="accent-[var(--signal)]"
+                  />
+                  Verified emails only
+                </label>
+              )}
+              <Button type="submit" variant="primary" size="sm" disabled={osLoading}>
+                <Search className="w-3.5 h-3.5" aria-hidden="true" />
+                {osLoading ? "Searching…" : "Search OpenSearch"}
+              </Button>
+              {osSelected.length > 0 && osMode !== "companies" && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  disabled={osLoading}
+                  onClick={() =>
+                    void handleImportOpenSearch(
+                      osContacts.filter((c) => osSelected.includes(c.uuid || c.email))
+                    )
+                  }
+                >
+                  <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                  Import Selected ({osSelected.length})
+                </Button>
+              )}
+            </form>
+          </div>
 
           {osMode === "companies" ? (
-            <Card className="overflow-hidden">
-              <CardHeader title={`OpenSearch Companies (${osCompanies.length})`} />
-              {osCompanies.length === 0 ? (
-                <EmptyState title="Search companies in OpenSearch" description="Enter a company name or domain above." />
-              ) : (
-                <div tabIndex={0} role="region" aria-label="OpenSearch companies" className="responsive-table-wrap">
-                  <table className="w-full text-sm">
-                    <thead>
-                      <tr className="border-b border-[var(--border)] bg-[var(--surface-subtle)] text-left text-xs font-medium text-[var(--ink-secondary)]">
-                        <th scope="col" className="px-4 py-2.5">Company</th>
-                        <th scope="col" className="px-4 py-2.5">Domain</th>
-                        <th scope="col" className="px-4 py-2.5">Industries</th>
-                        <th scope="col" className="px-4 py-2.5">Employees</th>
-                        <th scope="col" className="px-4 py-2.5 text-right">Find Contacts</th>
+            osCompanies.length === 0 ? (
+              <EmptyState title="Search companies in OpenSearch" description="Enter a company name or domain above." />
+            ) : (
+              <div tabIndex={0} role="region" aria-label="OpenSearch companies" className="responsive-table-wrap">
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr className="border-b border-[var(--border)] bg-[var(--surface-subtle)] text-left text-xs font-medium text-[var(--ink-secondary)]">
+                      <th scope="col" className="px-4 py-2.5">Company</th>
+                      <th scope="col" className="px-4 py-2.5">Domain</th>
+                      <th scope="col" className="px-4 py-2.5">Industries</th>
+                      <th scope="col" className="px-4 py-2.5">Employees</th>
+                      <th scope="col" className="px-4 py-2.5 text-right">Find Contacts</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[var(--border)]">
+                    {osCompanies.map((comp, idx) => (
+                      <tr key={`${comp.uuid}-${idx}`} className="hover:bg-[var(--surface-subtle)]/40">
+                        <td className="px-4 py-2.5 font-medium text-[var(--ink)]">{comp.name}</td>
+                        <td className="px-4 py-2.5 font-mono text-xs text-[var(--ink-secondary)]">{comp.domain || "—"}</td>
+                        <td className="px-4 py-2.5 text-xs text-[var(--ink-muted)]">{comp.industries.slice(0, 3).join(", ") || "—"}</td>
+                        <td className="px-4 py-2.5 font-mono text-xs tabular-nums">{comp.employees_count ?? "—"}</td>
+                        <td className="px-4 py-2.5 text-right">
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="secondary"
+                            onClick={() => {
+                              setOsCompany(comp.name);
+                              setOsMode("contacts");
+                              void runOpenSearchQuery("contacts", comp.name);
+                            }}
+                          >
+                            Find Employees
+                          </Button>
+                        </td>
                       </tr>
-                    </thead>
-                    <tbody className="divide-y divide-[var(--border)]">
-                      {osCompanies.map((comp, idx) => (
-                        <tr key={`${comp.uuid}-${idx}`}>
-                          <td className="px-4 py-2.5 font-medium text-[var(--ink)]">{comp.name}</td>
-                          <td className="px-4 py-2.5 font-mono text-xs text-[var(--ink-secondary)]">{comp.domain || "—"}</td>
-                          <td className="px-4 py-2.5 text-xs text-[var(--ink-muted)]">{comp.industries.slice(0, 3).join(", ") || "—"}</td>
-                          <td className="px-4 py-2.5 font-mono text-xs tabular-nums">{comp.employees_count ?? "—"}</td>
-                          <td className="px-4 py-2.5 text-right">
-                            <Button
-                              type="button"
-                              size="sm"
-                              variant="secondary"
-                              onClick={() => {
-                                setOsCompany(comp.name);
-                                setOsMode("contacts");
-                                void runOpenSearchQuery("contacts");
-                              }}
-                            >
-                              Find Employees
-                            </Button>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </Card>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )
+          ) : osContacts.length === 0 ? (
+            <EmptyState
+              title="No OpenSearch contacts shown"
+              description="Search by company, title, or keyword above, or click Auto-Pull Verified Contacts."
+            />
           ) : (
-            <Card className="overflow-hidden">
-              <CardHeader
-                title={`OpenSearch Contact Results (${osContacts.length})`}
-                action={
-                  osSelected.length > 0 && (
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="primary"
-                      disabled={osLoading}
-                      onClick={() =>
-                        void handleImportOpenSearch(
-                          osContacts.filter((c) => osSelected.includes(c.uuid || c.email))
-                        )
-                      }
-                    >
-                      <Check className="w-3.5 h-3.5" />
-                      Import Selected ({osSelected.length})
-                    </Button>
-                  )
-                }
-              />
-              {osContacts.length === 0 ? (
-                <EmptyState
-                  title="No OpenSearch contacts shown"
-                  description="Search by company, title, or keyword above, or click Auto-Pull Verified Contacts."
-                />
-              ) : (
-                <div tabIndex={0} role="region" aria-label="OpenSearch contacts" className="responsive-table-wrap">
-                  <table className="w-full text-sm">
-                    <thead>
-                      <tr className="border-b border-[var(--border)] bg-[var(--surface-subtle)] text-left text-xs font-medium text-[var(--ink-secondary)]">
-                        <th scope="col" className="w-10 px-4 py-2.5">
+            <div tabIndex={0} role="region" aria-label="OpenSearch contacts" className="responsive-table-wrap">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="border-b border-[var(--border)] bg-[var(--surface-subtle)] text-left text-xs font-medium text-[var(--ink-secondary)]">
+                    <th scope="col" className="w-10 px-4 py-2.5">
+                      <input
+                        type="checkbox"
+                        aria-label="Select all OpenSearch contacts"
+                        checked={osContacts.length > 0 && osContacts.every((c) => osSelected.includes(c.uuid || c.email))}
+                        onChange={(e) =>
+                          setOsSelected(
+                            e.target.checked ? osContacts.map((c) => c.uuid || c.email) : []
+                          )
+                        }
+                        className="accent-[var(--signal)]"
+                      />
+                    </th>
+                    <th scope="col" className="px-4 py-2.5">Contact</th>
+                    <th scope="col" className="px-4 py-2.5">Email</th>
+                    <th scope="col" className="px-4 py-2.5">Company</th>
+                    <th scope="col" className="px-4 py-2.5">Score</th>
+                    <th scope="col" className="px-4 py-2.5 text-right">Action</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[var(--border)]">
+                  {osContacts.map((h) => {
+                    const rowKey = h.uuid || h.email;
+                    return (
+                      <tr key={rowKey} className="hover:bg-[var(--surface-subtle)]/40">
+                        <td className="px-4 py-2.5">
                           <input
                             type="checkbox"
-                            aria-label="Select all OpenSearch contacts"
-                            checked={osContacts.length > 0 && osContacts.every((c) => osSelected.includes(c.uuid || c.email))}
+                            aria-label={`Select ${h.full_name || h.email}`}
+                            checked={osSelected.includes(rowKey)}
                             onChange={(e) =>
-                              setOsSelected(
-                                e.target.checked ? osContacts.map((c) => c.uuid || c.email) : []
+                              setOsSelected((prev) =>
+                                e.target.checked
+                                  ? [...prev, rowKey]
+                                  : prev.filter((id) => id !== rowKey)
                               )
                             }
                             className="accent-[var(--signal)]"
                           />
-                        </th>
-                        <th scope="col" className="px-4 py-2.5">Contact</th>
-                        <th scope="col" className="px-4 py-2.5">Email</th>
-                        <th scope="col" className="px-4 py-2.5">Company</th>
-                        <th scope="col" className="px-4 py-2.5">Score</th>
-                        <th scope="col" className="px-4 py-2.5 text-right">Action</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-[var(--border)]">
-                      {osContacts.map((h) => {
-                        const rowKey = h.uuid || h.email;
-                        return (
-                          <tr key={rowKey} className="hover:bg-[var(--surface-subtle)]/40">
-                            <td className="px-4 py-2.5">
-                              <input
-                                type="checkbox"
-                                aria-label={`Select ${h.full_name || h.email}`}
-                                checked={osSelected.includes(rowKey)}
-                                onChange={(e) =>
-                                  setOsSelected((prev) =>
-                                    e.target.checked
-                                      ? [...prev, rowKey]
-                                      : prev.filter((id) => id !== rowKey)
-                                  )
-                                }
-                                className="accent-[var(--signal)]"
-                              />
-                            </td>
-                            <td className="px-4 py-2.5">
-                              <div className="font-medium text-[var(--ink)]">{h.full_name || h.email}</div>
-                              <div className="text-xs text-[var(--ink-muted)]">
-                                {h.title || "—"} {h.seniority ? `• ${h.seniority}` : ""}
-                              </div>
-                            </td>
-                            <td className="px-4 py-2.5 font-mono text-xs text-[var(--ink-secondary)]">
-                              <div>{h.email || "—"}</div>
-                              {h.email_status && <StatusPill status={h.email_status === "verified" ? "active" : "pending"} label={h.email_status} />}
-                            </td>
-                            <td className="px-4 py-2.5 text-xs">
-                              <div>{h.company_name || "—"}</div>
-                              {h.company_domain && (
-                                <div className="font-mono text-[11px] text-[var(--ink-muted)]">{h.company_domain}</div>
-                              )}
-                            </td>
-                            <td className="px-4 py-2.5 font-mono text-xs tabular-nums">
-                              {h.priority_score ?? h.lead_score ?? h.ai_score}
-                            </td>
-                            <td className="px-4 py-2.5 text-right">
-                              <Button
-                                type="button"
-                                size="sm"
-                                variant="primary"
-                                disabled={!h.email || osLoading}
-                                onClick={() => void handleImportOpenSearch([h])}
+                        </td>
+                        <td className="px-4 py-2.5">
+                          <div className="flex items-center gap-1.5">
+                            <span className="font-medium text-[var(--ink)]">{h.full_name || h.email}</span>
+                            {h.linkedin_url && (
+                              <a
+                                href={h.linkedin_url}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                aria-label={`LinkedIn profile for ${h.full_name || h.email}`}
+                                className="text-[var(--ink-muted)] hover:text-[var(--signal)]"
                               >
-                                <UserPlus className="w-3.5 h-3.5" />
-                                Import
-                              </Button>
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </Card>
+                                <ExternalLink className="w-3 h-3" aria-hidden="true" />
+                              </a>
+                            )}
+                          </div>
+                          <div className="text-xs text-[var(--ink-muted)]">
+                            {h.title || "—"} {h.seniority ? `• ${h.seniority}` : ""}
+                          </div>
+                        </td>
+                        <td className="px-4 py-2.5 font-mono text-xs text-[var(--ink-secondary)]">
+                          <div>{h.email || "—"}</div>
+                          {h.email_status && <StatusPill status={h.email_status === "verified" ? "active" : "pending"} label={h.email_status} />}
+                        </td>
+                        <td className="px-4 py-2.5 text-xs">
+                          <div>{h.company_name || "—"}</div>
+                          {h.company_domain && (
+                            <div className="font-mono text-[11px] text-[var(--ink-muted)]">{h.company_domain}</div>
+                          )}
+                        </td>
+                        <td className="px-4 py-2.5 font-mono text-xs tabular-nums">
+                          {h.priority_score ?? h.lead_score ?? h.ai_score}
+                        </td>
+                        <td className="px-4 py-2.5 text-right">
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="primary"
+                            disabled={!h.email || osLoading}
+                            onClick={() => void handleImportOpenSearch([h])}
+                          >
+                            <UserPlus className="w-3.5 h-3.5" aria-hidden="true" />
+                            Import
+                          </Button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
           )}
-        </div>
+        </Card>
       )}
 
       {tab === "suppressed" && (
@@ -1025,7 +1023,7 @@ export default function PeoplePage() {
             >
               <div className="w-72">
                 <FieldLabel htmlFor="sup-email">Email to suppress</FieldLabel>
-                <Input id="sup-email" type="email" required autoCorrect="off" autoCapitalize="none" spellCheck={false} value={supEmail} onChange={(e) => setSupEmail(e.target.value)} placeholder="person@company.com" />
+                <Input id="sup-email" name="email" type="email" required autoCorrect="off" autoCapitalize="none" spellCheck={false} value={supEmail} onChange={(e) => setSupEmail(e.target.value)} placeholder="person@company.com…" />
               </div>
               <div>
                 <FieldLabel htmlFor="sup-reason">Reason</FieldLabel>
@@ -1038,14 +1036,14 @@ export default function PeoplePage() {
                 </Select>
               </div>
               <Button type="submit" variant="danger">
-                <Ban className="w-4 h-4" />
+                <Ban className="w-4 h-4" aria-hidden="true" />
                 Suppress email
               </Button>
             </form>
 
-            <div className="space-y-2 text-xs">
+            <div className="divide-y divide-[var(--border)] text-xs">
               {filteredSuppressions.map((s) => (
-                <div key={s.id} className="flex items-center justify-between border-b border-[var(--border)] pb-2">
+                <div key={s.id} className="flex items-center justify-between py-2.5">
                   <div>
                     <span className="font-mono font-medium text-[var(--ink)]">{s.normalized_email}</span>
                     <span className="ml-2 text-[var(--status-danger)]">{s.reason}</span>
@@ -1060,7 +1058,7 @@ export default function PeoplePage() {
                       await load();
                     }}
                   >
-                    <Trash2 className="w-3.5 h-3.5" />
+                    <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                     Revoke
                   </Button>
                 </div>
@@ -1105,7 +1103,7 @@ export default function PeoplePage() {
           ) : null}
 
           <div className="space-y-2 max-h-80 overflow-y-auto">
-            <div className="text-xs font-semibold text-[var(--ink-secondary)]">Unified Activity & Emails</div>
+            <div className="text-xs font-semibold text-[var(--ink-secondary)]">Unified Activity &amp; Emails</div>
             {(timeline?.timeline || []).length === 0 ? (
               <p className="text-xs text-[var(--ink-muted)]">No interactions recorded yet.</p>
             ) : (
@@ -1113,7 +1111,7 @@ export default function PeoplePage() {
                 <div key={idx} className="border-b border-[var(--border)] pb-2 text-xs">
                   <div className="flex justify-between gap-2">
                     <span className="font-mono text-[var(--signal)]">{item.event_type}</span>
-                    <span className="font-mono text-[var(--ink-muted)]">{formatIST(item.occurred_at)}</span>
+                    <span className="font-mono text-[var(--ink-muted)] tabular-nums">{formatIST(item.occurred_at)}</span>
                   </div>
                   <div className="text-[var(--ink)] mt-0.5">{item.summary}</div>
                 </div>

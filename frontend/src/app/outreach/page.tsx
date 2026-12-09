@@ -13,13 +13,16 @@ import {
   ShieldCheck,
   UserCheck,
 } from "lucide-react";
+import {
+  OutreachSignalStrip,
+  QuotaMeter,
+} from "@/components/outreach/OutreachPrimitives";
 import { AppShell } from "@/components/shell/AppShell";
 import {
   Button,
   Card,
   CardHeader,
   EmptyState,
-  Skeleton,
   StatusBanner,
   StatusPill,
   buttonClasses,
@@ -68,22 +71,32 @@ export default function OutreachOverviewPage() {
     void load();
   }, [load]);
 
+  const activeAccts = accounts.filter((a) => a.status === "active");
+  const totalPoolCapacity = activeAccts.reduce((acc, a) => acc + a.daily_send_limit, 0);
+  const accountStatsMap = new Map(
+    (Array.isArray(analytics?.accounts) ? analytics.accounts : []).map((a) => [a.id, a])
+  );
+  const poolSentToday = activeAccts.reduce(
+    (acc, a) => acc + (accountStatsMap.get(a.id)?.sent_24h ?? 0),
+    0
+  );
+
   return (
     <AppShell
       title="Outreach & Referrals"
-      subtitle="Connected Gmail intelligence, weekly 65% job-referral engine, approval queues, and follow-ups"
+      subtitle="Multi-Gmail referral engine, weekly 65%+ job matching, approval gates, and synced inbox intelligence"
       actions={
         <>
-          <Button type="button" variant="secondary" size="sm" onClick={() => void load()}>
-            <RefreshCw className="w-3.5 h-3.5" />
+          <Button type="button" variant="secondary" size="sm" onClick={() => void load()} disabled={loading}>
+            <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} aria-hidden="true" />
             Refresh
           </Button>
           <Link href="/settings" className={buttonClasses("secondary", "sm")}>
-            <Mail className="w-3.5 h-3.5" />
+            <Mail className="w-3.5 h-3.5" aria-hidden="true" />
             Gmail setup ({accounts.length})
           </Link>
           <Link href="/outreach/campaigns/new" className={buttonClasses("primary", "sm")}>
-            <Plus className="w-3.5 h-3.5" />
+            <Plus className="w-3.5 h-3.5" aria-hidden="true" />
             New campaign
           </Link>
         </>
@@ -105,226 +118,252 @@ export default function OutreachOverviewPage() {
         </StatusBanner>
       )}
 
-      {/* KPI Grid */}
-      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4 mb-6">
-        {loading && !overview ? (
-          Array.from({ length: 6 }).map((_, idx) => (
-            <Card key={idx} className="p-4">
-              <Skeleton className="h-3 w-20 mb-2" />
-              <Skeleton className="h-7 w-12" />
-            </Card>
-          ))
-        ) : (
+      <OutreachSignalStrip
+        loading={loading && !overview}
+        headerLeft={
           <>
-            <Card className="p-4">
-              <div className="text-xs text-[var(--ink-muted)] flex items-center gap-1.5">
-                <Mail className="w-3.5 h-3.5 text-[var(--signal)]" />
-                Active Gmail
-              </div>
-              <div className="mt-1 text-2xl font-semibold text-[var(--ink)] tabular-nums">
-                {overview?.active_email_accounts ?? 0}
-              </div>
-            </Card>
-            <Card className="p-4">
-              <div className="text-xs text-[var(--ink-muted)] flex items-center gap-1.5">
-                <Send className="w-3.5 h-3.5 text-[var(--signal)]" />
-                Active campaigns
-              </div>
-              <div className="mt-1 text-2xl font-semibold text-[var(--ink)] tabular-nums">
-                {overview?.active_campaigns ?? 0}
-              </div>
-            </Card>
-            <Card className="p-4">
-              <div className="text-xs text-[var(--ink-muted)] flex items-center gap-1.5">
-                <ShieldCheck className="w-3.5 h-3.5 text-[var(--status-warn)]" />
-                Needs approval
-              </div>
-              <div className="mt-1 text-2xl font-semibold text-[var(--ink)] tabular-nums">
-                {overview?.pending_approvals ?? 0}
-              </div>
-            </Card>
-            <Card className="p-4">
-              <div className="text-xs text-[var(--ink-muted)] flex items-center gap-1.5">
-                <UserCheck className="w-3.5 h-3.5 text-[var(--signal)]" />
-                Pending contacts
-              </div>
-              <div className="mt-1 text-2xl font-semibold text-[var(--ink)] tabular-nums">
-                {overview?.pending_review_contacts ?? 0}
-              </div>
-            </Card>
-            <Card className="p-4">
-              <div className="text-xs text-[var(--ink-muted)] flex items-center gap-1.5">
-                <Clock className="w-3.5 h-3.5 text-[var(--ink-muted)]" />
-                Sent / Replies
-              </div>
-              <div className="mt-1 text-2xl font-semibold text-[var(--ink)] tabular-nums">
-                {overview?.sent_messages ?? 0} / {overview?.replies_received ?? 0}
-              </div>
-            </Card>
-            <Card className="p-4">
-              <div className="text-xs text-[var(--ink-muted)] flex items-center gap-1.5">
-                <Activity className="w-3.5 h-3.5 text-[var(--status-ok)]" />
-                Referrals
-              </div>
-              <div className="mt-1 text-2xl font-semibold text-[var(--ink)] tabular-nums">
-                {overview?.referrals_recorded ?? 0}
-              </div>
-            </Card>
+            <StatusPill
+              status={activeAccts.length > 0 ? "active" : "paused"}
+              label={
+                activeAccts.length > 0
+                  ? `${activeAccts.length} of ${accounts.length} Gmail senders active`
+                  : "No active Gmail senders"
+              }
+            />
+            {totalPoolCapacity > 0 && (
+              <span className="font-mono text-[var(--ink-tertiary)] tabular-nums">
+                Today&apos;s pool usage: {poolSentToday} / {totalPoolCapacity} emails
+              </span>
+            )}
           </>
-        )}
-      </div>
+        }
+        headerRight={
+          <Link href="/outreach/followups" className="text-[var(--signal)] hover:underline">
+            Per-account analytics →
+          </Link>
+        }
+        metrics={[
+          {
+            label: "Active Gmail pool",
+            value: overview?.active_email_accounts ?? 0,
+            hint: `${totalPoolCapacity}/day combined limit`,
+            icon: <Mail className="w-3.5 h-3.5 text-[var(--signal)]" />,
+            tone: "signal",
+            href: "/settings",
+          },
+          {
+            label: "Active campaigns",
+            value: overview?.active_campaigns ?? 0,
+            hint: `${campaigns.length} total created`,
+            icon: <Send className="w-3.5 h-3.5 text-[var(--signal)]" />,
+            href: "/outreach/campaigns",
+          },
+          {
+            label: "Needs approval",
+            value: overview?.pending_approvals ?? 0,
+            hint: "human-gated drafts",
+            icon: <ShieldCheck className="w-3.5 h-3.5 text-[var(--status-warn)]" />,
+            tone: (overview?.pending_approvals ?? 0) > 0 ? "warn" : "default",
+            href: "/outreach/campaigns",
+          },
+          {
+            label: "Pending contacts",
+            value: overview?.pending_review_contacts ?? 0,
+            hint: `${overview?.verified_contacts ?? 0} verified ready`,
+            icon: <UserCheck className="w-3.5 h-3.5 text-[var(--signal)]" />,
+            href: "/outreach/people",
+          },
+          {
+            label: "Sent / Replies",
+            value: `${overview?.sent_messages ?? 0} / ${overview?.replies_received ?? 0}`,
+            hint: `${overview?.referrals_recorded ?? 0} referrals logged`,
+            icon: <Activity className="w-3.5 h-3.5 text-[var(--status-ok)]" />,
+            tone: (overview?.referrals_recorded ?? 0) > 0 ? "ok" : "default",
+            href: "/outreach/followups",
+          },
+        ]}
+      />
 
-      {/* Multi-Gmail Sending Pool Summary */}
-      {accounts.length > 0 && (
-        <Card className="mb-6">
-          <CardHeader
-            title={`Gmail Sending Pool (${accounts.filter((a) => a.status === "active").length} active / ${accounts.length} connected)`}
-            description={`Combined daily pool: ${accounts.filter((a) => a.status === "active").reduce((acc, a) => acc + a.daily_send_limit, 0)} emails/day — campaigns balance across selected accounts`}
-            action={
-              <Link href="/settings" className="text-xs font-medium text-[var(--signal)] hover:underline">
-                Manage &amp; Sync Gmails →
-              </Link>
-            }
-          />
-          <div className="p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-            {accounts.map((a) => {
-              const stats = Array.isArray(analytics?.accounts)
-                ? analytics.accounts.find((x) => x.id === a.id)
-                : undefined;
-              return (
-                <div
-                  key={a.id}
-                  className="rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface-subtle)]/40 px-3.5 py-2.5 text-xs space-y-1"
-                >
-                  <div className="flex items-center justify-between gap-2 min-w-0">
-                    <span className="font-medium text-[var(--ink)] truncate min-w-0">
-                      {a.email_address}
-                    </span>
-                    <StatusPill status={a.status} />
-                  </div>
-                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--ink-muted)] tabular-nums">
-                    <span>
-                      Today: {stats?.sent_24h ?? 0}/{a.daily_send_limit}
-                      {stats ? ` • ${stats.sent_count} sent • ${stats.replied_count} replies` : ""}
-                    </span>
-                    <span>{a.last_sync_at ? formatIST(a.last_sync_at) : "Sync pending"}</span>
-                  </div>
-                  {a.last_error && (
-                    <div className="text-[11px] text-[var(--status-danger)] truncate" title={a.last_error}>
-                      {a.last_error}
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        </Card>
-      )}
-
-      {/* Main Content */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <Card className="lg:col-span-2 overflow-hidden">
-          <CardHeader
-            title={<span id={campTableTitleId}>Campaigns ({campaigns.length})</span>}
-            description="30-day job-referral cycles, weekly discovery, approval queues, and follow-up tracks"
-            action={
-              <Link href="/outreach/campaigns" className="text-xs font-medium text-[var(--signal)] hover:underline">
-                View all →
-              </Link>
-            }
-          />
-          {campaigns.length === 0 ? (
-            <EmptyState
-              title="No campaigns created yet"
-              description="Start a 30-day weekly Job Referral campaign for companies with open roles >= 65% match."
+        <div className="lg:col-span-2 space-y-6 min-w-0">
+          {/* Active Campaigns Workbench */}
+          <Card className="overflow-hidden">
+            <CardHeader
+              title={<span id={campTableTitleId}>Campaigns ({campaigns.length})</span>}
+              description="30-day referral cycles, weekly discovery, approval queues, and follow-up tracks"
               action={
-                <Link href="/outreach/campaigns/new" className={buttonClasses("primary", "sm")}>
-                  <Plus className="w-3.5 h-3.5" />
-                  Create referral campaign
+                <Link href="/outreach/campaigns" className="text-xs font-medium text-[var(--signal)] hover:underline">
+                  View all →
                 </Link>
               }
             />
-          ) : (
-            <div tabIndex={0} role="region" aria-labelledby={campTableTitleId} className="responsive-table-wrap">
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="border-b border-[var(--border)] bg-[var(--surface-subtle)] text-left text-xs font-medium text-[var(--ink-secondary)]">
-                    <th scope="col" className="px-4 py-2.5">Campaign</th>
-                    <th scope="col" className="px-4 py-2.5">Mode</th>
-                    <th scope="col" className="px-4 py-2.5">Status</th>
-                    <th scope="col" className="px-4 py-2.5">Pending / Sent</th>
-                    <th scope="col" className="px-4 py-2.5">Expires</th>
-                    <th scope="col" className="px-4 py-2.5 text-right">Open</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[var(--border)]">
-                  {campaigns.slice(0, 8).map((c) => (
-                    <tr key={c.id} className="hover:bg-[var(--surface-subtle)]/40">
-                      <td className="px-4 py-2.5">
-                        <div className="font-medium text-[var(--ink)]">{c.name}</div>
-                        <div className="text-xs text-[var(--ink-muted)]">
-                          {c.campaign_type.replace("_", " ")} • {c.company_names.join(", ") || "All matching"} •{" "}
+            {campaigns.length === 0 ? (
+              <EmptyState
+                title="No campaigns created yet"
+                description="Start a 30-day weekly Job Referral campaign for companies with open roles >= 65% match."
+                action={
+                  <Link href="/outreach/campaigns/new" className={buttonClasses("primary", "sm")}>
+                    <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                    Create referral campaign
+                  </Link>
+                }
+              />
+            ) : (
+              <div tabIndex={0} role="region" aria-labelledby={campTableTitleId} className="responsive-table-wrap">
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr className="border-b border-[var(--border)] bg-[var(--surface-subtle)] text-left text-xs font-medium text-[var(--ink-secondary)]">
+                      <th scope="col" className="px-4 py-2.5">Campaign</th>
+                      <th scope="col" className="px-4 py-2.5">Sender Pool</th>
+                      <th scope="col" className="px-4 py-2.5">Status</th>
+                      <th scope="col" className="px-4 py-2.5">Pending / Sent</th>
+                      <th scope="col" className="px-4 py-2.5">Expires</th>
+                      <th scope="col" className="px-4 py-2.5 text-right">Open</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[var(--border)]">
+                    {campaigns.slice(0, 8).map((c) => (
+                      <tr key={c.id} className="hover:bg-[var(--surface-subtle)]/40">
+                        <td className="px-4 py-3 min-w-0">
+                          <Link href={`/outreach/campaigns/${c.id}`} className="font-medium text-[var(--ink)] hover:text-[var(--signal)]">
+                            {c.name}
+                          </Link>
+                          <div className="text-xs text-[var(--ink-muted)] mt-0.5 truncate max-w-xs">
+                            {c.campaign_type.replaceAll("_", " ")} • {c.company_names.join(", ") || "All matching"}
+                          </div>
+                        </td>
+                        <td className="px-4 py-3 text-xs text-[var(--ink-secondary)]">
                           {c.sender_account_emails?.length
                             ? `${c.sender_account_emails.length} Gmail${c.sender_account_emails.length > 1 ? "s" : ""}`
                             : "All active Gmails"}
-                        </div>
-                      </td>
-                      <td className="px-4 py-2.5 text-xs text-[var(--ink-secondary)]">
-                        {c.sending_mode.replace("_", " ")}
-                      </td>
-                      <td className="px-4 py-2.5">
-                        <StatusPill status={c.status} />
-                      </td>
-                      <td className="px-4 py-2.5 text-xs font-mono tabular-nums">
-                        {c.pending_approval_count} / {c.sent_count}
-                      </td>
-                      <td className="px-4 py-2.5 text-xs font-mono text-[var(--ink-muted)] tabular-nums">
-                        {c.expires_at ? formatIST(c.expires_at) : "—"}
-                      </td>
-                      <td className="px-4 py-2.5 text-right">
-                        <Link
-                          href={`/outreach/campaigns/${c.id}`}
-                          className="inline-flex items-center gap-1 text-xs font-medium text-[var(--signal)] hover:underline"
-                        >
-                          Cockpit <ArrowUpRight className="w-3.5 h-3.5" />
-                        </Link>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </Card>
+                        </td>
+                        <td className="px-4 py-3">
+                          <StatusPill status={c.status} />
+                        </td>
+                        <td className="px-4 py-3 text-xs font-mono tabular-nums">
+                          {c.pending_approval_count} / {c.sent_count}
+                        </td>
+                        <td className="px-4 py-3 text-xs font-mono text-[var(--ink-muted)] tabular-nums">
+                          {c.expires_at ? formatIST(c.expires_at) : "—"}
+                        </td>
+                        <td className="px-4 py-3 text-right">
+                          <Link
+                            href={`/outreach/campaigns/${c.id}`}
+                            className="inline-flex items-center gap-1 text-xs font-medium text-[var(--signal)] hover:underline"
+                          >
+                            Cockpit <ArrowUpRight className="w-3.5 h-3.5" aria-hidden="true" />
+                          </Link>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </Card>
 
+          {/* Gmail Sending Pool Health Table (no nested cards) */}
+          {accounts.length > 0 && (
+            <Card className="overflow-hidden">
+              <CardHeader
+                title={`Gmail Sending Pool (${activeAccts.length} active)`}
+                description="Load-balanced sender accounts and bounded IMAP sync state"
+                action={
+                  <Link href="/settings" className="text-xs font-medium text-[var(--signal)] hover:underline">
+                    Manage &amp; Sync →
+                  </Link>
+                }
+              />
+              <div className="divide-y divide-[var(--border)]">
+                {accounts.map((a) => {
+                  const stats = accountStatsMap.get(a.id);
+                  return (
+                    <div
+                      key={a.id}
+                      className="px-5 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
+                    >
+                      <div className="min-w-0 flex items-center gap-2.5">
+                        <Mail className="w-3.5 h-3.5 text-[var(--signal)] shrink-0" aria-hidden="true" />
+                        <span className="font-mono font-medium text-[var(--ink)] truncate min-w-0">
+                          {a.email_address}
+                        </span>
+                        <StatusPill status={a.status} />
+                      </div>
+                      <div className="flex flex-wrap items-center gap-5 shrink-0">
+                        <QuotaMeter
+                          used={stats?.sent_24h ?? 0}
+                          limit={a.daily_send_limit}
+                          label={`${stats?.sent_24h ?? 0}/${a.daily_send_limit} today`}
+                        />
+                        <div className="text-right font-mono text-[11px] text-[var(--ink-muted)] tabular-nums min-w-[115px]">
+                          {a.last_sync_at ? formatIST(a.last_sync_at) : "Sync pending"}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </Card>
+          )}
+        </div>
+
+        {/* Right Rail: Action Queues & Security Audit */}
         <div className="space-y-6">
-          <Card>
-            <CardHeader title="Quick Navigation" description="Jump directly to review queues" />
-            <div className="p-4 space-y-2 text-xs">
+          <Card className="overflow-hidden">
+            <CardHeader title="Review Queues" description="Items requiring confirmation before automation" />
+            <div className="divide-y divide-[var(--border)] text-xs">
               <Link
                 href="/outreach/people"
-                className="flex items-center justify-between p-3 rounded-[var(--radius-md)] border border-[var(--border)] hover:border-[var(--signal-border)] hover:bg-[var(--signal-soft)]/35"
+                className="flex items-center justify-between px-5 py-3.5 hover:bg-[var(--surface-subtle)]/50 transition-colors duration-150"
               >
-                <span className="font-medium text-[var(--ink)]">Pending review contacts</span>
-                <span className="font-mono font-semibold text-[var(--signal)] tabular-nums">
+                <div className="min-w-0">
+                  <div className="font-medium text-[var(--ink)]">Pending contacts</div>
+                  <div className="text-[11px] text-[var(--ink-muted)] mt-0.5">
+                    Promote IMAP contacts or import OpenSearch
+                  </div>
+                </div>
+                <span
+                  className={`font-mono font-semibold tabular-nums px-2 py-0.5 rounded-full ${
+                    (overview?.pending_review_contacts ?? 0) > 0
+                      ? "bg-[var(--signal-soft)] text-[var(--signal)]"
+                      : "text-[var(--ink-muted)]"
+                  }`}
+                >
                   {loading && !overview ? "…" : overview?.pending_review_contacts ?? 0}
                 </span>
               </Link>
               <Link
                 href="/outreach/inbox"
-                className="flex items-center justify-between p-3 rounded-[var(--radius-md)] border border-[var(--border)] hover:border-[var(--signal-border)] hover:bg-[var(--signal-soft)]/35"
+                className="flex items-center justify-between px-5 py-3.5 hover:bg-[var(--surface-subtle)]/50 transition-colors duration-150"
               >
-                <span className="font-medium text-[var(--ink)]">Ambiguous email job links</span>
-                <span className="font-mono font-semibold text-[var(--signal)] tabular-nums">
+                <div className="min-w-0">
+                  <div className="font-medium text-[var(--ink)]">Ambiguous job links</div>
+                  <div className="text-[11px] text-[var(--ink-muted)] mt-0.5">
+                    Verify synced thread-to-job associations
+                  </div>
+                </div>
+                <span
+                  className={`font-mono font-semibold tabular-nums px-2 py-0.5 rounded-full ${
+                    (overview?.ambiguous_email_links ?? 0) > 0
+                      ? "bg-[var(--status-warn-bg)] text-[var(--status-warn)]"
+                      : "text-[var(--ink-muted)]"
+                  }`}
+                >
                   {loading && !overview ? "…" : overview?.ambiguous_email_links ?? 0}
                 </span>
               </Link>
               <Link
                 href="/outreach/followups"
-                className="flex items-center justify-between p-3 rounded-[var(--radius-md)] border border-[var(--border)] hover:border-[var(--signal-border)] hover:bg-[var(--signal-soft)]/35"
+                className="flex items-center justify-between px-5 py-3.5 hover:bg-[var(--surface-subtle)]/50 transition-colors duration-150"
               >
-                <span className="font-medium text-[var(--ink)]">Follow-ups & outcomes</span>
-                <span className="font-mono font-semibold text-[var(--signal)] tabular-nums">
+                <div className="min-w-0">
+                  <div className="font-medium text-[var(--ink)]">Follow-ups &amp; outcomes</div>
+                  <div className="text-[11px] text-[var(--ink-muted)] mt-0.5">
+                    Conditional Day 7 / 14 / 21 thread nudges
+                  </div>
+                </div>
+                <span className="font-mono font-semibold text-[var(--signal)] tabular-nums inline-flex items-center gap-1">
+                  <Clock className="w-3 h-3" aria-hidden="true" />
                   {loading && !overview ? "…" : overview?.due_followups ?? 0}
                 </span>
               </Link>
@@ -332,7 +371,7 @@ export default function OutreachOverviewPage() {
           </Card>
 
           <Card>
-            <CardHeader title="Recent Security & Campaign Audit" />
+            <CardHeader title="Security & Campaign Audit" />
             <div className="p-4 space-y-2.5 text-xs max-h-80 overflow-y-auto">
               {(overview?.recent_audit || []).length === 0 ? (
                 <p className="text-[var(--ink-muted)]">No audit events recorded yet.</p>
@@ -341,7 +380,7 @@ export default function OutreachOverviewPage() {
                   <div key={ev.id} className="border-b border-[var(--border)] pb-2 last:border-0">
                     <div className="font-mono text-[11px] text-[var(--signal)]">{ev.event_type}</div>
                     <div className="text-[var(--ink)] mt-0.5">{ev.summary}</div>
-                    <div className="text-[var(--ink-muted)] mt-0.5">{formatIST(ev.created_at)}</div>
+                    <div className="text-[var(--ink-muted)] mt-0.5 tabular-nums">{formatIST(ev.created_at)}</div>
                   </div>
                 ))
               )}
