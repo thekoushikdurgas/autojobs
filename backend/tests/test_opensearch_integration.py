@@ -193,3 +193,102 @@ async def test_opensearch_queries_and_contact_import(api_client, db_session, mon
         assert dom is not None
     finally:
         monkeypatch.setattr(settings, "OPEN_SEARCH_CONNECTION", old_conn)
+
+
+@pytest.mark.asyncio
+async def test_opensearch_templates_sequences_and_placeholder_rendering(monkeypatch) -> None:
+    from app.outreach.opensearch_service import (
+        get_opensearch_sequence_detail,
+        search_opensearch_sequences,
+        search_opensearch_templates,
+    )
+    from app.outreach.personalizer import render_template_placeholders
+
+    old_conn = settings.OPEN_SEARCH_CONNECTION
+    monkeypatch.setattr(settings, "OPEN_SEARCH_CONNECTION", "https://os.example.test:9200")
+    try:
+        async def _handler(request: httpx.Request) -> httpx.Response:
+            path = request.url.path
+            if path == "/templates-v1/_search":
+                return httpx.Response(
+                    200,
+                    json={
+                        "hits": {
+                            "hits": [
+                                {
+                                    "_id": "ce-system-referral-alternate",
+                                    "_source": {
+                                        "id": "ce-system-referral-alternate",
+                                        "name": "Referral Template",
+                                        "subject": "Referral request — {{.JobTitle}} at {{.JobCompany}}",
+                                        "s3_key": "campaign-templates/email/ce-system-referral-alternate.json",
+                                        "status": "active",
+                                    },
+                                }
+                            ]
+                        }
+                    },
+                )
+            if path == "/sequences-v1/_search":
+                return httpx.Response(
+                    200,
+                    json={
+                        "hits": {
+                            "hits": [
+                                {
+                                    "_id": "seq-1",
+                                    "_source": {
+                                        "id": "seq-1",
+                                        "name": "referral sequence",
+                                        "channel": "email",
+                                        "status": "active",
+                                    },
+                                }
+                            ]
+                        }
+                    },
+                )
+            if path == "/sequence-steps-v1/_search":
+                return httpx.Response(
+                    200,
+                    json={
+                        "hits": {
+                            "hits": [
+                                {
+                                    "_id": "st-1",
+                                    "_source": {
+                                        "id": "st-1",
+                                        "sequence_id": "seq-1",
+                                        "step_order": 1,
+                                        "step_type": "email",
+                                        "condition": "always",
+                                        "delay_amount": 3,
+                                        "delay_unit": "days",
+                                        "delay_seconds": 259200,
+                                        "template_id": "ce-system-referral-alternate",
+                                    },
+                                }
+                            ]
+                        }
+                    },
+                )
+            return httpx.Response(404, json={})
+
+        transport = httpx.MockTransport(_handler)
+        async with httpx.AsyncClient(base_url="https://os.example.test:9200", transport=transport) as client:
+            tpls = await search_opensearch_templates(q="referral", client=client)
+            assert tpls["count"] == 1
+            seqs = await search_opensearch_sequences(q="referral", client=client)
+            assert seqs["count"] == 1
+            detail = await get_opensearch_sequence_detail("seq-1", client=client)
+            assert detail["name"] == "referral sequence"
+            assert detail["steps"][0]["delay_days"] == 3
+            assert detail["steps"][0]["subject"] == "Referral request — {{.JobTitle}} at {{.JobCompany}}"
+
+        rendered = render_template_placeholders(
+            "Referral request — {{.JobTitle}} at {{.JobCompany}}",
+            {"JobTitle": "Staff Engineer", "JobCompany": "Nvidia"},
+        )
+        assert rendered == "Referral request — Staff Engineer at Nvidia"
+    finally:
+        monkeypatch.setattr(settings, "OPEN_SEARCH_CONNECTION", old_conn)

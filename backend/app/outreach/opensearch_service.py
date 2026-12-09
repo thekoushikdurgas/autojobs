@@ -585,3 +585,223 @@ async def sync_tracked_company_contacts(
         "imported": total_imported,
         "skipped": total_skipped,
     }
+
+
+async def search_opensearch_templates(
+    *,
+    q: str | None = None,
+    limit: int = 25,
+    client: httpx.AsyncClient | None = None,
+) -> dict[str, Any]:
+    """Query templates-v1 index for email subjects and template metadata."""
+    must: list[dict[str, Any]] = []
+    if q and q.strip():
+        must.append(
+            {
+                "multi_match": {
+                    "query": q.strip(),
+                    "fields": ["name^3", "subject^2", "id", "category"],
+                }
+            }
+        )
+    body = {
+        "size": max(1, min(100, int(limit))),
+        "track_total_hits": False,
+        "sort": [{"updated_at": {"order": "desc", "unmapped_type": "date"}}],
+        "query": {"bool": {"must": must}} if must else {"match_all": {}},
+    }
+    owns_client = client is None
+    active_client = client or _build_client(timeout_s=12.0)
+    try:
+        r = await active_client.post("/templates-v1/_search", json=body)
+        if r.status_code >= 400:
+            raise OpenSearchError(f"OpenSearch templates query failed ({r.status_code})")
+        hits = r.json().get("hits", {}).get("hits", [])
+        items = []
+        for h in hits:
+            src = h.get("_source") or {}
+            items.append(
+                {
+                    "id": str(src.get("id") or h.get("_id") or ""),
+                    "name": src.get("name") or "Untitled template",
+                    "subject": src.get("subject") or "",
+                    "preview_text": src.get("preview_text") or "",
+                    "body_type": src.get("body_type") or "html",
+                    "channel": src.get("channel") or "email",
+                    "s3_key": src.get("s3_key"),
+                    "status": src.get("status") or "active",
+                    "updated_at": src.get("updated_at"),
+                }
+            )
+        return {"count": len(items), "items": items}
+    finally:
+        if owns_client:
+            await active_client.aclose()
+
+
+async def search_opensearch_sequences(
+    *,
+    q: str | None = None,
+    limit: int = 25,
+    client: httpx.AsyncClient | None = None,
+) -> dict[str, Any]:
+    """Query sequences-v1 index for email outreach sequences."""
+    must: list[dict[str, Any]] = []
+    if q and q.strip():
+        must.append(
+            {
+                "multi_match": {
+                    "query": q.strip(),
+                    "fields": ["name^3", "status", "channel", "id"],
+                }
+            }
+        )
+    body = {
+        "size": max(1, min(100, int(limit))),
+        "track_total_hits": False,
+        "sort": [{"updated_at": {"order": "desc", "unmapped_type": "date"}}],
+        "query": {"bool": {"must": must}} if must else {"match_all": {}},
+    }
+    owns_client = client is None
+    active_client = client or _build_client(timeout_s=12.0)
+    try:
+        r = await active_client.post("/sequences-v1/_search", json=body)
+        if r.status_code >= 400:
+            raise OpenSearchError(f"OpenSearch sequences query failed ({r.status_code})")
+        hits = r.json().get("hits", {}).get("hits", [])
+        items = []
+        for h in hits:
+            src = h.get("_source") or {}
+            items.append(
+                {
+                    "id": str(src.get("id") or h.get("_id") or ""),
+                    "name": src.get("name") or "Untitled sequence",
+                    "channel": src.get("channel") or "email",
+                    "status": src.get("status") or "active",
+                    "updated_at": src.get("updated_at"),
+                }
+            )
+        return {"count": len(items), "items": items}
+    finally:
+        if owns_client:
+            await active_client.aclose()
+
+
+async def get_opensearch_sequence_detail(
+    sequence_id: str,
+    *,
+    client: httpx.AsyncClient | None = None,
+) -> dict[str, Any]:
+    """Fetch a sequence, its ordered steps from sequence-steps-v1, and linked templates-v1 metadata."""
+    sid = sequence_id.strip()
+    owns_client = client is None
+    active_client = client or _build_client(timeout_s=12.0)
+    try:
+        seq_res = await active_client.post(
+            "/sequences-v1/_search",
+            json={
+                "size": 1,
+                "query": {
+                    "bool": {
+                        "should": [
+                            {"term": {"id.keyword": sid}},
+                            {"term": {"id": sid}},
+                            {"match_phrase": {"id": sid}},
+                        ],
+                        "minimum_should_match": 1,
+                    }
+                },
+            },
+        )
+        seq_hits = seq_res.json().get("hits", {}).get("hits", []) if seq_res.status_code < 400 else []
+        seq_src = (seq_hits[0].get("_source") if seq_hits else None) or {"id": sid, "name": sid, "status": "unknown"}
+
+        steps_res = await active_client.post(
+            "/sequence-steps-v1/_search",
+            json={
+                "size": 25,
+                "sort": [{"step_order": {"order": "asc", "unmapped_type": "integer"}}],
+                "query": {
+                    "bool": {
+                        "should": [
+                            {"term": {"sequence_id.keyword": sid}},
+                            {"term": {"sequence_id": sid}},
+                            {"match_phrase": {"sequence_id": sid}},
+                        ],
+                        "minimum_should_match": 1,
+                    }
+                },
+            },
+        )
+        step_hits = steps_res.json().get("hits", {}).get("hits", []) if steps_res.status_code < 400 else []
+        raw_steps = [h.get("_source") or {} for h in step_hits]
+
+        tpl_ids = list(
+            {
+                str(s.get("template_id") or (s.get("branches") or {}).get("default", {}).get("template_id") or "").strip()
+                for s in raw_steps
+            }
+            - {""}
+        )
+        tpl_map: dict[str, dict[str, Any]] = {}
+        if tpl_ids:
+            tpl_res = await active_client.post(
+                "/templates-v1/_search",
+                json={
+                    "size": len(tpl_ids),
+                    "query": {
+                        "bool": {
+                            "should": [
+                                {"terms": {"id.keyword": tpl_ids}},
+                                {"terms": {"id": tpl_ids}},
+                            ],
+                            "minimum_should_match": 1,
+                        }
+                    },
+                },
+            )
+            if tpl_res.status_code < 400:
+                for h in tpl_res.json().get("hits", {}).get("hits", []):
+                    src = h.get("_source") or {}
+                    tid = str(src.get("id") or h.get("_id") or "")
+                    if tid:
+                        tpl_map[tid] = src
+
+        steps = []
+        for s in raw_steps:
+            tid = str(
+                s.get("template_id")
+                or (s.get("branches") or {}).get("default", {}).get("template_id")
+                or ""
+            ).strip()
+            tpl = tpl_map.get(tid) or {}
+            delay_amt = int(s.get("delay_amount") or 0)
+            delay_unit = str(s.get("delay_unit") or "days")
+            delay_sec = int(s.get("delay_seconds") or 0)
+            delay_days = max(0, round(delay_sec / 86400)) if delay_sec else (delay_amt if delay_unit.startswith("day") else 0)
+            steps.append(
+                {
+                    "id": str(s.get("id") or ""),
+                    "step_order": int(s.get("step_order") or 1),
+                    "step_type": s.get("step_type") or "email",
+                    "condition": s.get("condition") or "always",
+                    "delay_amount": delay_amt,
+                    "delay_unit": delay_unit,
+                    "delay_days": delay_days,
+                    "template_id": tid or None,
+                    "template_name": tpl.get("name"),
+                    "subject": tpl.get("subject"),
+                    "s3_key": tpl.get("s3_key"),
+                }
+            )
+
+        return {
+            "id": str(seq_src.get("id") or sid),
+            "name": seq_src.get("name") or "Untitled sequence",
+            "channel": seq_src.get("channel") or "email",
+            "status": seq_src.get("status") or "active",
+            "steps": steps,
+        }
+    finally:
+        if owns_client:
+            await active_client.aclose()

@@ -20,6 +20,9 @@ import { ApiError, apiFetch } from "@/lib/api";
 import { mailApi, outreachApi } from "@/lib/outreach-api";
 import type {
   EmailAccount,
+  OpenSearchSequenceDetail,
+  OpenSearchSequenceHit,
+  OpenSearchTemplateHit,
   OutreachCampaignType,
   OutreachSendingMode,
   ResumeProfileOption,
@@ -60,6 +63,13 @@ export default function NewCampaignPage() {
   const [step2Enabled, setStep2Enabled] = useState(true);
   const [step3Enabled, setStep3Enabled] = useState(false);
 
+  const [osTemplates, setOsTemplates] = useState<OpenSearchTemplateHit[]>([]);
+  const [osSequences, setOsSequences] = useState<OpenSearchSequenceHit[]>([]);
+  const [selectedTemplateId, setSelectedTemplateId] = useState<string>("");
+  const [customTemplateSubject, setCustomTemplateSubject] = useState<string>("");
+  const [selectedSequenceId, setSelectedSequenceId] = useState<string>("");
+  const [sequenceDetail, setSequenceDetail] = useState<OpenSearchSequenceDetail | null>(null);
+
   const [activateImmediately, setActivateImmediately] = useState(true);
   const [loadingSetup, setLoadingSetup] = useState(true);
   const [submitting, setSubmitting] = useState(false);
@@ -76,7 +86,9 @@ export default function NewCampaignPage() {
       mailApi.listAccounts(),
       apiFetch<Company[]>("/api/v1/companies"),
       apiFetch<ResumeProfileOption[]>("/api/v1/resume/versions"),
-    ]).then(([acctsRes, compsRes, rpsRes]) => {
+      outreachApi.searchOpenSearchTemplates({ limit: 30 }),
+      outreachApi.searchOpenSearchSequences({ limit: 25 }),
+    ]).then(([acctsRes, compsRes, rpsRes, tplRes, seqRes]) => {
       const errs: string[] = [];
       if (acctsRes.status === "fulfilled") {
         setAccounts(acctsRes.value);
@@ -95,6 +107,13 @@ export default function NewCampaignPage() {
         setResumes(rpsRes.value);
         const activeRes = rpsRes.value.find((r) => r.is_active) || rpsRes.value[0];
         if (activeRes) setResumeId(activeRes.id);
+      }
+
+      if (tplRes.status === "fulfilled") {
+        setOsTemplates(tplRes.value.items || []);
+      }
+      if (seqRes.status === "fulfilled") {
+        setOsSequences(seqRes.value.items || []);
       }
 
       if (errs.length > 0) setError(errs[0]);
@@ -163,6 +182,9 @@ export default function NewCampaignPage() {
           same_thread: true,
           stop_on_reply: true,
           require_approval: sendingMode === "manual_approval",
+          opensearch_template_id: selectedTemplateId || null,
+          template_subject: customTemplateSubject.trim() || null,
+          opensearch_sequence_id: selectedSequenceId || null,
           steps: [
             { step: 1, delay_days: 7, enabled: step1Enabled },
             { step: 2, delay_days: 14, enabled: step2Enabled },
@@ -686,6 +708,92 @@ export default function NewCampaignPage() {
                   </div>
                 )}
               </div>
+
+              {(osTemplates.length > 0 || osSequences.length > 0) && (
+                <div className="space-y-3 border-t border-[var(--border)] pt-4">
+                  <div className="text-xs font-medium text-[var(--ink)]">
+                    OpenSearch Sequence &amp; Subject Template (optional)
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <FieldLabel htmlFor="os-tpl">Template (`templates-v1`)</FieldLabel>
+                      <Select
+                        id="os-tpl"
+                        value={selectedTemplateId}
+                        onChange={(e) => {
+                          const tid = e.target.value;
+                          setSelectedTemplateId(tid);
+                          const hit = osTemplates.find((t) => t.id === tid);
+                          if (hit?.subject) setCustomTemplateSubject(hit.subject);
+                        }}
+                        className="h-9 text-xs"
+                      >
+                        <option value="">Default grounded referral subject</option>
+                        {osTemplates.map((t) => (
+                          <option key={t.id} value={t.id}>
+                            {t.name} {t.subject ? `— ${t.subject}` : ""}
+                          </option>
+                        ))}
+                      </Select>
+                    </div>
+                    <div>
+                      <FieldLabel htmlFor="os-seq">Sequence (`sequences-v1`)</FieldLabel>
+                      <Select
+                        id="os-seq"
+                        value={selectedSequenceId}
+                        onChange={async (e) => {
+                          const sid = e.target.value;
+                          setSelectedSequenceId(sid);
+                          if (!sid) {
+                            setSequenceDetail(null);
+                            return;
+                          }
+                          try {
+                            const detail = await outreachApi.getOpenSearchSequenceDetail(sid);
+                            setSequenceDetail(detail);
+                            const firstSubj = detail.steps.find((s) => s.subject)?.subject;
+                            if (firstSubj && !customTemplateSubject) {
+                              setCustomTemplateSubject(firstSubj);
+                            }
+                          } catch {
+                            setSequenceDetail(null);
+                          }
+                        }}
+                        className="h-9 text-xs"
+                      >
+                        <option value="">Standard 3-step Day 7 / 14 / 21</option>
+                        {osSequences.map((s) => (
+                          <option key={s.id} value={s.id}>
+                            {s.name} ({s.status})
+                          </option>
+                        ))}
+                      </Select>
+                    </div>
+                  </div>
+                  <div>
+                    <FieldLabel htmlFor="tpl-subj">Subject template (supports {"{{.JobTitle}}"}, {"{{.JobCompany}}"})</FieldLabel>
+                    <Input
+                      id="tpl-subj"
+                      value={customTemplateSubject}
+                      onChange={(e) => setCustomTemplateSubject(e.target.value)}
+                      placeholder="Referral request — {{.JobTitle}} at {{.JobCompany}}"
+                      className="h-9 text-xs font-mono"
+                    />
+                  </div>
+                  {sequenceDetail && sequenceDetail.steps.length > 0 && (
+                    <div className="rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface-subtle)]/50 p-3 space-y-1.5 text-[11px]">
+                      <div className="font-medium text-[var(--ink)]">
+                        Imported Steps ({sequenceDetail.steps.length})
+                      </div>
+                      {sequenceDetail.steps.map((st) => (
+                        <div key={st.id || st.step_order} className="text-[var(--ink-secondary)] font-mono">
+                          Step {st.step_order}: +{st.delay_days}d ({st.condition}) → {st.template_name || st.template_id || "default"}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           </Card>
         </div>

@@ -61,10 +61,13 @@ from app.outreach.models import (
 from app.outreach.opensearch_service import (
     OpenSearchError,
     fetch_priority_contacts,
+    get_opensearch_sequence_detail,
     get_opensearch_status,
     import_opensearch_contacts_for_user,
     search_opensearch_companies,
     search_opensearch_contacts,
+    search_opensearch_sequences,
+    search_opensearch_templates,
     sync_tracked_company_contacts,
 )
 from app.outreach.personalizer import _render_html_from_text, generate_personalized_draft
@@ -2170,3 +2173,44 @@ async def opensearch_sync_company_contacts_endpoint(
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=502, detail=f"OpenSearch sync failed: {exc}") from exc
+
+
+@router.get("/opensearch/templates")
+async def opensearch_templates_endpoint(
+    q: str | None = None,
+    limit: int = Query(default=25, ge=1, le=100),
+    user: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    try:
+        return await search_opensearch_templates(q=q, limit=limit)
+    except OpenSearchError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"OpenSearch templates query failed: {exc}") from exc
+
+
+@router.get("/opensearch/sequences")
+async def opensearch_sequences_endpoint(
+    q: str | None = None,
+    limit: int = Query(default=25, ge=1, le=100),
+    user: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    try:
+        return await search_opensearch_sequences(q=q, limit=limit)
+    except OpenSearchError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"OpenSearch sequences query failed: {exc}") from exc
+
+
+@router.get("/opensearch/sequences/{sequence_id}")
+async def opensearch_sequence_detail_endpoint(
+    sequence_id: str,
+    user: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    try:
+        return await get_opensearch_sequence_detail(sequence_id)
+    except OpenSearchError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"OpenSearch sequence detail failed: {exc}") from exc

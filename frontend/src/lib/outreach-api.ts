@@ -392,4 +392,16 @@ export const outreachApi = {
       "/api/v1/outreach/opensearch/sync-company-contacts",
       { method: "POST", body: JSON.stringify(body) }
     ),
+  searchOpenSearchTemplates: (params?: { q?: string; limit?: number }) =>
+    apiFetch<{ count: number; items: import("./outreach-types").OpenSearchTemplateHit[] }>(
+      `/api/v1/outreach/opensearch/templates${qs(params || {})}`
+    ),
+  searchOpenSearchSequences: (params?: { q?: string; limit?: number }) =>
+    apiFetch<{ count: number; items: import("./outreach-types").OpenSearchSequenceHit[] }>(
+      `/api/v1/outreach/opensearch/sequences${qs(params || {})}`
+    ),
+  getOpenSearchSequenceDetail: (sequenceId: string) =>
+    apiFetch<import("./outreach-types").OpenSearchSequenceDetail>(
+      `/api/v1/outreach/opensearch/sequences/${encodeURIComponent(sequenceId)}`
+    ),
 };

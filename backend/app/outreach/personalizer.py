@@ -83,6 +83,15 @@ def _render_html_from_text(body_text: str) -> str:
     return "\n".join(html_parts)
 
 
+def render_template_placeholders(template: str, variables: dict[str, str]) -> str:
+    """Substitute Go-style {{.Key}} or {{Key}} placeholders safely."""
+    def _repl(match: re.Match[str]) -> str:
+        raw_key = match.group(0)[2:-2].strip().lstrip(".")
+        return variables.get(raw_key, "")
+
+    return _UNTRUSTED_PLACEHOLDER_RE.sub(_repl, template).strip()
+
+
 def build_deterministic_draft(
     *,
     campaign: OutreachCampaign,
@@ -148,6 +157,22 @@ def build_deterministic_draft(
             f"Best regards,\n"
             f"{sender_name}"
         )
+
+    policy_json = getattr(campaign, "followup_policy_json", None) or {}
+    tpl_subject = str(policy_json.get("template_subject") or "").strip()
+    if tpl_subject:
+        tpl_vars = {
+            "JobTitle": job.title if job else "",
+            "JobCompany": company_name,
+            "FirstName": greeting_name,
+            "ContactName": contact.full_name or greeting_name,
+            "SenderName": sender_name,
+            "JobUrl": (job.apply_url or job.job_url or "") if job else "",
+            "MatchScore": f"{job_match.total_score:.0f}%" if job_match else "",
+        }
+        rendered_subject = render_template_placeholders(tpl_subject, tpl_vars)
+        if len(rendered_subject) >= 5:
+            subject = rendered_subject
 
     warnings = validate_draft_grounding(subject=subject, body_text=body_text, contact=contact)
     return PersonalizedDraft(

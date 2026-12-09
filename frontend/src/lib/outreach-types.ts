@@ -492,3 +492,45 @@ export interface OpenSearchCompanyHit {
   country: string | null;
   source_index: string;
 }
+
+export interface OpenSearchTemplateHit {
+  id: string;
+  name: string;
+  subject: string;
+  preview_text: string;
+  body_type: string;
+  channel: string;
+  s3_key: string | null;
+  status: string;
+  updated_at: string | null;
+}
+
+export interface OpenSearchSequenceHit {
+  id: string;
+  name: string;
+  channel: string;
+  status: string;
+  updated_at: string | null;
+}
+
+export interface OpenSearchSequenceStep {
+  id: string;
+  step_order: number;
+  step_type: string;
+  condition: string;
+  delay_amount: number;
+  delay_unit: string;
+  delay_days: number;
+  template_id: string | null;
+  template_name: string | null;
+  subject: string | null;
+  s3_key: string | null;
+}
+
+export interface OpenSearchSequenceDetail {
+  id: string;
+  name: string;
+  channel: string;
+  status: string;
+  steps: OpenSearchSequenceStep[];
+}
