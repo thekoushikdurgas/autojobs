@@ -131,13 +131,36 @@ export default function CampaignsListPage() {
           <div className="p-6 text-xs text-[var(--ink-muted)]">Loading campaigns…</div>
         ) : campaigns.length === 0 ? (
           <EmptyState
-            title="No campaigns match this filter"
-            description="Create a new campaign to match high-scoring open roles with verified company contacts."
+            title={
+              statusFilter || typeFilter
+                ? "No campaigns match this filter"
+                : "No outreach campaigns yet"
+            }
+            description={
+              statusFilter || typeFilter
+                ? "Try clearing your active status or workflow filters to see all campaigns."
+                : "Create a new campaign to match high-scoring open roles with verified company contacts across your Gmail pool."
+            }
             action={
-              <Link href="/outreach/campaigns/new" className={buttonClasses("primary", "sm")}>
-                <Plus className="w-3.5 h-3.5" />
-                Create campaign
-              </Link>
+              <div className="flex items-center gap-2">
+                {(statusFilter || typeFilter) && (
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => {
+                      setStatusFilter("");
+                      setTypeFilter("");
+                    }}
+                  >
+                    Clear filters
+                  </Button>
+                )}
+                <Link href="/outreach/campaigns/new" className={buttonClasses("primary", "sm")}>
+                  <Plus className="w-3.5 h-3.5" />
+                  Create campaign
+                </Link>
+              </div>
             }
           />
         ) : (
@@ -166,6 +189,11 @@ export default function CampaignsListPage() {
                       </Link>
                       <div className="text-xs text-[var(--ink-muted)] mt-0.5">
                         {c.company_names.join(", ") || (c.target_all_matching_companies ? "All matching companies" : "No company filter")}
+                        {" • "}
+                        Sender:{" "}
+                        {c.sender_account_emails && c.sender_account_emails.length > 0
+                          ? c.sender_account_emails.join(", ")
+                          : "All active Gmails (auto-balanced)"}
                       </div>
                     </td>
                     <td className="px-4 py-3 text-xs capitalize">{c.campaign_type.replace("_", " ")}</td>

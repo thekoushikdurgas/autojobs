@@ -1,7 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useId, useState, type FormEvent } from "react";
-import { Eye, EyeOff, Mail, Plus, RefreshCw, ShieldCheck, Trash2 } from "lucide-react";
+import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { CheckCircle2, Eye, EyeOff, Mail, Plus, RefreshCw, ShieldCheck, Trash2 } from "lucide-react";
 import { ConfirmDialog } from "@/components/ui/overlays";
 import {
   Button,
@@ -33,10 +33,18 @@ export function GmailAccountsCard() {
   const [submitting, setSubmitting] = useState(false);
 
   const [busyId, setBusyId] = useState<number | null>(null);
+  const [bulkBusy, setBulkBusy] = useState<"test" | "sync" | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<EmailAccount | null>(null);
+  const syncPollRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const hintEmailId = useId();
   const hintPassId = useId();
+
+  useEffect(() => {
+    return () => {
+      if (syncPollRef.current) clearTimeout(syncPollRef.current);
+    };
+  }, []);
 
   const loadAccounts = useCallback(async () => {
     setLoading(true);
@@ -74,9 +82,12 @@ export function GmailAccountsCard() {
       setDisplayName("");
       setBanner({
         tone: "ok",
-        text: `Connected ${res.account.email_address} via IMAP & SMTP (${res.discovered_folders.length} folders ready).`,
+        text: `Connected ${res.account.email_address} via IMAP & SMTP (${res.discovered_folders.length} folders ready). Background inbox sync started.`,
       });
       await loadAccounts();
+      syncPollRef.current = setTimeout(() => {
+        void loadAccounts();
+      }, 4500);
     } catch (err) {
       setBanner({
         tone: "danger",
@@ -130,6 +141,54 @@ export function GmailAccountsCard() {
     }
   }
 
+  async function handleTestAll() {
+    setBulkBusy("test");
+    setBanner(null);
+    try {
+      const res = await mailApi.testAllAccounts();
+      const failed = res.results.filter((r) => !r.ok);
+      setBanner({
+        tone: failed.length === 0 ? "ok" : "danger",
+        text:
+          failed.length === 0
+            ? `Verified IMAP & SMTP connections for all ${res.ok_count}/${res.total} Gmail accounts.`
+            : `${res.ok_count}/${res.total} verified; failed: ${failed.map((f) => f.email_address).join(", ")}.`,
+      });
+      await loadAccounts();
+    } catch (err) {
+      setBanner({
+        tone: "danger",
+        text: err instanceof ApiError ? err.message : "Failed to verify all accounts.",
+      });
+    } finally {
+      setBulkBusy(null);
+    }
+  }
+
+  async function handleSyncAll() {
+    setBulkBusy("sync");
+    setBanner(null);
+    try {
+      const res = await mailApi.syncAllAccounts();
+      setBanner({
+        tone: "ok",
+        text: `Queued background IMAP sync for ${res.active_accounts} active Gmail account(s). Updating sync timestamps…`,
+      });
+      await loadAccounts();
+      if (syncPollRef.current) clearTimeout(syncPollRef.current);
+      syncPollRef.current = setTimeout(() => {
+        void loadAccounts();
+      }, 5000);
+    } catch (err) {
+      setBanner({
+        tone: "danger",
+        text: err instanceof ApiError ? err.message : "Failed to enqueue sync across accounts.",
+      });
+    } finally {
+      setBulkBusy(null);
+    }
+  }
+
   async function handleTogglePause(acct: EmailAccount) {
     setBusyId(acct.id);
     try {
@@ -154,16 +213,48 @@ export function GmailAccountsCard() {
     }
   }
 
+  const activeAccounts = accounts.filter((a) => a.status === "active");
+  const totalDailyPool = activeAccounts.reduce((acc, a) => acc + a.daily_send_limit, 0);
+
   return (
     <Card>
       <CardHeader
         title="Connected Gmail Accounts (App Password IMAP / SMTP)"
-        description="Per-user encrypted Gmail integration for bounded 90-day inbox sync and verified referral delivery."
+        description="Per-user encrypted Gmail integration for bounded 90-day inbox sync and multi-Gmail load-balanced delivery."
         action={
-          <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--signal)]">
-            <ShieldCheck className="w-4 h-4" />
-            Fernet-encrypted at rest
-          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            {accounts.length > 0 && (
+              <>
+                <span className="text-xs font-mono text-[var(--ink-secondary)] px-2.5 py-1 rounded-full border border-[var(--border)] bg-[var(--surface-subtle)] tabular-nums">
+                  {activeAccounts.length} active • {totalDailyPool}/day pool
+                </span>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  disabled={bulkBusy !== null}
+                  onClick={() => void handleTestAll()}
+                >
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                  {bulkBusy === "test" ? "Testing…" : "Test All"}
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="primary"
+                  disabled={bulkBusy !== null || activeAccounts.length === 0}
+                  onClick={() => void handleSyncAll()}
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  {bulkBusy === "sync" ? "Queueing…" : `Sync All (${activeAccounts.length})`}
+                </Button>
+              </>
+            )}
+            <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--signal)]">
+              <ShieldCheck className="w-4 h-4" />
+              Fernet-encrypted at rest
+            </span>
+          </div>
         }
       />
 
@@ -185,13 +276,13 @@ export function GmailAccountsCard() {
                 className="flex flex-col md:flex-row md:items-center justify-between gap-3 rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface-subtle)]/40 p-4"
               >
                 <div className="min-w-0 space-y-1">
-                  <div className="flex flex-wrap items-center gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
                     <Mail className="w-4 h-4 text-[var(--signal)] shrink-0" />
-                    <span className="font-medium text-sm text-[var(--ink)] truncate">
+                    <span className="font-medium text-sm text-[var(--ink)] truncate min-w-0">
                       {acct.email_address}
                     </span>
                     {acct.display_name && (
-                      <span className="text-xs text-[var(--ink-secondary)]">
+                      <span className="text-xs text-[var(--ink-secondary)] shrink-0 hidden sm:inline">
                         ({acct.display_name})
                       </span>
                     )}
@@ -235,7 +326,7 @@ export function GmailAccountsCard() {
                   <Button
                     type="button"
                     size="sm"
-                    variant="ghost"
+                    variant="secondary"
                     disabled={busyId === acct.id}
                     onClick={() => handleTogglePause(acct)}
                   >

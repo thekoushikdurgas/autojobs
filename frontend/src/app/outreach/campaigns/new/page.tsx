@@ -39,11 +39,13 @@ export default function NewCampaignPage() {
   const [authorizeAutoImmediately, setAuthorizeAutoImmediately] = useState(false);
   const [dailyLimit, setDailyLimit] = useState(25);
 
-  const [accountId, setAccountId] = useState<number | "">("");
+  const [useAllActiveSenders, setUseAllActiveSenders] = useState(true);
+  const [selectedAccountIds, setSelectedAccountIds] = useState<number[]>([]);
   const [resumeId, setResumeId] = useState<number | "">("");
   const [attachPdf, setAttachPdf] = useState(false);
 
   const [selectedCompanies, setSelectedCompanies] = useState<number[]>([]);
+  const [companySearch, setCompanySearch] = useState("");
   const [targetAllCompanies, setTargetAllCompanies] = useState(false);
 
   const [minScore, setMinScore] = useState(65);
@@ -74,7 +76,7 @@ export default function NewCampaignPage() {
       apiFetch<ResumeProfileOption[]>("/api/v1/resume/versions").catch(() => []),
     ]).then(([accts, comps, rps]) => {
       setAccounts(accts);
-      if (accts.length > 0) setAccountId(accts[0].id);
+      setSelectedAccountIds(accts.filter((a) => a.status === "active").map((a) => a.id));
       setCompanies(comps);
       setResumes(rps);
       const activeRes = rps.find((r) => r.is_active) || rps[0];
@@ -82,23 +84,46 @@ export default function NewCampaignPage() {
     });
   }, []);
 
+  function toggleAccount(aid: number) {
+    setSelectedAccountIds((prev) =>
+      prev.includes(aid) ? prev.filter((id) => id !== aid) : [...prev, aid]
+    );
+  }
+
   function toggleCompany(cid: number) {
     setSelectedCompanies((prev) =>
       prev.includes(cid) ? prev.filter((id) => id !== cid) : [...prev, cid]
     );
   }
 
+  const activeAccounts = accounts.filter((a) => a.status === "active");
+  const poolAccounts = useAllActiveSenders
+    ? activeAccounts
+    : accounts.filter((a) => selectedAccountIds.includes(a.id));
+  const poolDailyCap = poolAccounts.reduce((sum, a) => sum + a.daily_send_limit, 0);
+  const filteredCompanies = companySearch.trim()
+    ? companies.filter((c) =>
+        c.name.toLowerCase().includes(companySearch.trim().toLowerCase())
+      )
+    : companies;
+
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
+    if (!useAllActiveSenders && selectedAccountIds.length === 0) {
+      setError("Select at least one Gmail account or choose Auto-balance across all active Gmails.");
+      return;
+    }
     setSubmitting(true);
     setError(null);
+    const senderPoolIds = useAllActiveSenders ? [] : selectedAccountIds;
     try {
       const camp = await outreachApi.createCampaign({
         name: name.trim(),
         campaign_type: campaignType,
         objective: objective.trim(),
         sending_mode: sendingMode,
-        sender_email_account_id: accountId === "" ? null : accountId,
+        sender_email_account_id: senderPoolIds.length === 1 ? senderPoolIds[0] : null,
+        sender_email_account_ids: senderPoolIds,
         resume_profile_id: resumeId === "" ? null : resumeId,
         attach_tailored_pdf: attachPdf,
         minimum_match_score: minScore,
@@ -279,28 +304,101 @@ export default function NewCampaignPage() {
               )}
             </fieldset>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div>
-                <FieldLabel htmlFor="camp-sender">Sender Gmail account</FieldLabel>
-                <Select
-                  id="camp-sender"
-                  value={accountId}
-                  onChange={(e) => setAccountId(e.target.value ? Number(e.target.value) : "")}
-                >
-                  <option value="">Auto-select active Gmail</option>
-                  {accounts.map((a) => (
-                    <option key={a.id} value={a.id}>
-                      {a.email_address} ({a.status})
-                    </option>
-                  ))}
-                </Select>
+            <fieldset className="space-y-3 rounded-[var(--radius-md)] border border-[var(--border)] p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <legend className="text-xs font-semibold px-1 text-[var(--ink)]">
+                  Sender Gmail Pool ({poolAccounts.length} Gmail{poolAccounts.length === 1 ? "" : "s"} • {poolDailyCap}/day capacity)
+                </legend>
+                {accounts.length === 0 && (
+                  <Link href="/settings" className="text-xs font-medium text-[var(--signal)] hover:underline">
+                    Connect Gmail accounts →
+                  </Link>
+                )}
               </div>
+
+              <div className="flex flex-wrap gap-4 text-xs">
+                <label className="flex items-center gap-2 cursor-pointer font-medium text-[var(--ink)]">
+                  <input
+                    type="radio"
+                    name="sender_pool_mode"
+                    checked={useAllActiveSenders}
+                    onChange={() => setUseAllActiveSenders(true)}
+                    className="accent-[var(--signal)]"
+                  />
+                  All active Gmails ({activeAccounts.length} auto-balanced round-robin)
+                </label>
+                <label className="flex items-center gap-2 cursor-pointer font-medium text-[var(--ink)]">
+                  <input
+                    type="radio"
+                    name="sender_pool_mode"
+                    checked={!useAllActiveSenders}
+                    onChange={() => setUseAllActiveSenders(false)}
+                    className="accent-[var(--signal)]"
+                  />
+                  Choose specific Gmail accounts
+                </label>
+              </div>
+
+              {!useAllActiveSenders && accounts.length > 0 && (
+                <div className="space-y-2 pt-1">
+                  <div className="flex items-center gap-2 text-xs">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="secondary"
+                      onClick={() => setSelectedAccountIds(activeAccounts.map((a) => a.id))}
+                    >
+                      Select all active ({activeAccounts.length})
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => setSelectedAccountIds([])}
+                    >
+                      Clear
+                    </Button>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {accounts.map((a) => {
+                      const checked = selectedAccountIds.includes(a.id);
+                      return (
+                        <label
+                          key={a.id}
+                          className={`flex items-center justify-between gap-2 rounded-[var(--radius-sm)] border px-3 py-2 text-xs cursor-pointer ${
+                            checked
+                              ? "border-[var(--signal)] bg-[var(--signal-soft)] text-[var(--ink)] font-medium"
+                              : "border-[var(--border)] text-[var(--ink-secondary)]"
+                          }`}
+                        >
+                          <span className="flex items-center gap-2 min-w-0">
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={() => toggleAccount(a.id)}
+                              className="accent-[var(--signal)] shrink-0"
+                            />
+                            <span className="truncate">{a.email_address}</span>
+                          </span>
+                          <span className="text-[11px] font-mono text-[var(--ink-muted)] shrink-0 tabular-nums">
+                            {a.daily_send_limit}/d • {a.status}
+                          </span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+            </fieldset>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-end">
               <div>
                 <FieldLabel htmlFor="camp-resume">Target Resume Profile</FieldLabel>
                 <Select
                   id="camp-resume"
                   value={resumeId}
                   onChange={(e) => setResumeId(e.target.value ? Number(e.target.value) : "")}
+                  className="h-10"
                 >
                   <option value="">Active user resume</option>
                   {resumes.map((r) => (
@@ -310,17 +408,18 @@ export default function NewCampaignPage() {
                   ))}
                 </Select>
               </div>
+              <div className="pb-2">
+                <label className="flex items-center gap-2 text-xs text-[var(--ink-secondary)] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={attachPdf}
+                    onChange={(e) => setAttachPdf(e.target.checked)}
+                    className="accent-[var(--signal)]"
+                  />
+                  Attach ResumeForge tailored <code className="font-mono">resume.clean.pdf</code> when ready for the target job
+                </label>
+              </div>
             </div>
-
-            <label className="flex items-center gap-2 text-xs text-[var(--ink-secondary)] cursor-pointer">
-              <input
-                type="checkbox"
-                checked={attachPdf}
-                onChange={(e) => setAttachPdf(e.target.checked)}
-                className="accent-[var(--signal)]"
-              />
-              Attach ResumeForge tailored <code className="font-mono">resume.clean.pdf</code> when a ready tailored run exists for the target job
-            </label>
           </div>
         </Card>
 
@@ -338,25 +437,72 @@ export default function NewCampaignPage() {
             </label>
 
             {!targetAllCompanies && (
-              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2 max-h-56 overflow-y-auto p-1">
-                {companies.map((c) => (
-                  <label
-                    key={c.id}
-                    className={`flex items-center gap-2 rounded-[var(--radius-sm)] border px-3 py-2 text-xs cursor-pointer ${
-                      selectedCompanies.includes(c.id)
-                        ? "border-[var(--signal)] bg-[var(--signal-soft)] text-[var(--ink)] font-medium"
-                        : "border-[var(--border)] text-[var(--ink-secondary)]"
-                    }`}
-                  >
-                    <input
-                      type="checkbox"
-                      checked={selectedCompanies.includes(c.id)}
-                      onChange={() => toggleCompany(c.id)}
-                      className="accent-[var(--signal)]"
+              <div className="space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div role="search" className="w-full sm:w-72">
+                    <Input
+                      type="search"
+                      aria-label="Filter companies by name"
+                      value={companySearch}
+                      onChange={(e) => setCompanySearch(e.target.value)}
+                      placeholder={`Search ${companies.length} companies…`}
                     />
-                    <span className="truncate">{c.name}</span>
-                  </label>
-                ))}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2 text-xs">
+                    <span className="text-[var(--ink-muted)] tabular-nums">
+                      {selectedCompanies.length} selected • showing {filteredCompanies.length} of {companies.length}
+                    </span>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="secondary"
+                      onClick={() =>
+                        setSelectedCompanies((prev) =>
+                          Array.from(
+                            new Set([...prev, ...filteredCompanies.slice(0, 200).map((c) => c.id)])
+                          )
+                        )
+                      }
+                    >
+                      Select matching
+                    </Button>
+                    {selectedCompanies.length > 0 && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => setSelectedCompanies([])}
+                      >
+                        Clear
+                      </Button>
+                    )}
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2 max-h-60 overflow-y-auto p-1">
+                  {filteredCompanies.slice(0, 200).map((c) => (
+                    <label
+                      key={c.id}
+                      className={`flex items-center gap-2 rounded-[var(--radius-sm)] border px-3 py-2 text-xs cursor-pointer ${
+                        selectedCompanies.includes(c.id)
+                          ? "border-[var(--signal)] bg-[var(--signal-soft)] text-[var(--ink)] font-medium"
+                          : "border-[var(--border)] text-[var(--ink-secondary)]"
+                      }`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={selectedCompanies.includes(c.id)}
+                        onChange={() => toggleCompany(c.id)}
+                        className="accent-[var(--signal)]"
+                      />
+                      <span className="truncate">{c.name}</span>
+                    </label>
+                  ))}
+                  {filteredCompanies.length > 200 && (
+                    <div className="col-span-full text-xs text-[var(--ink-muted)] px-1 py-1">
+                      Showing first 200 matches — type in the search box to narrow down.
+                    </div>
+                  )}
+                </div>
               </div>
             )}
           </div>

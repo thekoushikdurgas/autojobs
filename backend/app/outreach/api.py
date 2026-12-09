@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import json
+from datetime import timedelta
 from typing import Any
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
-from sqlalchemy import desc, func, select
+from sqlalchemy import desc, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -45,6 +46,7 @@ from app.outreach.delivery_service import deliver_outreach_message
 from app.outreach.followup_engine import cancel_pending_followups, process_due_followups
 from app.outreach.models import (
     Contact,
+    ContactEmail,
     OutreachAuditLog,
     OutreachCampaign,
     OutreachCampaignCompany,
@@ -65,6 +67,7 @@ from app.outreach.schemas import (
     CampaignCreate,
     CampaignPatch,
     CampaignResponse,
+    ContactBulkDecisionRequest,
     ContactBulkRequest,
     ContactCreate,
     ContactEmailResponse,
@@ -238,10 +241,28 @@ async def _build_campaign_responses(
             )
         ).all()
     )
+    owner_ids = {c.owner_id for c in campaigns}
+    acct_emails = {
+        int(aid): str(addr)
+        for aid, addr in (
+            await db.execute(
+                select(EmailAccount.id, EmailAccount.email_address).where(
+                    EmailAccount.owner_id.in_(owner_ids)
+                )
+            )
+        ).all()
+    }
 
     out: list[CampaignResponse] = []
     for c in campaigns:
         comp_ids = [cc.company_id for cc in c.companies]
+        raw_sids = list(getattr(c, "sender_account_ids_json", None) or [])
+        sids = list(
+            dict.fromkeys(
+                [int(x) for x in raw_sids if int(x) > 0]
+                or ([c.sender_email_account_id] if c.sender_email_account_id else [])
+            )
+        )
         out.append(
             CampaignResponse(
                 id=c.id,
@@ -253,6 +274,10 @@ async def _build_campaign_responses(
                 status=c.status,
                 sending_mode=c.sending_mode,
                 sender_email_account_id=c.sender_email_account_id,
+                sender_email_account_ids=sids,
+                sender_account_emails=[
+                    acct_emails[sid] for sid in sids if sid in acct_emails
+                ],
                 resume_profile_id=c.resume_profile_id,
                 attach_tailored_pdf=c.attach_tailored_pdf,
                 timezone=c.timezone,
@@ -444,6 +469,39 @@ async def outreach_overview(
 # ---------------- Contacts & Suppressions ----------------
 
 
+@router.get("/contacts/counts")
+async def get_contact_counts(
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, int]:
+    rows = (
+        await db.execute(
+            select(Contact.eligibility_status, func.count(Contact.id))
+            .where(Contact.owner_id == user.id)
+            .group_by(Contact.eligibility_status)
+        )
+    ).all()
+    by_status = {str(k): int(v) for k, v in rows}
+    sup_count = int(
+        (
+            await db.execute(
+                select(func.count(OutreachSuppression.id)).where(
+                    OutreachSuppression.owner_id == user.id
+                )
+            )
+        ).scalar()
+        or 0
+    )
+    total = sum(by_status.values())
+    return {
+        "total": total,
+        "verified": by_status.get("verified", 0),
+        "pending_review": by_status.get("pending_review", 0),
+        "rejected": by_status.get("rejected", 0),
+        "suppressed": sup_count,
+    }
+
+
 @router.get("/contacts", response_model=list[ContactResponse])
 async def list_contacts(
     company_id: int | None = None,
@@ -451,6 +509,7 @@ async def list_contacts(
     source: str | None = None,
     q: str | None = None,
     limit: int = Query(default=100, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> list[ContactResponse]:
@@ -465,18 +524,21 @@ async def list_contacts(
         stmt = stmt.where(Contact.eligibility_status == eligibility_status)
     if source:
         stmt = stmt.where(Contact.source == source)
-    stmt = stmt.order_by(desc(Contact.id)).limit(limit)
-    contacts = (await db.execute(stmt)).scalars().unique().all()
-
     if q and q.strip():
-        needle = q.strip().lower()
-        contacts = [
-            c
-            for c in contacts
-            if needle in (c.full_name or "").lower()
-            or needle in (c.job_title or "").lower()
-            or any(needle in ce.normalized_email for ce in c.emails)
-        ]
+        needle = f"%{q.strip()}%"
+        email_subq = select(ContactEmail.contact_id).where(
+            ContactEmail.owner_id == user.id,
+            ContactEmail.normalized_email.ilike(needle),
+        )
+        stmt = stmt.where(
+            or_(
+                Contact.full_name.ilike(needle),
+                Contact.job_title.ilike(needle),
+                Contact.id.in_(email_subq),
+            )
+        )
+    stmt = stmt.order_by(desc(Contact.id)).offset(offset).limit(limit)
+    contacts = (await db.execute(stmt)).scalars().unique().all()
 
     cids = {c.company_id for c in contacts if c.company_id is not None}
     company_names: dict[int, str] = {}
@@ -652,6 +714,40 @@ async def reject_contact_endpoint(
     return await _load_contact_response(db, c.id, user.id)
 
 
+@router.post("/contacts/bulk-decision")
+async def bulk_decide_contacts_endpoint(
+    payload: ContactBulkDecisionRequest,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    if payload.company_id is not None:
+        comp = await db.get(Company, payload.company_id)
+        if comp is None:
+            raise HTTPException(status_code=404, detail="Company not found")
+    ids = list(dict.fromkeys(payload.contact_ids))
+    contacts = (
+        (
+            await db.execute(
+                select(Contact)
+                .options(selectinload(Contact.emails))
+                .where(Contact.owner_id == user.id, Contact.id.in_(ids))
+            )
+        )
+        .scalars()
+        .unique()
+        .all()
+    )
+    updated = 0
+    for c in contacts:
+        if payload.action == "promote":
+            await promote_contact(db, c, company_id=payload.company_id)
+        else:
+            await reject_contact(db, c)
+        updated += 1
+    await db.flush()
+    return {"updated": updated, "action": payload.action}
+
+
 @router.get("/contacts/{contact_id}/timeline", response_model=ContactTimelineResponse)
 async def contact_timeline_endpoint(
     contact_id: int,
@@ -795,16 +891,30 @@ async def create_campaign_endpoint(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> CampaignResponse:
-    if payload.sender_email_account_id is not None:
-        acct = (
-            await db.execute(
-                select(EmailAccount).where(
-                    EmailAccount.id == payload.sender_email_account_id,
-                    EmailAccount.owner_id == user.id,
+    requested_acct_ids = list(
+        dict.fromkeys(
+            [int(x) for x in payload.sender_email_account_ids if int(x) > 0]
+            + (
+                [int(payload.sender_email_account_id)]
+                if payload.sender_email_account_id is not None
+                else []
+            )
+        )
+    )
+    if requested_acct_ids:
+        owned_ids = set(
+            (
+                await db.execute(
+                    select(EmailAccount.id).where(
+                        EmailAccount.owner_id == user.id,
+                        EmailAccount.id.in_(requested_acct_ids),
+                    )
                 )
             )
-        ).scalar_one_or_none()
-        if acct is None:
+            .scalars()
+            .all()
+        )
+        if len(owned_ids) != len(requested_acct_ids):
             raise HTTPException(status_code=404, detail="Sender email account not found")
 
     try:
@@ -817,6 +927,7 @@ async def create_campaign_endpoint(
             description=payload.description,
             sending_mode=payload.sending_mode,
             sender_email_account_id=payload.sender_email_account_id,
+            sender_email_account_ids=payload.sender_email_account_ids,
             resume_profile_id=payload.resume_profile_id,
             attach_tailored_pdf=payload.attach_tailored_pdf,
             timezone_name=payload.timezone,
@@ -855,7 +966,28 @@ async def patch_campaign_endpoint(
     db: AsyncSession = Depends(get_db),
 ) -> CampaignResponse:
     camp = await _get_owned_campaign(db, campaign_id, user.id)
-    if payload.sender_email_account_id is not None:
+    if payload.sender_email_account_ids is not None:
+        clean_sids = list(
+            dict.fromkeys(int(x) for x in payload.sender_email_account_ids if int(x) > 0)
+        )
+        if clean_sids:
+            owned_ids = set(
+                (
+                    await db.execute(
+                        select(EmailAccount.id).where(
+                            EmailAccount.owner_id == user.id,
+                            EmailAccount.id.in_(clean_sids),
+                        )
+                    )
+                )
+                .scalars()
+                .all()
+            )
+            if len(owned_ids) != len(clean_sids):
+                raise HTTPException(status_code=404, detail="Sender email account not found")
+        camp.sender_account_ids_json = clean_sids
+        camp.sender_email_account_id = clean_sids[0] if len(clean_sids) == 1 else None
+    elif payload.sender_email_account_id is not None:
         acct = (
             await db.execute(
                 select(EmailAccount).where(
@@ -867,6 +999,7 @@ async def patch_campaign_endpoint(
         if acct is None:
             raise HTTPException(status_code=404, detail="Sender email account not found")
         camp.sender_email_account_id = payload.sender_email_account_id
+        camp.sender_account_ids_json = [payload.sender_email_account_id]
     if payload.resume_profile_id is not None:
         rp = await db.get(ResumeProfile, payload.resume_profile_id)
         if rp is None or (rp.owner_id is not None and rp.owner_id != user.id):
@@ -1330,6 +1463,17 @@ async def _hydrate_messages(
             await db.execute(select(Company.id, Company.name).where(Company.id.in_(company_ids)))
         ).all():
             company_names[cid] = cname
+    acct_ids = {m.email_account_id for m in msgs if m.email_account_id is not None}
+    acct_emails: dict[int, str] = {}
+    if acct_ids:
+        for aid, addr in (
+            await db.execute(
+                select(EmailAccount.id, EmailAccount.email_address).where(
+                    EmailAccount.id.in_(acct_ids)
+                )
+            )
+        ).all():
+            acct_emails[int(aid)] = str(addr)
 
     out: list[OutreachMessageResponse] = []
     for m in msgs:
@@ -1343,6 +1487,7 @@ async def _hydrate_messages(
                 recipient_name=contact_names.get(rec.contact_id, "") if rec else "",
                 company_name=company_names.get(rec.company_id) if (rec and rec.company_id) else None,
                 email_account_id=m.email_account_id,
+                sender_email_address=acct_emails.get(m.email_account_id) if m.email_account_id else None,
                 email_thread_id=m.email_thread_id,
                 email_message_id=m.email_message_id,
                 job_posting_id=m.job_posting_id,
@@ -1812,6 +1957,85 @@ async def outreach_analytics(
         or 0
     )
 
+    accts = (
+        (
+            await db.execute(
+                select(EmailAccount)
+                .where(EmailAccount.owner_id == user.id)
+                .order_by(EmailAccount.id.asc())
+            )
+        )
+        .scalars()
+        .all()
+    )
+    acct_msg_rows = (
+        await db.execute(
+            select(
+                OutreachMessage.email_account_id,
+                OutreachMessage.status,
+                func.count(OutreachMessage.id),
+            )
+            .where(
+                OutreachMessage.owner_id == user.id,
+                OutreachMessage.email_account_id.isnot(None),
+            )
+            .group_by(OutreachMessage.email_account_id, OutreachMessage.status)
+        )
+    ).all()
+    since_24h = utcnow() - timedelta(hours=24)
+    acct_24h_rows = (
+        await db.execute(
+            select(OutreachMessage.email_account_id, func.count(OutreachMessage.id))
+            .where(
+                OutreachMessage.owner_id == user.id,
+                OutreachMessage.email_account_id.isnot(None),
+                OutreachMessage.status.in_(("sent", "sending")),
+                OutreachMessage.sent_at >= since_24h,
+            )
+            .group_by(OutreachMessage.email_account_id)
+        )
+    ).all()
+    acct_reply_rows = (
+        await db.execute(
+            select(
+                OutreachRecipient.sender_email_account_id,
+                func.count(OutreachRecipient.id),
+            )
+            .where(
+                OutreachRecipient.owner_id == user.id,
+                OutreachRecipient.sender_email_account_id.isnot(None),
+                OutreachRecipient.reply_received_at.isnot(None),
+            )
+            .group_by(OutreachRecipient.sender_email_account_id)
+        )
+    ).all()
+    msg_stats: dict[int, dict[str, int]] = {}
+    for aid, st, cnt in acct_msg_rows:
+        if aid is not None:
+            msg_stats.setdefault(int(aid), {})[str(st)] = int(cnt)
+    sent_24h_map = {int(aid): int(cnt) for aid, cnt in acct_24h_rows if aid is not None}
+    reply_map = {int(aid): int(cnt) for aid, cnt in acct_reply_rows if aid is not None}
+
+    accounts_breakdown = [
+        {
+            "id": a.id,
+            "email_address": a.email_address,
+            "status": a.status,
+            "daily_send_limit": a.daily_send_limit,
+            "last_sync_at": a.last_sync_at,
+            "last_error": a.last_error,
+            "drafted_count": sum(
+                msg_stats.get(a.id, {}).get(k, 0)
+                for k in ("needs_approval", "approved", "queued", "retry_pending")
+            ),
+            "sent_count": msg_stats.get(a.id, {}).get("sent", 0),
+            "sent_24h": sent_24h_map.get(a.id, 0),
+            "failed_count": msg_stats.get(a.id, {}).get("failed", 0),
+            "replied_count": reply_map.get(a.id, 0),
+        }
+        for a in accts
+    ]
+
     return {
         "messages_by_status": by_msg_status,
         "outcomes_by_type": by_outcome,
@@ -1820,4 +2044,5 @@ async def outreach_analytics(
         "sent_total": sent_total,
         "reply_rate_pct": reply_rate,
         "suppressed_total": sup_total,
+        "accounts": accounts_breakdown,
     }

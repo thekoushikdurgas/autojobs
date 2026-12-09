@@ -236,6 +236,14 @@ export default function CampaignDetailPage() {
                   {campaign.attach_tailored_pdf ? "Tailored PDF enabled" : "Text / HTML only"}
                 </span>
               </div>
+              <div>
+                <span className="text-[var(--ink-muted)] block">Sender Gmails</span>
+                <span className="text-[var(--ink)] font-medium">
+                  {campaign.sender_account_emails && campaign.sender_account_emails.length > 0
+                    ? campaign.sender_account_emails.join(", ")
+                    : "All active Gmails (auto-balanced)"}
+                </span>
+              </div>
             </div>
 
             <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -352,6 +360,11 @@ export default function CampaignDetailPage() {
                                 &lt;{m.recipient_email}&gt;
                               </span>
                               <StatusPill status={m.status} />
+                              {m.sender_email_address && (
+                                <span className="px-2 py-0.5 rounded bg-[var(--signal-soft)] text-[11px] font-mono text-[var(--signal)]">
+                                  From: {m.sender_email_address}
+                                </span>
+                              )}
                               <span className="px-2 py-0.5 rounded bg-[var(--surface-subtle)] text-[11px] font-mono text-[var(--ink-secondary)]">
                                 {m.message_kind} • step {m.sequence_step}
                               </span>

@@ -27,12 +27,18 @@ import {
 import { ApiError } from "@/lib/api";
 import { formatIST } from "@/lib/format";
 import { mailApi, outreachApi } from "@/lib/outreach-api";
-import type { EmailAccount, OutreachCampaign, OutreachOverview } from "@/lib/outreach-types";
+import type {
+  EmailAccount,
+  OutreachAnalytics,
+  OutreachCampaign,
+  OutreachOverview,
+} from "@/lib/outreach-types";
 
 export default function OutreachOverviewPage() {
   const [overview, setOverview] = useState<OutreachOverview | null>(null);
   const [campaigns, setCampaigns] = useState<OutreachCampaign[]>([]);
   const [accounts, setAccounts] = useState<EmailAccount[]>([]);
+  const [analytics, setAnalytics] = useState<OutreachAnalytics | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const campTableTitleId = useId();
@@ -41,14 +47,16 @@ export default function OutreachOverviewPage() {
     setLoading(true);
     setError(null);
     try {
-      const [ov, camps, accts] = await Promise.all([
+      const [ov, camps, accts, ana] = await Promise.all([
         outreachApi.overview(),
         outreachApi.listCampaigns(),
         mailApi.listAccounts(),
+        outreachApi.analytics().catch(() => null),
       ]);
       setOverview(ov);
       setCampaigns(camps);
       setAccounts(accts);
+      setAnalytics(ana);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Failed to load outreach overview.");
     } finally {
@@ -166,6 +174,53 @@ export default function OutreachOverviewPage() {
         )}
       </div>
 
+      {/* Multi-Gmail Sending Pool Summary */}
+      {accounts.length > 0 && (
+        <Card className="mb-6">
+          <CardHeader
+            title={`Gmail Sending Pool (${accounts.filter((a) => a.status === "active").length} active / ${accounts.length} connected)`}
+            description={`Combined daily pool: ${accounts.filter((a) => a.status === "active").reduce((acc, a) => acc + a.daily_send_limit, 0)} emails/day — campaigns balance across selected accounts`}
+            action={
+              <Link href="/settings" className="text-xs font-medium text-[var(--signal)] hover:underline">
+                Manage &amp; Sync Gmails →
+              </Link>
+            }
+          />
+          <div className="p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            {accounts.map((a) => {
+              const stats = Array.isArray(analytics?.accounts)
+                ? analytics.accounts.find((x) => x.id === a.id)
+                : undefined;
+              return (
+                <div
+                  key={a.id}
+                  className="rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface-subtle)]/40 px-3.5 py-2.5 text-xs space-y-1"
+                >
+                  <div className="flex items-center justify-between gap-2 min-w-0">
+                    <span className="font-medium text-[var(--ink)] truncate min-w-0">
+                      {a.email_address}
+                    </span>
+                    <StatusPill status={a.status} />
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--ink-muted)] tabular-nums">
+                    <span>
+                      Today: {stats?.sent_24h ?? 0}/{a.daily_send_limit}
+                      {stats ? ` • ${stats.sent_count} sent • ${stats.replied_count} replies` : ""}
+                    </span>
+                    <span>{a.last_sync_at ? formatIST(a.last_sync_at) : "Sync pending"}</span>
+                  </div>
+                  {a.last_error && (
+                    <div className="text-[11px] text-[var(--status-danger)] truncate" title={a.last_error}>
+                      {a.last_error}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </Card>
+      )}
+
       {/* Main Content */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <Card className="lg:col-span-2 overflow-hidden">
@@ -208,7 +263,10 @@ export default function OutreachOverviewPage() {
                       <td className="px-4 py-2.5">
                         <div className="font-medium text-[var(--ink)]">{c.name}</div>
                         <div className="text-xs text-[var(--ink-muted)]">
-                          {c.campaign_type.replace("_", " ")} • {c.company_names.join(", ") || "All matching"}
+                          {c.campaign_type.replace("_", " ")} • {c.company_names.join(", ") || "All matching"} •{" "}
+                          {c.sender_account_emails?.length
+                            ? `${c.sender_account_emails.length} Gmail${c.sender_account_emails.length > 1 ? "s" : ""}`
+                            : "All active Gmails"}
                         </div>
                       </td>
                       <td className="px-4 py-2.5 text-xs text-[var(--ink-secondary)]">
@@ -249,7 +307,7 @@ export default function OutreachOverviewPage() {
               >
                 <span className="font-medium text-[var(--ink)]">Pending review contacts</span>
                 <span className="font-mono font-semibold text-[var(--signal)] tabular-nums">
-                  {overview?.pending_review_contacts ?? 0}
+                  {loading && !overview ? "…" : overview?.pending_review_contacts ?? 0}
                 </span>
               </Link>
               <Link
@@ -258,7 +316,7 @@ export default function OutreachOverviewPage() {
               >
                 <span className="font-medium text-[var(--ink)]">Ambiguous email job links</span>
                 <span className="font-mono font-semibold text-[var(--signal)] tabular-nums">
-                  {overview?.ambiguous_email_links ?? 0}
+                  {loading && !overview ? "…" : overview?.ambiguous_email_links ?? 0}
                 </span>
               </Link>
               <Link
@@ -267,7 +325,7 @@ export default function OutreachOverviewPage() {
               >
                 <span className="font-medium text-[var(--ink)]">Follow-ups & outcomes</span>
                 <span className="font-mono font-semibold text-[var(--signal)] tabular-nums">
-                  {overview?.due_followups ?? 0}
+                  {loading && !overview ? "…" : overview?.due_followups ?? 0}
                 </span>
               </Link>
             </div>

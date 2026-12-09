@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import asyncio
+import logging
 from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
-from sqlalchemy import desc, or_, select
+from sqlalchemy import desc, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -32,6 +34,7 @@ from app.mail.models import (
     EmailThread,
 )
 from app.mail.schemas import (
+    AssociationBulkReviewRequest,
     AssociationReviewRequest,
     CompanyDomainCreate,
     CompanyDomainResponse,
@@ -57,10 +60,35 @@ from app.models.company import Company
 from app.outreach.reply_classifier import handle_inbound_reply_or_bounce
 
 router = APIRouter(prefix="/api/v1/email", tags=["email"])
+logger = logging.getLogger(__name__)
 
 
 def get_mail_adapter() -> MailProviderAdapter:
     return GmailImapSmtpAdapter()
+
+
+def _try_enqueue_account_sync(account_id: int) -> bool:
+    if env_settings.APP_ENV == "test":
+        return False
+    try:
+        from app.workers.outreach_tasks import sync_email_account_task
+
+        sync_email_account_task.delay(account_id)
+        return True
+    except Exception as exc:
+        logger.debug("Skipping background sync enqueue for account_id=%s: %s", account_id, exc)
+        return False
+
+
+async def _user_account_emails(db: AsyncSession, owner_id: int) -> dict[int, str]:
+    rows = (
+        await db.execute(
+            select(EmailAccount.id, EmailAccount.email_address).where(
+                EmailAccount.owner_id == owner_id
+            )
+        )
+    ).all()
+    return {int(aid): str(addr) for aid, addr in rows}
 
 
 def _account_to_response(acct: EmailAccount) -> EmailAccountResponse:
@@ -88,10 +116,12 @@ def _account_to_response(acct: EmailAccount) -> EmailAccountResponse:
 def _msg_to_response(
     msg: EmailMessage,
     company_names: dict[int, str],
+    account_emails: dict[int, str] | None = None,
 ) -> EmailMessageResponse:
     return EmailMessageResponse(
         id=msg.id,
         email_account_id=msg.email_account_id,
+        account_email=(account_emails or {}).get(msg.email_account_id),
         thread_id=msg.thread_id,
         direction=msg.direction,
         folder_name=msg.folder_name,
@@ -134,6 +164,8 @@ def _msg_to_response(
             EmailJobAssociationResponse(
                 id=assoc.id,
                 email_message_id=assoc.email_message_id,
+                email_account_id=msg.email_account_id,
+                account_email=(account_emails or {}).get(msg.email_account_id),
                 company_id=assoc.company_id,
                 company_name=company_names.get(assoc.company_id) if assoc.company_id else None,
                 job_posting_id=assoc.job_posting_id,
@@ -211,10 +243,105 @@ async def create_or_connect_email_account(
         )
     except (ValueError, MailAuthenticationError) as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if env_settings.APP_ENV != "test":
+        await db.commit()
+    _try_enqueue_account_sync(account.id)
     return EmailAccountConnectResponse(
         account=_account_to_response(account),
         discovered_folders=folders,
     )
+
+
+@router.post("/accounts/test-all")
+async def test_all_email_accounts(
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+    adapter: MailProviderAdapter = Depends(get_mail_adapter),
+) -> dict[str, Any]:
+    accts = (
+        (
+            await db.execute(
+                select(EmailAccount)
+                .where(EmailAccount.owner_id == user.id)
+                .order_by(EmailAccount.id.asc())
+            )
+        )
+        .scalars()
+        .all()
+    )
+
+    async def _check_one(acct: EmailAccount):
+        cfg = build_connection_config(acct)
+        try:
+            return acct, await adapter.test_connection(cfg)
+        except Exception as exc:
+            return acct, exc
+
+    checks = await asyncio.gather(*[_check_one(a) for a in accts])
+    results: list[dict[str, Any]] = []
+    ok_count = 0
+    for acct, check in checks:
+        if isinstance(check, Exception):
+            acct.last_error = str(check)[:1000]
+            results.append(
+                {
+                    "account_id": acct.id,
+                    "email_address": acct.email_address,
+                    "ok": False,
+                    "imap_ok": False,
+                    "smtp_ok": False,
+                    "error": str(check),
+                }
+            )
+        else:
+            if check.ok:
+                acct.status = "active"
+                acct.last_error = None
+                ok_count += 1
+            else:
+                acct.last_error = check.error or "Connection verification failed"
+            results.append(
+                {
+                    "account_id": acct.id,
+                    "email_address": acct.email_address,
+                    "ok": check.ok,
+                    "imap_ok": check.imap_ok,
+                    "smtp_ok": check.smtp_ok,
+                    "error": check.error,
+                }
+            )
+    await db.flush()
+    return {"total": len(accts), "ok_count": ok_count, "results": results}
+
+
+@router.post("/accounts/sync-all")
+async def sync_all_email_accounts(
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    accts = (
+        (
+            await db.execute(
+                select(EmailAccount)
+                .where(EmailAccount.owner_id == user.id, EmailAccount.status == "active")
+                .order_by(EmailAccount.id.asc())
+            )
+        )
+        .scalars()
+        .all()
+    )
+    if env_settings.APP_ENV != "test":
+        await db.commit()
+    queued_ids: list[int] = []
+    for acct in accts:
+        if _try_enqueue_account_sync(acct.id):
+            queued_ids.append(acct.id)
+    return {
+        "active_accounts": len(accts),
+        "queued": len(queued_ids),
+        "account_ids": [a.id for a in accts],
+        "emails": [a.email_address for a in accts],
+    }
 
 
 @router.post("/accounts/{account_id}/test")
@@ -349,6 +476,7 @@ async def list_threads(
         ).all():
             company_names[cid] = cname
 
+    acct_emails = await _user_account_emails(db, user.id)
     items: list[EmailThreadSummaryResponse] = []
     for t in threads:
         msgs = sorted(t.messages, key=lambda m: m.id)
@@ -373,6 +501,7 @@ async def list_threads(
             EmailThreadSummaryResponse(
                 id=t.id,
                 email_account_id=t.email_account_id,
+                account_email=acct_emails.get(t.email_account_id),
                 subject=(latest.subject if latest else t.subject_normalized) or "(no subject)",
                 snippet=latest.snippet if latest else "",
                 last_message_at=t.last_message_at,
@@ -421,19 +550,22 @@ async def get_thread_detail(
         ).all():
             company_names[cid] = cname
 
+    acct_emails = await _user_account_emails(db, user.id)
     msgs = sorted(thread.messages, key=lambda m: (m.sent_at or m.created_at, m.id))
     return EmailThreadDetailResponse(
         id=thread.id,
         email_account_id=thread.email_account_id,
+        account_email=acct_emails.get(thread.email_account_id),
         subject_normalized=thread.subject_normalized,
         last_message_at=thread.last_message_at,
         message_count=len(msgs),
-        messages=[_msg_to_response(m, company_names) for m in msgs],
+        messages=[_msg_to_response(m, company_names, acct_emails) for m in msgs],
     )
 
 
 @router.get("/messages", response_model=list[EmailMessageResponse])
 async def list_messages(
+    account_id: int | None = None,
     direction: str | None = None,
     category: str | None = None,
     q: str | None = None,
@@ -451,6 +583,8 @@ async def list_messages(
         )
         .where(EmailMessage.owner_id == user.id)
     )
+    if account_id is not None:
+        stmt = stmt.where(EmailMessage.email_account_id == account_id)
     if direction:
         stmt = stmt.where(EmailMessage.direction == direction)
     if category:
@@ -477,7 +611,8 @@ async def list_messages(
         ).all():
             company_names[cid] = cname
 
-    return [_msg_to_response(m, company_names) for m in rows]
+    acct_emails = await _user_account_emails(db, user.id)
+    return [_msg_to_response(m, company_names, acct_emails) for m in rows]
 
 
 @router.get("/attachments/{attachment_id}/download")
@@ -630,6 +765,7 @@ async def seed_domains_endpoint(
 @router.get("/associations", response_model=list[EmailJobAssociationResponse])
 async def list_email_job_associations(
     review_status: str | None = None,
+    account_id: int | None = None,
     company_id: int | None = None,
     job_posting_id: int | None = None,
     limit: int = Query(default=100, ge=1, le=300),
@@ -641,6 +777,10 @@ async def list_email_job_associations(
         .options(selectinload(EmailJobAssociation.message))
         .where(EmailJobAssociation.owner_id == user.id)
     )
+    if account_id is not None:
+        stmt = stmt.join(
+            EmailMessage, EmailJobAssociation.email_message_id == EmailMessage.id
+        ).where(EmailMessage.email_account_id == account_id)
     if review_status:
         stmt = stmt.where(EmailJobAssociation.review_status == review_status)
     if company_id is not None:
@@ -657,11 +797,16 @@ async def list_email_job_associations(
             await db.execute(select(Company.id, Company.name).where(Company.id.in_(cids)))
         ).all():
             cnames[cid] = cname
+    acct_emails = await _user_account_emails(db, user.id)
 
     return [
         EmailJobAssociationResponse(
             id=r.id,
             email_message_id=r.email_message_id,
+            email_account_id=r.message.email_account_id if r.message else None,
+            account_email=(
+                acct_emails.get(r.message.email_account_id) if r.message else None
+            ),
             company_id=r.company_id,
             company_name=cnames.get(r.company_id) if r.company_id else None,
             job_posting_id=r.job_posting_id,
@@ -677,6 +822,39 @@ async def list_email_job_associations(
         )
         for r in rows
     ]
+
+
+@router.post("/associations/bulk-review")
+async def bulk_review_email_job_associations(
+    payload: AssociationBulkReviewRequest,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    stmt = update(EmailJobAssociation).where(EmailJobAssociation.owner_id == user.id)
+    if payload.dismiss_generic:
+        target_status = "rejected"
+        stmt = stmt.where(
+            EmailJobAssociation.review_status == "pending_review",
+            EmailJobAssociation.job_posting_id.is_(None),
+            or_(
+                EmailJobAssociation.extracted_event_type.is_(None),
+                EmailJobAssociation.extracted_event_type.in_(
+                    ("generic", "bounce", "auto_reply")
+                ),
+            ),
+        )
+    else:
+        ids = list(dict.fromkeys(payload.association_ids or []))
+        if not ids:
+            raise HTTPException(
+                status_code=400,
+                detail="Provide association_ids or set dismiss_generic=true",
+            )
+        target_status = "verified" if payload.action == "verify" else "rejected"
+        stmt = stmt.where(EmailJobAssociation.id.in_(ids))
+    res = await db.execute(stmt.values(review_status=target_status))
+    await db.flush()
+    return {"updated": int(res.rowcount or 0), "review_status": target_status}
 
 
 @router.post("/associations/{assoc_id}/review", response_model=EmailJobAssociationResponse)
@@ -708,10 +886,15 @@ async def review_email_job_association(
     if assoc.company_id:
         comp = await db.get(Company, assoc.company_id)
         cname = comp.name if comp else None
+    acct_emails = await _user_account_emails(db, user.id)
 
     return EmailJobAssociationResponse(
         id=assoc.id,
         email_message_id=assoc.email_message_id,
+        email_account_id=assoc.message.email_account_id if assoc.message else None,
+        account_email=(
+            acct_emails.get(assoc.message.email_account_id) if assoc.message else None
+        ),
         company_id=assoc.company_id,
         company_name=cname,
         job_posting_id=assoc.job_posting_id,

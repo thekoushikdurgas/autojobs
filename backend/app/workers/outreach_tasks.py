@@ -24,35 +24,60 @@ from app.workers.celery_app import celery_app
 logger = logging.getLogger(__name__)
 
 
-async def _sync_due_accounts_async() -> dict[str, Any]:
-    synced = 0
-    errors = 0
+async def _sync_single_account_async(
+    account_id: int, max_messages_per_folder: int = 75
+) -> dict[str, Any]:
     async with AsyncSessionLocal() as db:
-        accts = (
-            await db.execute(select(EmailAccount).where(EmailAccount.status == "active"))
-        ).scalars().all()
-        for acct in accts:
+        acct = await db.get(EmailAccount, account_id)
+        if acct is None or acct.status != "active":
+            return {
+                "account_id": account_id,
+                "skipped": True,
+                "reason": "inactive_or_missing",
+            }
+        try:
+            async def _on_msg(session, msg, parsed, a):
+                await process_synced_message(session, msg, parsed, a)
+
+            async def _on_reply(session, msg, parsed, a):
+                await handle_inbound_reply_or_bounce(session, msg, parsed, a)
+
+            res = await sync_email_account(
+                db,
+                acct,
+                max_messages_per_folder=max_messages_per_folder,
+                on_message_synced=_on_msg,
+                on_inbound_reply=_on_reply,
+            )
+            await db.commit()
+            return {"account_id": acct.id, **res}
+        except Exception as exc:
+            logger.warning("Failed email sync for account_id=%s: %s", account_id, exc)
             try:
-                async def _on_msg(session, msg, parsed, a):
-                    await process_synced_message(session, msg, parsed, a)
+                acct.last_error = str(exc)[:1000]
+                await db.commit()
+            except Exception:
+                await db.rollback()
+            return {"account_id": account_id, "error": str(exc)}
 
-                async def _on_reply(session, msg, parsed, a):
-                    await handle_inbound_reply_or_bounce(session, msg, parsed, a)
 
-                res = await sync_email_account(
-                    db,
-                    acct,
-                    on_message_synced=_on_msg,
-                    on_inbound_reply=_on_reply,
+async def _sync_due_accounts_async() -> dict[str, Any]:
+    async with AsyncSessionLocal() as db:
+        acct_ids = [
+            int(aid)
+            for aid in (
+                await db.execute(
+                    select(EmailAccount.id)
+                    .where(EmailAccount.status == "active")
+                    .order_by(EmailAccount.id.asc())
                 )
-                synced += 1
-                if res.get("error"):
-                    errors += 1
-            except Exception as exc:
-                errors += 1
-                logger.warning("Failed email sync for account_id=%s: %s", acct.id, exc)
-        await db.commit()
-    return {"accounts_checked": synced, "errors": errors}
+            )
+            .scalars()
+            .all()
+        ]
+    for aid in acct_ids:
+        sync_email_account_task.delay(aid)
+    return {"accounts_enqueued": len(acct_ids), "account_ids": acct_ids}
 
 
 async def _run_due_campaigns_async() -> dict[str, Any]:
@@ -139,6 +164,21 @@ async def _process_followups_async() -> dict[str, Any]:
 @celery_app.task(name="app.workers.outreach_tasks.sync_due_email_accounts")
 def sync_due_email_accounts() -> dict[str, Any]:
     return asyncio.run(_sync_due_accounts_async())
+
+
+@celery_app.task(
+    name="app.workers.outreach_tasks.sync_email_account_task",
+    soft_time_limit=120,
+    time_limit=180,
+)
+def sync_email_account_task(
+    account_id: int, max_messages_per_folder: int = 75
+) -> dict[str, Any]:
+    return asyncio.run(
+        _sync_single_account_async(
+            account_id, max_messages_per_folder=max_messages_per_folder
+        )
+    )
 
 
 @celery_app.task(name="app.workers.outreach_tasks.run_due_outreach_campaigns")

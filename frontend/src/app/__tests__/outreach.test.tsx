@@ -3,7 +3,9 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { GmailAccountsCard } from "@/components/outreach/GmailAccountsCard";
 import CampaignDetailPage from "@/app/outreach/campaigns/[id]/page";
+import NewCampaignPage from "@/app/outreach/campaigns/new/page";
 import FollowupsAnalyticsPage from "@/app/outreach/followups/page";
+import InboxIntelligencePage from "@/app/outreach/inbox/page";
 import OutreachOverviewPage from "@/app/outreach/page";
 import PeoplePage from "@/app/outreach/people/page";
 
@@ -172,6 +174,19 @@ describe("Outreach UI workflows", () => {
 
     mockedApiFetch.mockImplementation(async (path: string, init?: RequestInit) => {
       if (path === "/api/v1/auth/me") return MOCK_USER;
+      if (path === "/api/v1/outreach/contacts/counts") {
+        return {
+          total: 1,
+          verified: promoted ? 1 : 0,
+          pending_review: promoted ? 0 : 1,
+          rejected: 0,
+          suppressed: 0,
+        };
+      }
+      if (path === "/api/v1/outreach/contacts/bulk-decision" && init?.method === "POST") {
+        promoted = true;
+        return { updated: 1, action: "promote" };
+      }
       if (path.startsWith("/api/v1/outreach/contacts/55/promote") && init?.method === "POST") {
         promoted = true;
         return {};
@@ -304,6 +319,21 @@ describe("Outreach UI workflows", () => {
           sent_total: 10,
           reply_rate_pct: 40,
           suppressed_total: 1,
+          accounts: [
+            {
+              id: 1,
+              email_address: "sender1@gmail.com",
+              status: "active",
+              daily_send_limit: 50,
+              last_sync_at: "2026-12-09T10:00:00Z",
+              last_error: null,
+              drafted_count: 1,
+              sent_count: 10,
+              sent_24h: 3,
+              failed_count: 0,
+              replied_count: 4,
+            },
+          ],
         };
       }
       return {};
@@ -311,7 +341,255 @@ describe("Outreach UI workflows", () => {
 
     render(<FollowupsAnalyticsPage />);
     expect(await screen.findByText("40%")).toBeInTheDocument();
+    expect(screen.getByText("sender1@gmail.com")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: /Evaluate Due Follow-ups/i }));
     expect(await screen.findByText(/1 prepared, 0 stopped automatically/i)).toBeInTheDocument();
+  });
+
+  it("GmailAccountsCard supports Test All and Sync All across multiple Gmails", async () => {
+    const user = userEvent.setup();
+    const accts = [1, 2].map((id) => ({
+      id,
+      owner_id: 1,
+      provider: "gmail_app_password",
+      email_address: `acct${id}@gmail.com`,
+      display_name: `Sender ${id}`,
+      imap_host: "imap.gmail.com",
+      imap_port: 993,
+      smtp_host: "smtp.gmail.com",
+      smtp_port: 465,
+      use_tls: true,
+      sync_window_days: 90,
+      daily_send_limit: 50,
+      status: "active",
+      last_sync_at: null,
+      last_error: null,
+      created_at: "2026-12-09T10:00:00Z",
+      updated_at: "2026-12-09T10:00:00Z",
+    }));
+
+    mockedApiFetch.mockImplementation(async (path: string, init?: RequestInit) => {
+      if (path === "/api/v1/email/accounts" && (!init || !init.method || init.method === "GET")) {
+        return accts;
+      }
+      if (path === "/api/v1/email/accounts/test-all" && init?.method === "POST") {
+        return {
+          total: 2,
+          ok_count: 2,
+          results: accts.map((a) => ({
+            account_id: a.id,
+            email_address: a.email_address,
+            ok: true,
+            imap_ok: true,
+            smtp_ok: true,
+            error: null,
+          })),
+        };
+      }
+      if (path === "/api/v1/email/accounts/sync-all" && init?.method === "POST") {
+        return {
+          active_accounts: 2,
+          queued: 2,
+          account_ids: [1, 2],
+          emails: ["acct1@gmail.com", "acct2@gmail.com"],
+        };
+      }
+      return {};
+    });
+
+    render(<GmailAccountsCard />);
+    expect(await screen.findByText(/2 active • 100\/day pool/i)).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /Test All/i }));
+    expect(
+      await screen.findByText(/Verified IMAP & SMTP connections for all 2\/2 Gmail accounts/i)
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /Sync All \(2\)/i }));
+    expect(
+      await screen.findByText(/Queued background IMAP sync for 2 active Gmail account/i)
+    ).toBeInTheDocument();
+  });
+
+  it("NewCampaignPage supports multi-Gmail selection and company search", async () => {
+    const user = userEvent.setup();
+    let submittedBody: Record<string, unknown> | null = null;
+
+    mockedApiFetch.mockImplementation(async (path: string, init?: RequestInit) => {
+      if (path === "/api/v1/auth/me") return MOCK_USER;
+      if (path === "/api/v1/email/accounts") {
+        return [1, 2].map((id) => ({
+          id,
+          owner_id: 1,
+          provider: "gmail_app_password",
+          email_address: `pool${id}@gmail.com`,
+          display_name: null,
+          imap_host: "imap.gmail.com",
+          imap_port: 993,
+          smtp_host: "smtp.gmail.com",
+          smtp_port: 465,
+          use_tls: true,
+          sync_window_days: 90,
+          daily_send_limit: 50,
+          status: "active",
+          last_sync_at: null,
+          last_error: null,
+          created_at: "2026-12-09T10:00:00Z",
+          updated_at: "2026-12-09T10:00:00Z",
+        }));
+      }
+      if (path === "/api/v1/companies") {
+        return [
+          { id: 10, name: "Nvidia", careers_url: "https://nvidia.com", source_type: "workday", active_jobs_count: 5, status: "active" },
+          { id: 11, name: "Stripe", careers_url: "https://stripe.com", source_type: "greenhouse", active_jobs_count: 3, status: "active" },
+        ];
+      }
+      if (path === "/api/v1/resume/versions") return [];
+      if (path === "/api/v1/outreach/campaigns" && init?.method === "POST") {
+        submittedBody = JSON.parse(String(init.body || "{}"));
+        return { ...MOCK_CAMPAIGN, id: 88, sender_email_account_ids: [1, 2] };
+      }
+      if (path === "/api/v1/outreach/campaigns/88/activate") return MOCK_CAMPAIGN;
+      if (path.startsWith("/api/v1/outreach/campaigns/88/run-discovery")) return { messages_created: 0 };
+      return {};
+    });
+
+    render(<NewCampaignPage />);
+    expect(await screen.findByText(/All active Gmails \(2 auto-balanced/i)).toBeInTheDocument();
+
+    await user.click(screen.getByLabelText(/Choose specific Gmail accounts/i));
+    expect(await screen.findByText("pool2@gmail.com")).toBeInTheDocument();
+
+    await user.type(screen.getByLabelText(/Filter companies by name/i), "Stripe");
+    expect(screen.getByText("Stripe")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /^Create Campaign$/i }));
+    await waitFor(() => {
+      expect(submittedBody?.sender_email_account_ids).toEqual([1, 2]);
+    });
+  });
+
+  it("InboxIntelligencePage renders threads first with account filter and generic link cleanup", async () => {
+    const user = userEvent.setup();
+
+    mockedApiFetch.mockImplementation(async (path: string, init?: RequestInit) => {
+      if (path === "/api/v1/auth/me") return MOCK_USER;
+      if (path === "/api/v1/email/accounts") {
+        return [
+          {
+            id: 1,
+            owner_id: 1,
+            provider: "gmail_app_password",
+            email_address: "main@gmail.com",
+            display_name: null,
+            imap_host: "imap.gmail.com",
+            imap_port: 993,
+            smtp_host: "smtp.gmail.com",
+            smtp_port: 465,
+            use_tls: true,
+            sync_window_days: 90,
+            daily_send_limit: 50,
+            status: "active",
+            last_sync_at: "2026-12-09T10:00:00Z",
+            last_error: null,
+            created_at: "2026-12-09T10:00:00Z",
+            updated_at: "2026-12-09T10:00:00Z",
+          },
+        ];
+      }
+      if (path.startsWith("/api/v1/email/threads/40")) {
+        return {
+          id: 40,
+          email_account_id: 1,
+          account_email: "main@gmail.com",
+          subject_normalized: "Interview Invitation",
+          last_message_at: "2026-12-09T10:00:00Z",
+          message_count: 1,
+          messages: [
+            {
+              id: 500,
+              email_account_id: 1,
+              account_email: "main@gmail.com",
+              thread_id: 40,
+              direction: "inbound",
+              folder_name: "INBOX",
+              rfc_message_id: "<1@nv.com>",
+              in_reply_to: null,
+              from_email: "recruiter@nvidia.com",
+              from_name: "Nvidia Recruiting",
+              subject: "Interview Invitation REQ-12",
+              snippet: "Let us schedule an interview",
+              body_text: "We would love to schedule an interview.",
+              body_html_sanitized: null,
+              sent_at: "2026-12-09T10:00:00Z",
+              received_at: "2026-12-09T10:00:00Z",
+              is_bounce: false,
+              is_auto_reply: false,
+              classification_status: "classified",
+              email_category: "interview_invitation",
+              participants: [],
+              attachments: [],
+              associations: [],
+            },
+          ],
+        };
+      }
+      if (path.startsWith("/api/v1/email/threads")) {
+        return [
+          {
+            id: 40,
+            email_account_id: 1,
+            account_email: "main@gmail.com",
+            subject: "Interview Invitation REQ-12",
+            snippet: "Let us schedule an interview",
+            last_message_at: "2026-12-09T10:00:00Z",
+            message_count: 1,
+            latest_direction: "inbound",
+            latest_from_email: "recruiter@nvidia.com",
+            email_category: "interview_invitation",
+            participants: ["recruiter@nvidia.com"],
+            linked_companies: ["Nvidia"],
+            linked_job_ids: [12],
+          },
+        ];
+      }
+      if (path === "/api/v1/email/associations/bulk-review" && init?.method === "POST") {
+        return { updated: 1, review_status: "rejected" };
+      }
+      if (path.startsWith("/api/v1/email/associations")) {
+        return [
+          {
+            id: 77,
+            email_message_id: 500,
+            email_account_id: 1,
+            account_email: "main@gmail.com",
+            company_id: null,
+            company_name: null,
+            job_posting_id: null,
+            job_title_snapshot: null,
+            extracted_req_id: null,
+            extracted_event_type: "interview_invitation",
+            confidence: 0.4,
+            match_reason: "unknown_domain:startup.io",
+            review_status: "pending_review",
+            email_subject: "Intro chat",
+            from_email: "founder@startup.io",
+            sent_at: "2026-12-09T10:00:00Z",
+          },
+        ];
+      }
+      return {};
+    });
+
+    render(<InboxIntelligencePage />);
+    expect(await screen.findByText("Interview Invitation REQ-12")).toBeInTheDocument();
+    expect(screen.getByLabelText("Filter by Gmail account")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /Ambiguous Job Links \(1\)/i }));
+    expect(await screen.findByText(/Needs company\/job mapping/i)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /Dismiss generic noise/i }));
+    expect(
+      await screen.findByText(/Dismissed 1 generic \/ unlinked pending associations/i)
+    ).toBeInTheDocument();
   });
 });

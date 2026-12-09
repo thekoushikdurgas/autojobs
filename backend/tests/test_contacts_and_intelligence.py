@@ -186,3 +186,66 @@ async def test_email_intelligence_extracts_from_to_cc_domains_and_ambiguous_jobs
     assert len(assoc2) == 2
     assert all(a.review_status == "pending_review" for a in assoc2)
     assert (await db_session.execute(select(CompanyDomain))).scalars().all()
+
+
+@pytest.mark.asyncio
+async def test_intelligence_ignores_owned_accounts_automated_and_generic_unknown_domains(
+    db_session,
+):
+    from app.outreach.models import Contact
+    from app.services.auth_service import ensure_admin_user
+    from tests.test_mail_sync_and_send import FakeMailAdapter
+
+    user, _ = await ensure_admin_user(db_session, "noise_user", "StrongPass123!")
+    adapter = FakeMailAdapter()
+    acct1, _ = await connect_email_account(
+        db_session,
+        owner_id=user.id,
+        email_address="primary.me@gmail.com",
+        app_password="abcd efgh ijkl mnop",
+        adapter=adapter,
+    )
+    await connect_email_account(
+        db_session,
+        owner_id=user.id,
+        email_address="secondary.me@gmail.com",
+        app_password="qrst uvwx yzab cdef",
+        adapter=adapter,
+    )
+
+    raw = StdEmailMessage()
+    raw["Message-ID"] = "<noise-1@somebrand.com>"
+    raw["From"] = "Newsletter <newsletter@somebrand.com>"
+    raw["To"] = "primary.me@gmail.com"
+    raw["Cc"] = "secondary.me@gmail.com, no-reply@tracker.io"
+    raw["Subject"] = "Weekly engineering newsletter"
+    raw.set_content("Read articles from this week. Unsubscribe anytime.")
+    parsed = parse_rfc_email_message(raw.as_bytes())
+    msg, _ = await persist_parsed_email(
+        db_session,
+        account=acct1,
+        parsed=parsed,
+        folder_name="INBOX",
+        imap_uid=99,
+        direction="inbound",
+    )
+    await process_synced_message(db_session, msg, parsed, acct1)
+
+    contacts = (
+        (await db_session.execute(select(Contact).where(Contact.owner_id == user.id)))
+        .scalars()
+        .all()
+    )
+    assert contacts == []
+    assocs = (
+        (
+            await db_session.execute(
+                select(EmailJobAssociation).where(
+                    EmailJobAssociation.email_message_id == msg.id
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    assert assocs == []

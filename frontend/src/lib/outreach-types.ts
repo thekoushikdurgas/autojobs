@@ -38,6 +38,8 @@ export interface EmailAttachment {
 export interface EmailJobAssociation {
   id: number;
   email_message_id: number;
+  email_account_id?: number | null;
+  account_email?: string | null;
   company_id: number | null;
   company_name?: string | null;
   job_posting_id: number | null;
@@ -55,6 +57,7 @@ export interface EmailJobAssociation {
 export interface EmailMessageItem {
   id: number;
   email_account_id: number;
+  account_email?: string | null;
   thread_id: number;
   direction: string;
   folder_name: string;
@@ -80,6 +83,7 @@ export interface EmailMessageItem {
 export interface EmailThreadSummary {
   id: number;
   email_account_id: number;
+  account_email?: string | null;
   subject: string;
   snippet: string;
   last_message_at: string;
@@ -95,6 +99,7 @@ export interface EmailThreadSummary {
 export interface EmailThreadDetail {
   id: number;
   email_account_id: number;
+  account_email?: string | null;
   subject_normalized: string;
   last_message_at: string;
   message_count: number;
@@ -204,6 +209,8 @@ export interface OutreachCampaign {
   status: string;
   sending_mode: OutreachSendingMode;
   sender_email_account_id: number | null;
+  sender_email_account_ids?: number[];
+  sender_account_emails?: string[];
   resume_profile_id: number | null;
   attach_tailored_pdf: boolean;
   timezone: string;
@@ -280,6 +287,7 @@ export interface OutreachMessage {
   recipient_name: string;
   company_name: string | null;
   email_account_id: number | null;
+  sender_email_address?: string | null;
   email_thread_id: number | null;
   email_message_id: number | null;
   job_posting_id: number | null;
@@ -382,6 +390,28 @@ export interface OutreachOverview {
   }>;
 }
 
+export interface OutreachContactCounts {
+  total: number;
+  verified: number;
+  pending_review: number;
+  rejected: number;
+  suppressed: number;
+}
+
+export interface OutreachAccountAnalytics {
+  id: number;
+  email_address: string;
+  status: string;
+  daily_send_limit: number;
+  last_sync_at: string | null;
+  last_error: string | null;
+  drafted_count: number;
+  sent_count: number;
+  sent_24h: number;
+  failed_count: number;
+  replied_count: number;
+}
+
 export interface OutreachAnalytics {
   messages_by_status: Record<string, number>;
   outcomes_by_type: Record<string, number>;
@@ -390,6 +420,7 @@ export interface OutreachAnalytics {
   sent_total: number;
   reply_rate_pct: number;
   suppressed_total: number;
+  accounts?: OutreachAccountAnalytics[];
 }
 
 export interface ResumeProfileOption {

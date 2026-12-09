@@ -330,7 +330,11 @@ async def run_referral_discovery(
                     tailoring_run_id=tailor_run_id,
                     status="pending",
                     relevance_score=top_score,
-                    sender_email_account_id=campaign.sender_email_account_id,
+                    sender_email_account_id=(
+                        None
+                        if len(getattr(campaign, "sender_account_ids_json", None) or []) > 1
+                        else campaign.sender_email_account_id
+                    ),
                 )
                 db.add(rec)
                 await db.flush()
@@ -389,6 +393,9 @@ async def run_referral_discovery(
                 f"initial:{campaign.owner_id}:{campaign.campaign_type}:{primary_email}:{top_job.id}:{campaign.id}"
             )
             msg_status = "approved" if use_auto else "needs_approval"
+            if decision.email_account is not None and rec.sender_email_account_id is None:
+                rec.sender_email_account_id = decision.email_account.id
+
             msg = OutreachMessage(
                 owner_id=campaign.owner_id,
                 campaign_id=campaign.id,

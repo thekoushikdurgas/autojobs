@@ -6,7 +6,7 @@ import hashlib
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.mail.models import EmailAccount
@@ -53,19 +53,61 @@ async def resolve_sender_account(
     *,
     owner_id: int,
     preferred_account_id: int | None,
+    allowed_account_ids: list[int] | None = None,
+    now: datetime | None = None,
 ) -> EmailAccount | None:
     if preferred_account_id is not None:
         acct = await db.get(EmailAccount, preferred_account_id)
         if acct is not None and acct.owner_id == owner_id and acct.status == "active":
             return acct
         return None
-    stmt = (
-        select(EmailAccount)
-        .where(EmailAccount.owner_id == owner_id, EmailAccount.status == "active")
-        .order_by(EmailAccount.id.asc())
-        .limit(1)
+
+    stmt = select(EmailAccount).where(
+        EmailAccount.owner_id == owner_id,
+        EmailAccount.status == "active",
     )
-    return (await db.execute(stmt)).scalar_one_or_none()
+    if allowed_account_ids:
+        stmt = stmt.where(EmailAccount.id.in_(allowed_account_ids))
+    candidates = list(
+        (await db.execute(stmt.order_by(EmailAccount.id.asc()))).scalars().all()
+    )
+    if not candidates:
+        return None
+    if len(candidates) == 1:
+        return candidates[0]
+
+    current_now = ensure_utc(now) or utcnow()
+    since_24h = current_now - timedelta(hours=24)
+    cand_ids = [c.id for c in candidates]
+    load_stmt = (
+        select(OutreachMessage.email_account_id, func.count(OutreachMessage.id))
+        .where(
+            OutreachMessage.email_account_id.in_(cand_ids),
+            or_(
+                and_(
+                    OutreachMessage.status.in_(("sending", "sent")),
+                    OutreachMessage.sent_at >= since_24h,
+                ),
+                and_(
+                    OutreachMessage.status.in_(
+                        ("needs_approval", "approved", "queued")
+                    ),
+                    OutreachMessage.created_at >= since_24h,
+                ),
+            ),
+        )
+        .group_by(OutreachMessage.email_account_id)
+    )
+    load_by_acct = {
+        int(aid): int(cnt)
+        for aid, cnt in (await db.execute(load_stmt)).all()
+        if aid is not None
+    }
+    under_limit = [
+        c for c in candidates if load_by_acct.get(c.id, 0) < c.daily_send_limit
+    ]
+    pool = under_limit if under_limit else candidates
+    return min(pool, key=lambda c: (load_by_acct.get(c.id, 0), c.id))
 
 
 class OutreachPolicyEngine:
@@ -111,14 +153,28 @@ class OutreachPolicyEngine:
                 reason="Campaign has reached its fixed 30-day expiration",
             )
 
-        # 3. Sender account health & ownership
-        acct_id = (
+        # 3. Sender account health, pool load-balancing & ownership
+        pinned_id = (
             (message.email_account_id if message else None)
             or recipient.sender_email_account_id
-            or campaign.sender_email_account_id
         )
+        allowed_ids = [
+            int(x)
+            for x in (getattr(campaign, "sender_account_ids_json", None) or [])
+            if int(x) > 0
+        ]
+        if (
+            pinned_id is None
+            and not allowed_ids
+            and campaign.sender_email_account_id is not None
+        ):
+            pinned_id = campaign.sender_email_account_id
         sender_acct = await resolve_sender_account(
-            db, owner_id=campaign.owner_id, preferred_account_id=acct_id
+            db,
+            owner_id=campaign.owner_id,
+            preferred_account_id=pinned_id,
+            allowed_account_ids=allowed_ids or None,
+            now=current_now,
         )
         if sender_acct is None:
             return PolicyDecision(

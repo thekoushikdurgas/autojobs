@@ -22,16 +22,27 @@ import { outreachApi } from "@/lib/outreach-api";
 import type {
   ContactTimelineResponse,
   OutreachContact,
+  OutreachContactCounts,
   OutreachSuppression,
 } from "@/lib/outreach-types";
 import type { Company } from "@/lib/types";
 
+function domainFromEmail(email: string): string | null {
+  const idx = email.indexOf("@");
+  return idx >= 0 && idx < email.length - 1 ? email.slice(idx + 1) : null;
+}
+
 export default function PeoplePage() {
   const [contacts, setContacts] = useState<OutreachContact[]>([]);
+  const [counts, setCounts] = useState<OutreachContactCounts | null>(null);
   const [suppressions, setSuppressions] = useState<OutreachSuppression[]>([]);
   const [companies, setCompanies] = useState<Company[]>([]);
   const [tab, setTab] = useState<"verified" | "pending_review" | "import" | "suppressed">("verified");
   const [search, setSearch] = useState("");
+  const [selectedIds, setSelectedIds] = useState<number[]>([]);
+  const [hasMore, setHasMore] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [bulkBusy, setBulkBusy] = useState(false);
   const [banner, setBanner] = useState<{ tone: "ok" | "danger" | "info"; text: string } | null>(null);
 
   const [email, setEmail] = useState("");
@@ -50,21 +61,87 @@ export default function PeoplePage() {
 
   const load = useCallback(async () => {
     try {
-      const [cRows, sRows, compRows] = await Promise.all([
-        outreachApi.listContacts({ q: search || undefined }),
+      const eligibilityParam =
+        tab === "pending_review"
+          ? "pending_review"
+          : tab === "verified"
+            ? "verified"
+            : undefined;
+      const [cRows, cntRows, sRows, compRows] = await Promise.all([
+        outreachApi.listContacts({
+          eligibility_status: eligibilityParam,
+          q: tab === "suppressed" ? undefined : search || undefined,
+          limit: 100,
+          offset: 0,
+        }),
+        outreachApi.contactCounts().catch(() => null),
         outreachApi.listSuppressions(),
         apiFetch<Company[]>("/api/v1/companies").catch(() => []),
       ]);
       setContacts(cRows);
+      setHasMore(cRows.length === 100);
+      if (cntRows && typeof cntRows.total === "number") {
+        setCounts(cntRows);
+      }
       setSuppressions(sRows);
       setCompanies(compRows);
+      setSelectedIds([]);
     } catch (err) {
       setBanner({
         tone: "danger",
         text: err instanceof ApiError ? err.message : "Failed to load contacts.",
       });
     }
-  }, [search]);
+  }, [search, tab]);
+
+  async function handleLoadMore() {
+    setLoadingMore(true);
+    try {
+      const eligibilityParam =
+        tab === "pending_review"
+          ? "pending_review"
+          : tab === "verified"
+            ? "verified"
+            : undefined;
+      const more = await outreachApi.listContacts({
+        eligibility_status: eligibilityParam,
+        q: search || undefined,
+        limit: 100,
+        offset: contacts.length,
+      });
+      setContacts((prev) => {
+        const seen = new Set(prev.map((x) => x.id));
+        return [...prev, ...more.filter((x) => !seen.has(x.id))];
+      });
+      setHasMore(more.length === 100);
+    } finally {
+      setLoadingMore(false);
+    }
+  }
+
+  async function handleBulkDecision(action: "promote" | "reject") {
+    if (selectedIds.length === 0) return;
+    setBulkBusy(true);
+    setBanner(null);
+    try {
+      const res = await outreachApi.bulkDecideContacts({
+        contact_ids: selectedIds,
+        action,
+      });
+      setBanner({
+        tone: "ok",
+        text: `${action === "promote" ? "Promoted" : "Rejected"} ${res.updated} selected contact(s).`,
+      });
+      await load();
+    } catch (err) {
+      setBanner({
+        tone: "danger",
+        text: err instanceof ApiError ? err.message : "Bulk update failed.",
+      });
+    } finally {
+      setBulkBusy(false);
+    }
+  }
 
   useEffect(() => {
     void load();
@@ -151,6 +228,20 @@ export default function PeoplePage() {
   const verifiedList = contacts.filter((c) => c.eligibility_status === "verified");
   const pendingList = contacts.filter((c) => c.eligibility_status === "pending_review");
   const activeRows = tab === "pending_review" ? pendingList : verifiedList;
+  const verifiedTotal =
+    typeof counts?.verified === "number" ? counts.verified : verifiedList.length;
+  const pendingTotal =
+    typeof counts?.pending_review === "number" ? counts.pending_review : pendingList.length;
+  const suppressedTotal =
+    typeof counts?.suppressed === "number" ? counts.suppressed : suppressions.length;
+  const filteredSuppressions = search.trim()
+    ? suppressions.filter((s) =>
+        s.normalized_email.toLowerCase().includes(search.trim().toLowerCase()) ||
+        (s.reason || "").toLowerCase().includes(search.trim().toLowerCase())
+      )
+    : suppressions;
+  const allVisibleSelected =
+    activeRows.length > 0 && activeRows.every((r) => selectedIds.includes(r.id));
 
   return (
     <AppShell
@@ -169,10 +260,10 @@ export default function PeoplePage() {
         <div className="flex flex-wrap items-center gap-2">
           {(
             [
-              ["verified", `Verified (${verifiedList.length})`],
-              ["pending_review", `Pending Review (${pendingList.length})`],
+              ["verified", `Verified (${verifiedTotal})`],
+              ["pending_review", `Pending Review (${pendingTotal})`],
               ["import", "Add / Import CSV"],
-              ["suppressed", `Suppressed / DNC (${suppressions.length})`],
+              ["suppressed", `Suppressed / DNC (${suppressedTotal})`],
             ] as const
           ).map(([k, label]) => (
             <button
@@ -190,14 +281,18 @@ export default function PeoplePage() {
           ))}
         </div>
 
-        {(tab === "verified" || tab === "pending_review") && (
+        {tab !== "import" && (
           <div role="search">
             <Input
               type="search"
               aria-label="Search contacts"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Filter name, email, or title..."
+              placeholder={
+                tab === "suppressed"
+                  ? "Filter suppressed emails..."
+                  : "Filter name, email, or title..."
+              }
               className="w-64"
             />
           </div>
@@ -207,11 +302,48 @@ export default function PeoplePage() {
       {(tab === "verified" || tab === "pending_review") && (
         <Card className="overflow-hidden">
           <CardHeader
-            title={<span id={tableTitleId}>{tab === "pending_review" ? "IMAP-Discovered Pending Review Queue" : "Verified Referral Contacts"}</span>}
+            title={
+              <span id={tableTitleId}>
+                {tab === "pending_review"
+                  ? "IMAP-Discovered Pending Review Queue"
+                  : "Verified Referral Contacts"}
+              </span>
+            }
             description={
               tab === "pending_review"
                 ? "Contacts discovered from Gmail headers never enter referral campaigns until explicitly confirmed."
                 : "Ready and eligible for active referral & outreach campaigns."
+            }
+            action={
+              selectedIds.length > 0 && (
+                <div className="flex items-center gap-2">
+                  <span className="text-xs font-mono text-[var(--ink-muted)] tabular-nums">
+                    {selectedIds.length} selected
+                  </span>
+                  {tab === "pending_review" && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="primary"
+                      disabled={bulkBusy}
+                      onClick={() => void handleBulkDecision("promote")}
+                    >
+                      <Check className="w-3.5 h-3.5" />
+                      Promote selected
+                    </Button>
+                  )}
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="secondary"
+                    disabled={bulkBusy}
+                    onClick={() => void handleBulkDecision("reject")}
+                  >
+                    <X className="w-3.5 h-3.5" />
+                    Reject selected
+                  </Button>
+                </div>
+              )
             }
           />
           {activeRows.length === 0 ? (
@@ -220,82 +352,162 @@ export default function PeoplePage() {
               description={tab === "pending_review" ? "Sync Gmail to automatically surface unknown corporate emails for confirmation." : "Add contacts individually or import a CSV list."}
             />
           ) : (
-            <div tabIndex={0} role="region" aria-labelledby={tableTitleId} className="responsive-table-wrap">
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="border-b border-[var(--border)] bg-[var(--surface-subtle)] text-left text-xs font-medium text-[var(--ink-secondary)]">
-                    <th scope="col" className="px-4 py-2.5">Contact</th>
-                    <th scope="col" className="px-4 py-2.5">Email</th>
-                    <th scope="col" className="px-4 py-2.5">Company</th>
-                    <th scope="col" className="px-4 py-2.5">Source / Label</th>
-                    <th scope="col" className="px-4 py-2.5 text-right">Actions</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[var(--border)]">
-                  {activeRows.map((c) => (
-                    <tr key={c.id} className="hover:bg-[var(--surface-subtle)]/40">
-                      <td className="px-4 py-2.5">
-                        <button
-                          type="button"
-                          onClick={() => void openTimeline(c.id)}
-                          className="font-medium text-[var(--ink)] hover:text-[var(--signal)] text-left"
-                        >
-                          {c.full_name || c.emails[0]?.normalized_email || "Unnamed"}
-                        </button>
-                        {c.job_title && <div className="text-xs text-[var(--ink-muted)]">{c.job_title}</div>}
-                      </td>
-                      <td className="px-4 py-2.5 font-mono text-xs text-[var(--ink-secondary)]">
-                        {c.emails[0]?.normalized_email || "—"}
-                        {c.is_suppressed && (
-                          <span className="ml-2 px-1.5 py-0.5 rounded bg-[var(--status-danger-bg)] text-[var(--status-danger)] text-[10px]">
-                            Suppressed
-                          </span>
-                        )}
-                      </td>
-                      <td className="px-4 py-2.5 text-xs">{c.company_name || "—"}</td>
-                      <td className="px-4 py-2.5 text-xs">
-                        <StatusPill status={c.eligibility_status === "verified" ? "active" : "pending"} label={`${c.source} / ${c.relationship_label}`} />
-                      </td>
-                      <td className="px-4 py-2.5 text-right">
-                        <div className="inline-flex items-center gap-1.5">
-                          {c.eligibility_status === "pending_review" && (
-                            <>
-                              <Button
-                                type="button"
-                                size="sm"
-                                variant="primary"
-                                onClick={async () => {
-                                  await outreachApi.promoteContact(c.id);
-                                  setBanner({ tone: "ok", text: "Contact promoted to verified." });
-                                  await load();
-                                }}
-                              >
-                                <Check className="w-3.5 h-3.5" />
-                                Promote
-                              </Button>
-                              <Button
-                                type="button"
-                                size="sm"
-                                variant="ghost"
-                                onClick={async () => {
-                                  await outreachApi.rejectContact(c.id);
-                                  await load();
-                                }}
-                              >
-                                <X className="w-3.5 h-3.5" />
-                              </Button>
-                            </>
-                          )}
-                          <Button type="button" size="sm" variant="secondary" onClick={() => void openTimeline(c.id)}>
-                            Timeline
-                          </Button>
-                        </div>
-                      </td>
+            <>
+              <div tabIndex={0} role="region" aria-labelledby={tableTitleId} className="responsive-table-wrap">
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr className="border-b border-[var(--border)] bg-[var(--surface-subtle)] text-left text-xs font-medium text-[var(--ink-secondary)]">
+                      <th scope="col" className="w-10 px-4 py-2.5">
+                        <input
+                          type="checkbox"
+                          aria-label="Select all visible contacts"
+                          checked={allVisibleSelected}
+                          onChange={(e) =>
+                            setSelectedIds(
+                              e.target.checked ? activeRows.map((r) => r.id) : []
+                            )
+                          }
+                          className="accent-[var(--signal)]"
+                        />
+                      </th>
+                      <th scope="col" className="px-4 py-2.5">Contact</th>
+                      <th scope="col" className="px-4 py-2.5">Email</th>
+                      <th scope="col" className="px-4 py-2.5">Company</th>
+                      <th scope="col" className="px-4 py-2.5">Source / Label</th>
+                      <th scope="col" className="px-4 py-2.5 text-right">Actions</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                  </thead>
+                  <tbody className="divide-y divide-[var(--border)]">
+                    {activeRows.map((c) => {
+                      const primaryEmail = c.emails[0]?.normalized_email || "";
+                      const hasDistinctName = Boolean(
+                        c.full_name &&
+                          c.full_name.trim().toLowerCase() !== primaryEmail.toLowerCase()
+                      );
+                      const displayName =
+                        (hasDistinctName ? c.full_name : primaryEmail.split("@")[0]) ||
+                        primaryEmail ||
+                        "Unnamed";
+                      const emailDomain = domainFromEmail(primaryEmail);
+                      const isSelected = selectedIds.includes(c.id);
+                      return (
+                        <tr key={c.id} className="hover:bg-[var(--surface-subtle)]/40">
+                          <td className="px-4 py-2.5">
+                            <input
+                              type="checkbox"
+                              aria-label={`Select ${displayName}`}
+                              checked={isSelected}
+                              onChange={(e) =>
+                                setSelectedIds((prev) =>
+                                  e.target.checked
+                                    ? [...prev, c.id]
+                                    : prev.filter((id) => id !== c.id)
+                                )
+                              }
+                              className="accent-[var(--signal)]"
+                            />
+                          </td>
+                          <td className="px-4 py-2.5">
+                            <button
+                              type="button"
+                              onClick={() => void openTimeline(c.id)}
+                              className="font-medium text-[var(--ink)] hover:text-[var(--signal)] text-left"
+                            >
+                              {displayName}
+                            </button>
+                            {c.job_title && (
+                              <div className="text-xs text-[var(--ink-muted)]">{c.job_title}</div>
+                            )}
+                          </td>
+                          <td className="px-4 py-2.5 font-mono text-xs text-[var(--ink-secondary)]">
+                            {primaryEmail || "—"}
+                            {c.is_suppressed && (
+                              <span className="ml-2 px-1.5 py-0.5 rounded bg-[var(--status-danger-bg)] text-[var(--status-danger)] text-[10px]">
+                                Suppressed
+                              </span>
+                            )}
+                          </td>
+                          <td className="px-4 py-2.5 text-xs">
+                            {c.company_name || (
+                              <span className="text-[var(--ink-muted)]">
+                                {emailDomain ? `${emailDomain} (unlinked)` : "—"}
+                              </span>
+                            )}
+                          </td>
+                          <td className="px-4 py-2.5 text-xs">
+                            <StatusPill
+                              status={c.eligibility_status === "verified" ? "active" : "pending"}
+                              label={`${c.source} / ${c.relationship_label}`}
+                            />
+                          </td>
+                          <td className="px-4 py-2.5 text-right">
+                            <div className="inline-flex items-center gap-1.5">
+                              {c.eligibility_status === "pending_review" && (
+                                <>
+                                  <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="primary"
+                                    onClick={async () => {
+                                      await outreachApi.promoteContact(c.id);
+                                      setBanner({
+                                        tone: "ok",
+                                        text: "Contact promoted to verified.",
+                                      });
+                                      await load();
+                                    }}
+                                  >
+                                    <Check className="w-3.5 h-3.5" />
+                                    Promote
+                                  </Button>
+                                  <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="ghost"
+                                    aria-label={`Reject ${displayName}`}
+                                    onClick={async () => {
+                                      await outreachApi.rejectContact(c.id);
+                                      await load();
+                                    }}
+                                  >
+                                    <X className="w-3.5 h-3.5" />
+                                  </Button>
+                                </>
+                              )}
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="secondary"
+                                onClick={() => void openTimeline(c.id)}
+                              >
+                                Timeline
+                              </Button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+              {hasMore && (
+                <div className="p-4 border-t border-[var(--border)] flex items-center justify-between text-xs text-[var(--ink-muted)]">
+                  <span>
+                    Showing {activeRows.length} loaded contacts
+                    {tab === "pending_review" ? ` of ${pendingTotal}` : ` of ${verifiedTotal}`}
+                  </span>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="secondary"
+                    disabled={loadingMore}
+                    onClick={() => void handleLoadMore()}
+                  >
+                    {loadingMore ? "Loading…" : "Load 100 more"}
+                  </Button>
+                </div>
+              )}
+            </>
           )}
         </Card>
       )}
@@ -418,7 +630,7 @@ export default function PeoplePage() {
             </form>
 
             <div className="space-y-2 text-xs">
-              {suppressions.map((s) => (
+              {filteredSuppressions.map((s) => (
                 <div key={s.id} className="flex items-center justify-between border-b border-[var(--border)] pb-2">
                   <div>
                     <span className="font-mono font-medium text-[var(--ink)]">{s.normalized_email}</span>

@@ -323,3 +323,171 @@ def test_alembic_0006_migration_upgrade_and_downgrade(tmp_path: Path):
         assert "admin_users" in tables_after
     finally:
         settings.SYNC_DATABASE_URL = old_sync_url
+
+
+@pytest.mark.asyncio
+async def test_multi_gmail_bulk_actions_and_analytics(api_client, db_session):
+    from app.mail.models import EmailJobAssociation, EmailMessage, EmailThread
+    from app.outreach.models import Contact, ContactEmail
+
+    adapter = FakeMailAdapter()
+    app.dependency_overrides[get_mail_adapter] = lambda: adapter
+    try:
+        client, uid = await _register_client("multiuser", "multi@example.com")
+        try:
+            a1 = (
+                await client.post(
+                    "/api/v1/email/accounts",
+                    json={
+                        "email_address": "pool1@gmail.com",
+                        "app_password": "abcd efgh ijkl mnop",
+                    },
+                )
+            ).json()["account"]
+            a2 = (
+                await client.post(
+                    "/api/v1/email/accounts",
+                    json={
+                        "email_address": "pool2@gmail.com",
+                        "app_password": "qrst uvwx yzab cdef",
+                    },
+                )
+            ).json()["account"]
+
+            test_all = await client.post("/api/v1/email/accounts/test-all")
+            assert test_all.status_code == 200
+            assert test_all.json()["total"] == 2
+            assert test_all.json()["ok_count"] == 2
+
+            sync_all = await client.post("/api/v1/email/accounts/sync-all")
+            assert sync_all.status_code == 200
+            assert sync_all.json()["active_accounts"] == 2
+
+            # Seed generic pending association + 2 pending contacts for bulk actions
+            thr = EmailThread(
+                owner_id=uid,
+                email_account_id=a1["id"],
+                subject_normalized="Weekly News",
+                last_message_at=datetime.now(timezone.utc),
+                message_count=1,
+            )
+            db_session.add(thr)
+            await db_session.flush()
+            em = EmailMessage(
+                owner_id=uid,
+                email_account_id=a1["id"],
+                thread_id=thr.id,
+                direction="inbound",
+                folder_name="INBOX",
+                fallback_fingerprint="fp-multi-news-1",
+                from_email="news@example.org",
+                subject="Weekly News",
+                snippet="Hi",
+                body_text="Hi",
+                email_category="generic",
+            )
+            db_session.add(em)
+            await db_session.flush()
+            db_session.add(
+                EmailJobAssociation(
+                    owner_id=uid,
+                    email_message_id=em.id,
+                    extracted_event_type="generic",
+                    confidence=0.2,
+                    match_reason="unknown_domain:example.org",
+                    review_status="pending_review",
+                )
+            )
+            c1 = Contact(
+                owner_id=uid,
+                full_name="Bulk One",
+                first_name="Bulk",
+                source="imap_discovered",
+                eligibility_status="pending_review",
+            )
+            c2 = Contact(
+                owner_id=uid,
+                full_name="Bulk Two",
+                first_name="Bulk",
+                source="imap_discovered",
+                eligibility_status="pending_review",
+            )
+            db_session.add_all([c1, c2])
+            await db_session.flush()
+            db_session.add_all(
+                [
+                    ContactEmail(
+                        owner_id=uid,
+                        contact_id=c1.id,
+                        email="bulk1@corp.com",
+                        normalized_email="bulk1@corp.com",
+                        is_primary=True,
+                    ),
+                    ContactEmail(
+                        owner_id=uid,
+                        contact_id=c2.id,
+                        email="bulk2@corp.com",
+                        normalized_email="bulk2@corp.com",
+                        is_primary=True,
+                    ),
+                ]
+            )
+            await db_session.commit()
+
+            threads_res = await client.get("/api/v1/email/threads")
+            assert threads_res.status_code == 200
+            assert threads_res.json()[0]["account_email"] == "pool1@gmail.com"
+
+            dismiss_res = await client.post(
+                "/api/v1/email/associations/bulk-review",
+                json={"action": "reject", "dismiss_generic": True},
+            )
+            assert dismiss_res.status_code == 200
+            assert dismiss_res.json()["updated"] == 1
+
+            bulk_promote = await client.post(
+                "/api/v1/outreach/contacts/bulk-decision",
+                json={"contact_ids": [c1.id, c2.id], "action": "promote"},
+            )
+            assert bulk_promote.status_code == 200
+            assert bulk_promote.json()["updated"] == 2
+
+            counts = (await client.get("/api/v1/outreach/contacts/counts")).json()
+            assert counts["verified"] == 2
+            assert counts["pending_review"] == 0
+
+            # Search + offset pagination work cleanly in SQL
+            search_res = await client.get(
+                "/api/v1/outreach/contacts", params={"q": "bulk2@corp.com"}
+            )
+            assert len(search_res.json()) == 1
+            assert search_res.json()[0]["full_name"] == "Bulk Two"
+
+            # Create multi-Gmail campaign & check analytics breakdown
+            await ensure_default_resume(db_session, owner_id=uid)
+            await db_session.commit()
+            camp_res = await client.post(
+                "/api/v1/outreach/campaigns",
+                json={
+                    "name": "Dual Gmail Campaign",
+                    "campaign_type": "job_referral",
+                    "sending_mode": "manual_approval",
+                    "sender_email_account_ids": [a1["id"], a2["id"]],
+                    "target_all_matching_companies": True,
+                },
+            )
+            assert camp_res.status_code == 201, camp_res.text
+            camp_data = camp_res.json()
+            assert camp_data["sender_email_account_ids"] == [a1["id"], a2["id"]]
+            assert camp_data["sender_account_emails"] == ["pool1@gmail.com", "pool2@gmail.com"]
+
+            analytics = (await client.get("/api/v1/outreach/analytics")).json()
+            assert len(analytics["accounts"]) == 2
+            assert {a["email_address"] for a in analytics["accounts"]} == {
+                "pool1@gmail.com",
+                "pool2@gmail.com",
+            }
+        finally:
+            await client.aclose()
+    finally:
+        app.dependency_overrides.pop(get_mail_adapter, None)

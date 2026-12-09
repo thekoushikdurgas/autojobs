@@ -31,27 +31,37 @@ export default function InboxIntelligencePage() {
   const [threadDetail, setThreadDetail] = useState<EmailThreadDetail | null>(null);
   const [pendingLinks, setPendingLinks] = useState<EmailJobAssociation[]>([]);
 
+  const [viewTab, setViewTab] = useState<"threads" | "links">("threads");
+  const [accountFilter, setAccountFilter] = useState<string>("");
   const [category, setCategory] = useState("");
   const [search, setSearch] = useState("");
   const [syncing, setSyncing] = useState(false);
   const [banner, setBanner] = useState<{ tone: "ok" | "danger" | "info"; text: string } | null>(null);
 
   const load = useCallback(async () => {
+    const acctId = accountFilter ? Number(accountFilter) : undefined;
     try {
       const [accts, ths, assocs] = await Promise.all([
         mailApi.listAccounts(),
         mailApi.listThreads({
+          account_id: acctId,
           category: category || undefined,
           q: search || undefined,
           limit: 60,
         }),
-        mailApi.listAssociations({ review_status: "pending_review" }),
+        mailApi.listAssociations({
+          review_status: "pending_review",
+          account_id: acctId,
+          limit: 100,
+        }),
       ]);
       setAccounts(accts);
       setThreads(ths);
       setPendingLinks(assocs);
-      if (ths.length > 0 && selectedThreadId === null) {
+      if (ths.length > 0 && (selectedThreadId === null || !ths.some((t) => t.id === selectedThreadId))) {
         setSelectedThreadId(ths[0].id);
+      } else if (ths.length === 0) {
+        setSelectedThreadId(null);
       }
     } catch (err) {
       setBanner({
@@ -59,7 +69,7 @@ export default function InboxIntelligencePage() {
         text: err instanceof ApiError ? err.message : "Failed to load inbox intelligence.",
       });
     }
-  }, [category, search, selectedThreadId]);
+  }, [accountFilter, category, search, selectedThreadId]);
 
   useEffect(() => {
     void load();
@@ -77,15 +87,33 @@ export default function InboxIntelligencePage() {
     setSyncing(true);
     setBanner(null);
     try {
-      let total = 0;
-      for (const acct of accounts.filter((a) => a.status === "active")) {
-        const res = await mailApi.syncAccount(acct.id);
-        total += Number(res.synced ?? 0);
-      }
-      setBanner({ tone: "ok", text: `Synced connected Gmail accounts (${total} new emails parsed).` });
+      const res = await mailApi.syncAllAccounts();
+      setBanner({
+        tone: "ok",
+        text: `Queued background sync for ${res.active_accounts} active Gmail account(s). Refresh in a few seconds for newly parsed messages.`,
+      });
       await load();
     } catch (err) {
       setBanner({ tone: "danger", text: err instanceof ApiError ? err.message : "Sync failed." });
+    } finally {
+      setSyncing(false);
+    }
+  }
+
+  async function handleDismissGeneric() {
+    setSyncing(true);
+    try {
+      const res = await mailApi.bulkReviewAssociations({
+        action: "reject",
+        dismiss_generic: true,
+      });
+      setBanner({
+        tone: "ok",
+        text: `Dismissed ${res.updated} generic / unlinked pending associations.`,
+      });
+      await load();
+    } catch (err) {
+      setBanner({ tone: "danger", text: err instanceof ApiError ? err.message : "Failed to dismiss links." });
     } finally {
       setSyncing(false);
     }
@@ -116,180 +144,289 @@ export default function InboxIntelligencePage() {
     >
       {banner && <StatusBanner tone={banner.tone} className="mb-5">{banner.text}</StatusBanner>}
 
-      {pendingLinks.length > 0 && (
+      <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
+        <div className="flex flex-wrap items-center gap-2">
+          {(
+            [
+              ["threads", `Inbox Threads (${threads.length})`],
+              ["links", `Ambiguous Job Links (${pendingLinks.length})`],
+            ] as const
+          ).map(([k, label]) => (
+            <button
+              key={k}
+              type="button"
+              onClick={() => setViewTab(k)}
+              className={`px-3 py-1.5 rounded-[var(--radius-sm)] text-xs font-medium transition-colors ${
+                viewTab === k
+                  ? "bg-[var(--signal)] text-white"
+                  : "border border-[var(--border)] bg-[var(--surface)] text-[var(--ink-secondary)] hover:bg-[var(--surface-subtle)]"
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+
+        <div className="flex items-center gap-2">
+          <Select
+            aria-label="Filter by Gmail account"
+            value={accountFilter}
+            onChange={(e) => setAccountFilter(e.target.value)}
+            className="w-60"
+          >
+            <option value="">All Gmail accounts ({accounts.length})</option>
+            {accounts.map((a) => (
+              <option key={a.id} value={String(a.id)}>
+                {a.email_address}
+              </option>
+            ))}
+          </Select>
+        </div>
+      </div>
+
+      {viewTab === "links" && (
         <Card className="mb-6">
           <CardHeader
             title={`Ambiguous Email → Job Associations (${pendingLinks.length})`}
-            description="Multiple open company jobs matched or need confirmation before linking permanently."
-          />
-          <div className="divide-y divide-[var(--border)]">
-            {pendingLinks.map((assoc) => (
-              <div key={assoc.id} className="p-4 flex flex-col md:flex-row md:items-center justify-between gap-3 text-xs">
-                <div>
-                  <div className="font-medium text-[var(--ink)]">{assoc.email_subject || "(no subject)"}</div>
-                  <div className="text-[var(--ink-muted)] mt-0.5">
-                    From <span className="font-mono">{assoc.from_email}</span> • {assoc.company_name || "Unknown Co."} →{" "}
-                    <strong>{assoc.job_title_snapshot || `Job #${assoc.job_posting_id}`}</strong> ({assoc.match_reason})
-                  </div>
-                </div>
-                <div className="flex items-center gap-2 shrink-0">
+            description="Job-signal emails whose company or job opening needs confirmation before permanent linking."
+            action={
+              pendingLinks.length > 0 && (
+                <div className="flex flex-wrap items-center gap-2">
                   <Button
                     type="button"
                     size="sm"
-                    variant="primary"
-                    onClick={async () => {
-                      await mailApi.reviewAssociation(assoc.id, "verify", assoc.job_posting_id);
-                      await load();
-                    }}
+                    variant="secondary"
+                    disabled={syncing}
+                    onClick={() => void handleDismissGeneric()}
                   >
-                    <Check className="w-3.5 h-3.5" />
-                    Confirm link
+                    Dismiss generic noise
                   </Button>
                   <Button
                     type="button"
                     size="sm"
                     variant="ghost"
+                    disabled={syncing}
                     onClick={async () => {
-                      await mailApi.reviewAssociation(assoc.id, "reject");
+                      await mailApi.bulkReviewAssociations({
+                        action: "reject",
+                        association_ids: pendingLinks.map((p) => p.id),
+                      });
                       await load();
                     }}
                   >
-                    <X className="w-3.5 h-3.5" />
-                    Dismiss
+                    Dismiss all shown
                   </Button>
                 </div>
-              </div>
-            ))}
-          </div>
-        </Card>
-      )}
-
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* Left: Thread List */}
-        <Card className="overflow-hidden">
-          <CardHeader title={`Threads (${threads.length})`} />
-          <div className="p-3 border-b border-[var(--border)] space-y-2">
-            <div role="search">
-              <Input
-                type="search"
-                aria-label="Search threads by subject"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search subject..."
-              />
-            </div>
-            <Select
-              aria-label="Filter by email category"
-              value={category}
-              onChange={(e) => setCategory(e.target.value)}
-            >
-              <option value="">All categories</option>
-              <option value="referral_reply">Referral replies</option>
-              <option value="recruiter_outreach">Recruiter outreach</option>
-              <option value="interview_invite">Interview invites</option>
-              <option value="application_ack">Application acks</option>
-              <option value="bounce">Bounces</option>
-            </Select>
-          </div>
-          <div className="divide-y divide-[var(--border)] max-h-[600px] overflow-y-auto">
-            {threads.length === 0 ? (
-              <EmptyState title="No synced threads" description="Connect Gmail in Settings and click Sync Gmail Now." />
-            ) : (
-              threads.map((t) => (
-                <button
-                  key={t.id}
-                  type="button"
-                  onClick={() => setSelectedThreadId(t.id)}
-                  className={`w-full text-left p-3.5 transition-colors ${
-                    selectedThreadId === t.id
-                      ? "bg-[var(--signal-soft)]"
-                      : "hover:bg-[var(--surface-subtle)]/60"
-                  }`}
-                >
-                  <div className="flex items-center justify-between gap-2 text-xs">
-                    <span className="font-semibold text-[var(--ink)] truncate">{t.subject}</span>
-                    <span className="font-mono text-[11px] text-[var(--ink-muted)] shrink-0">
-                      {t.message_count}
-                    </span>
-                  </div>
-                  <div className="text-xs text-[var(--ink-secondary)] truncate mt-0.5">{t.snippet || "—"}</div>
-                  <div className="flex flex-wrap items-center gap-1.5 mt-1.5 text-[11px]">
-                    {t.linked_companies.map((cn) => (
-                      <span key={cn} className="px-1.5 py-0.5 rounded bg-[var(--surface-subtle)] border border-[var(--border)] text-[var(--ink)]">
-                        {cn}
-                      </span>
-                    ))}
-                    {t.email_category && <StatusPill status="active" label={t.email_category.replace("_", " ")} />}
-                  </div>
-                </button>
-              ))
-            )}
-          </div>
-        </Card>
-
-        {/* Right: Thread Reader */}
-        <Card className="lg:col-span-2">
-          <CardHeader
-            title={threadDetail ? threadDetail.subject_normalized || "Conversation" : "Select a thread"}
-            description={threadDetail ? `${threadDetail.message_count} message(s) • updated ${formatIST(threadDetail.last_message_at)}` : undefined}
+              )
+            }
           />
-          {!threadDetail ? (
-            <EmptyState title="Choose an email thread on the left" />
+          {pendingLinks.length === 0 ? (
+            <EmptyState
+              title="No ambiguous email links to review"
+              description="Only job-relevant messages with uncertain company or job matches enter this review queue."
+            />
           ) : (
-            <div className="p-5 space-y-4">
-              {threadDetail.messages.map((m) => (
-                <div key={m.id} className="rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--canvas)] p-4 space-y-2.5">
-                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                    <div>
-                      <span className="font-semibold text-[var(--ink)]">{m.from_name || m.from_email}</span>{" "}
-                      <span className="font-mono text-[var(--ink-muted)]">&lt;{m.from_email}&gt;</span>
-                      <span className="ml-2 px-2 py-0.5 rounded bg-[var(--surface-subtle)] text-[11px]">{m.direction}</span>
+            <div className="divide-y divide-[var(--border)]">
+              {pendingLinks.map((assoc) => (
+                <div key={assoc.id} className="p-4 flex flex-col md:flex-row md:items-center justify-between gap-3 text-xs">
+                  <div className="space-y-0.5">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-medium text-[var(--ink)]">{assoc.email_subject || "(no subject)"}</span>
+                      {assoc.account_email && (
+                        <span className="px-1.5 py-0.5 rounded bg-[var(--surface-subtle)] border border-[var(--border)] font-mono text-[10px] text-[var(--ink-muted)]">
+                          {assoc.account_email}
+                        </span>
+                      )}
                     </div>
-                    <span className="font-mono text-[var(--ink-muted)]">
-                      {m.sent_at ? formatIST(m.sent_at) : "—"}
-                    </span>
+                    <div className="text-[var(--ink-muted)]">
+                      From <span className="font-mono">{assoc.from_email}</span> • {assoc.company_name || "Unmatched domain"} →{" "}
+                      <strong>
+                        {assoc.job_title_snapshot ||
+                          (assoc.job_posting_id ? `Job #${assoc.job_posting_id}` : "Needs company/job mapping")}
+                      </strong>{" "}
+                      ({assoc.match_reason})
+                    </div>
                   </div>
-                  <div className="text-sm font-medium text-[var(--ink)]">{m.subject}</div>
-                  <pre className="whitespace-pre-wrap font-sans text-xs text-[var(--ink-secondary)] leading-relaxed">
-                    {m.body_text}
-                  </pre>
-
-                  {m.attachments.length > 0 && (
-                    <div className="flex flex-wrap gap-2 pt-2 border-t border-[var(--border)]">
-                      {m.attachments.map((att) => (
-                        <a
-                          key={att.id}
-                          href={`/api/v1/email/attachments/${att.id}/download`}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded border border-[var(--border)] bg-[var(--surface)] text-xs hover:border-[var(--signal)]"
-                        >
-                          <Download className="w-3.5 h-3.5 text-[var(--signal)]" />
-                          {att.filename} ({Math.max(1, Math.round(att.size_bytes / 1024))} KB)
-                        </a>
-                      ))}
-                    </div>
-                  )}
-
-                  {m.associations.length > 0 && (
-                    <div className="flex flex-wrap gap-2 pt-2 border-t border-[var(--border)] text-[11px]">
-                      {m.associations.map((a) => (
-                        <Link
-                          key={a.id}
-                          href={a.job_posting_id ? `/jobs/${a.job_posting_id}` : "/jobs"}
-                          className="px-2 py-0.5 rounded-full bg-[var(--signal-soft)] text-[var(--signal)] hover:underline"
-                        >
-                          Linked: {a.company_name || "Company"} {a.job_title_snapshot ? `— ${a.job_title_snapshot}` : ""}
-                        </Link>
-                      ))}
-                    </div>
-                  )}
+                  <div className="flex items-center gap-2 shrink-0">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="primary"
+                      onClick={async () => {
+                        await mailApi.reviewAssociation(assoc.id, "verify", assoc.job_posting_id);
+                        await load();
+                      }}
+                    >
+                      <Check className="w-3.5 h-3.5" />
+                      Confirm link
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      onClick={async () => {
+                        await mailApi.reviewAssociation(assoc.id, "reject");
+                        await load();
+                      }}
+                    >
+                      <X className="w-3.5 h-3.5" />
+                      Dismiss
+                    </Button>
+                  </div>
                 </div>
               ))}
             </div>
           )}
         </Card>
-      </div>
+      )}
+
+      {viewTab === "threads" && (
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+          {/* Left: Thread List */}
+          <Card className="overflow-hidden">
+            <CardHeader title={`Threads (${threads.length})`} />
+            <div className="p-3 border-b border-[var(--border)] space-y-2">
+              <div role="search">
+                <Input
+                  type="search"
+                  aria-label="Search threads by subject"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="Search subject..."
+                />
+              </div>
+              <Select
+                aria-label="Filter by email category"
+                value={category}
+                onChange={(e) => setCategory(e.target.value)}
+              >
+                <option value="">All categories</option>
+                <option value="offer">Offers</option>
+                <option value="interview_invitation">Interview invites</option>
+                <option value="assessment">Assessments</option>
+                <option value="referral_offered">Referral offered</option>
+                <option value="recruiter_outreach">Recruiter outreach</option>
+                <option value="application_confirmation">Application confirmations</option>
+                <option value="rejection">Rejections</option>
+                <option value="bounce">Bounces</option>
+                <option value="auto_reply">Auto-replies</option>
+                <option value="generic">General</option>
+              </Select>
+            </div>
+            <div className="divide-y divide-[var(--border)] max-h-[600px] overflow-y-auto">
+              {threads.length === 0 ? (
+                <EmptyState title="No synced threads" description="Connect Gmail in Settings and click Sync Gmail Now." />
+              ) : (
+                threads.map((t) => (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => setSelectedThreadId(t.id)}
+                    className={`w-full text-left p-3.5 transition-colors ${
+                      selectedThreadId === t.id
+                        ? "bg-[var(--signal-soft)]"
+                        : "hover:bg-[var(--surface-subtle)]/60"
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2 text-xs">
+                      <span className="font-semibold text-[var(--ink)] truncate">{t.subject}</span>
+                      <span className="font-mono text-[11px] text-[var(--ink-muted)] shrink-0">
+                        {t.message_count}
+                      </span>
+                    </div>
+                    <div className="text-xs text-[var(--ink-secondary)] truncate mt-0.5">{t.snippet || "—"}</div>
+                    <div className="flex flex-wrap items-center gap-1.5 mt-1.5 text-[11px]">
+                      {t.account_email && (
+                        <span className="px-1.5 py-0.5 rounded bg-[var(--surface)] border border-[var(--border)] font-mono text-[10px] text-[var(--ink-muted)]">
+                          {t.account_email}
+                        </span>
+                      )}
+                      {t.linked_companies.map((cn) => (
+                        <span key={cn} className="px-1.5 py-0.5 rounded bg-[var(--surface-subtle)] border border-[var(--border)] text-[var(--ink)]">
+                          {cn}
+                        </span>
+                      ))}
+                      {t.email_category && <StatusPill status="active" label={t.email_category.replaceAll("_", " ")} />}
+                    </div>
+                  </button>
+                ))
+              )}
+            </div>
+          </Card>
+
+          {/* Right: Thread Reader */}
+          <Card className="lg:col-span-2">
+            <CardHeader
+              title={threadDetail ? threadDetail.subject_normalized || "Conversation" : "Select a thread"}
+              description={
+                threadDetail
+                  ? `${threadDetail.message_count} message(s)${threadDetail.account_email ? ` • ${threadDetail.account_email}` : ""} • updated ${formatIST(threadDetail.last_message_at)}`
+                  : undefined
+              }
+            />
+            {!threadDetail ? (
+              <EmptyState title="Choose an email thread on the left" />
+            ) : (
+              <div className="p-5 space-y-4">
+                {threadDetail.messages.map((m) => (
+                  <div key={m.id} className="rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--canvas)] p-4 space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="font-semibold text-[var(--ink)]">{m.from_name || m.from_email}</span>
+                        <span className="font-mono text-[var(--ink-muted)]">&lt;{m.from_email}&gt;</span>
+                        <span className="px-2 py-0.5 rounded bg-[var(--surface-subtle)] text-[11px]">{m.direction}</span>
+                        {m.account_email && (
+                          <span className="px-2 py-0.5 rounded bg-[var(--signal-soft)] text-[var(--signal)] font-mono text-[10px]">
+                            {m.account_email}
+                          </span>
+                        )}
+                      </div>
+                      <span className="font-mono text-[var(--ink-muted)]">
+                        {m.sent_at ? formatIST(m.sent_at) : "—"}
+                      </span>
+                    </div>
+                    <div className="text-sm font-medium text-[var(--ink)]">{m.subject}</div>
+                    <pre className="whitespace-pre-wrap font-sans text-xs text-[var(--ink-secondary)] leading-relaxed">
+                      {m.body_text}
+                    </pre>
+
+                    {m.attachments.length > 0 && (
+                      <div className="flex flex-wrap gap-2 pt-2 border-t border-[var(--border)]">
+                        {m.attachments.map((att) => (
+                          <a
+                            key={att.id}
+                            href={`/api/v1/email/attachments/${att.id}/download`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded border border-[var(--border)] bg-[var(--surface)] text-xs hover:border-[var(--signal)]"
+                          >
+                            <Download className="w-3.5 h-3.5 text-[var(--signal)]" />
+                            {att.filename} ({Math.max(1, Math.round(att.size_bytes / 1024))} KB)
+                          </a>
+                        ))}
+                      </div>
+                    )}
+
+                    {m.associations.length > 0 && (
+                      <div className="flex flex-wrap gap-2 pt-2 border-t border-[var(--border)] text-[11px]">
+                        {m.associations.map((a) => (
+                          <Link
+                            key={a.id}
+                            href={a.job_posting_id ? `/jobs/${a.job_posting_id}` : "/jobs"}
+                            className="px-2 py-0.5 rounded-full bg-[var(--signal-soft)] text-[var(--signal)] hover:underline"
+                          >
+                            Linked: {a.company_name || "Company"} {a.job_title_snapshot ? `— ${a.job_title_snapshot}` : ""}
+                          </Link>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </Card>
+        </div>
+      )}
     </AppShell>
   );
 }

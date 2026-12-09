@@ -57,6 +57,12 @@ class ContactPromoteRequest(BaseModel):
     company_id: int | None = None
 
 
+class ContactBulkDecisionRequest(BaseModel):
+    contact_ids: list[int] = Field(..., min_length=1, max_length=200)
+    action: str = Field(..., pattern="^(promote|reject)$")
+    company_id: int | None = None
+
+
 class ContactEmailResponse(BaseModel):
     id: int
     email: str
@@ -137,6 +143,7 @@ class CampaignCreate(BaseModel):
         pattern="^(manual_approval|authorized_automatic|both)$",
     )
     sender_email_account_id: int | None = None
+    sender_email_account_ids: list[int] = Field(default_factory=list)
     resume_profile_id: int | None = None
     attach_tailored_pdf: bool = False
     timezone: str = Field(default="Asia/Kolkata", max_length=64)
@@ -160,6 +167,7 @@ class CampaignPatch(BaseModel):
         default=None, pattern="^(manual_approval|authorized_automatic|both)$"
     )
     sender_email_account_id: int | None = None
+    sender_email_account_ids: list[int] | None = None
     resume_profile_id: int | None = None
     attach_tailored_pdf: bool | None = None
     minimum_match_score: float | None = Field(default=None, ge=0.0, le=100.0)
@@ -194,6 +202,8 @@ class CampaignResponse(BaseModel):
     status: str
     sending_mode: str
     sender_email_account_id: int | None
+    sender_email_account_ids: list[int] = Field(default_factory=list)
+    sender_account_emails: list[str] = Field(default_factory=list)
     resume_profile_id: int | None
     attach_tailored_pdf: bool
     timezone: str
@@ -284,6 +294,7 @@ class OutreachMessageResponse(BaseModel):
     recipient_name: str = ""
     company_name: str | None = None
     email_account_id: int | None
+    sender_email_address: str | None = None
     email_thread_id: int | None
     email_message_id: int | None
     job_posting_id: int | None

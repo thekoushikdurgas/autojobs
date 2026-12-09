@@ -12,6 +12,7 @@ import type {
   OutreachCampaign,
   OutreachCampaignRun,
   OutreachContact,
+  OutreachContactCounts,
   OutreachFollowup,
   OutreachMessage,
   OutreachOutcome,
@@ -54,6 +55,26 @@ export const mailApi = {
       folders: string[];
       error: string | null;
     }>(`/api/v1/email/accounts/${id}/test`, { method: "POST" }),
+  testAllAccounts: () =>
+    apiFetch<{
+      total: number;
+      ok_count: number;
+      results: Array<{
+        account_id: number;
+        email_address: string;
+        ok: boolean;
+        imap_ok: boolean;
+        smtp_ok: boolean;
+        error: string | null;
+      }>;
+    }>("/api/v1/email/accounts/test-all", { method: "POST" }),
+  syncAllAccounts: () =>
+    apiFetch<{
+      active_accounts: number;
+      queued: number;
+      account_ids: number[];
+      emails: string[];
+    }>("/api/v1/email/accounts/sync-all", { method: "POST" }),
   patchAccount: (
     id: number,
     body: {
@@ -80,8 +101,13 @@ export const mailApi = {
   listThreads: (params?: { account_id?: number; category?: string; q?: string; limit?: number }) =>
     apiFetch<EmailThreadSummary[]>(`/api/v1/email/threads${qs(params || {})}`),
   getThread: (id: number) => apiFetch<EmailThreadDetail>(`/api/v1/email/threads/${id}`),
-  listMessages: (params?: { direction?: string; category?: string; q?: string; limit?: number }) =>
-    apiFetch<EmailMessageItem[]>(`/api/v1/email/messages${qs(params || {})}`),
+  listMessages: (params?: {
+    account_id?: number;
+    direction?: string;
+    category?: string;
+    q?: string;
+    limit?: number;
+  }) => apiFetch<EmailMessageItem[]>(`/api/v1/email/messages${qs(params || {})}`),
   listDomains: (params?: { company_id?: number; verification_status?: string }) =>
     apiFetch<CompanyDomain[]>(`/api/v1/email/domains${qs(params || {})}`),
   createDomain: (body: {
@@ -100,24 +126,38 @@ export const mailApi = {
     apiFetch<{ added: number }>("/api/v1/email/domains/seed", { method: "POST" }),
   listAssociations: (params?: {
     review_status?: string;
+    account_id?: number;
     company_id?: number;
     job_posting_id?: number;
+    limit?: number;
   }) => apiFetch<EmailJobAssociation[]>(`/api/v1/email/associations${qs(params || {})}`),
   reviewAssociation: (id: number, action: "verify" | "reject", job_posting_id?: number | null) =>
     apiFetch<EmailJobAssociation>(`/api/v1/email/associations/${id}/review`, {
       method: "POST",
       body: JSON.stringify({ action, job_posting_id: job_posting_id ?? null }),
     }),
+  bulkReviewAssociations: (body: {
+    action: "verify" | "reject";
+    association_ids?: number[];
+    dismiss_generic?: boolean;
+  }) =>
+    apiFetch<{ updated: number; review_status: string }>(
+      "/api/v1/email/associations/bulk-review",
+      { method: "POST", body: JSON.stringify(body) }
+    ),
 };
 
 export const outreachApi = {
   overview: () => apiFetch<OutreachOverview>("/api/v1/outreach/overview"),
   analytics: () => apiFetch<OutreachAnalytics>("/api/v1/outreach/analytics"),
+  contactCounts: () => apiFetch<OutreachContactCounts>("/api/v1/outreach/contacts/counts"),
   listContacts: (params?: {
     company_id?: number;
     eligibility_status?: string;
     source?: string;
     q?: string;
+    limit?: number;
+    offset?: number;
   }) => apiFetch<OutreachContact[]>(`/api/v1/outreach/contacts${qs(params || {})}`),
   createContact: (body: {
     email: string;
@@ -177,6 +217,15 @@ export const outreachApi = {
     apiFetch<OutreachContact>(`/api/v1/outreach/contacts/${id}/reject`, {
       method: "POST",
     }),
+  bulkDecideContacts: (body: {
+    contact_ids: number[];
+    action: "promote" | "reject";
+    company_id?: number | null;
+  }) =>
+    apiFetch<{ updated: number; action: string }>(
+      "/api/v1/outreach/contacts/bulk-decision",
+      { method: "POST", body: JSON.stringify(body) }
+    ),
   getContactTimeline: (id: number) =>
     apiFetch<ContactTimelineResponse>(`/api/v1/outreach/contacts/${id}/timeline`),
   listSuppressions: () => apiFetch<OutreachSuppression[]>("/api/v1/outreach/suppressions"),

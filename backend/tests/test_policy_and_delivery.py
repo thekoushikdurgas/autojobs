@@ -348,3 +348,116 @@ async def test_auto_send_revocation_downgrades_queued_and_prompt_injection_safe(
     # Suppression check helper
     await add_suppression(db_session, owner_id=user.id, email="eng@beta.com", reason="manual")
     assert camp.auto_send_authorized is False
+
+
+@pytest.mark.asyncio
+async def test_multi_gmail_pool_load_balancing_and_recipient_pinning(db_session):
+    from app.outreach.referral_engine import run_referral_discovery
+
+    user, _ = await ensure_admin_user(db_session, "pooluser", "StrongPass123!")
+    resume = await ensure_default_resume(db_session, owner_id=user.id)
+    adapter = FakeMailAdapter()
+    acct1, _ = await connect_email_account(
+        db_session,
+        owner_id=user.id,
+        email_address="sender1@gmail.com",
+        app_password="pass 1111 2222 3333",
+        adapter=adapter,
+    )
+    acct2, _ = await connect_email_account(
+        db_session,
+        owner_id=user.id,
+        email_address="sender2@gmail.com",
+        app_password="pass 4444 5555 6666",
+        adapter=adapter,
+    )
+    acct3, _ = await connect_email_account(
+        db_session,
+        owner_id=user.id,
+        email_address="sender3@gmail.com",
+        app_password="pass 7777 8888 9999",
+        adapter=adapter,
+    )
+
+    now = utcnow()
+    comp = await create_company(
+        db_session,
+        name="MultiMail Corp",
+        careers_url="https://multimail.com/careers",
+        source_type="greenhouse",
+    )
+    job = JobPosting(
+        company_id=comp.id,
+        company_source_id=comp.sources[0].id,
+        fingerprint="fp-multi-1",
+        content_hash="ch-multi-1",
+        title="Backend Systems Engineer",
+        status="open",
+        location_eligibility="eligible",
+        source_published_at=now - timedelta(days=2),
+    )
+    db_session.add(job)
+    await db_session.flush()
+    db_session.add(
+        JobMatch(
+            job_posting_id=job.id,
+            resume_profile_id=resume.id,
+            profile_version=resume.version,
+            total_score=85.0,
+            skills_score=85,
+            responsibilities_score=85,
+            experience_score=85,
+            title_score=85,
+        )
+    )
+
+    for idx in (1, 2):
+        await upsert_contact(
+            db_session,
+            owner_id=user.id,
+            email=f"emp{idx}@multimail.com",
+            full_name=f"Employee {idx}",
+            company_id=comp.id,
+            source="user_supplied",
+        )
+
+    camp = await create_campaign(
+        db_session,
+        owner_id=user.id,
+        name="Multi Gmail Pool Campaign",
+        campaign_type="job_referral",
+        sending_mode="manual_approval",
+        sender_email_account_ids=[acct1.id, acct2.id],
+        resume_profile_id=resume.id,
+        company_ids=[comp.id],
+    )
+    await activate_campaign(db_session, camp, actor_user_id=user.id, now=now)
+    res = await run_referral_discovery(db_session, camp.id, now=now)
+    assert res["messages_created"] == 2
+
+    msgs = (
+        (
+            await db_session.execute(
+                select(OutreachMessage)
+                .where(OutreachMessage.campaign_id == camp.id)
+                .order_by(OutreachMessage.id.asc())
+            )
+        )
+        .scalars()
+        .all()
+    )
+    assert {m.email_account_id for m in msgs} == {acct1.id, acct2.id}
+    assert acct3.id not in {m.email_account_id for m in msgs}
+
+    recs = (
+        (
+            await db_session.execute(
+                select(OutreachRecipient)
+                .where(OutreachRecipient.campaign_id == camp.id)
+                .order_by(OutreachRecipient.id.asc())
+            )
+        )
+        .scalars()
+        .all()
+    )
+    assert {r.sender_email_account_id for r in recs} == {acct1.id, acct2.id}

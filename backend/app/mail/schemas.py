@@ -88,6 +88,8 @@ class EmailAttachmentResponse(BaseModel):
 class EmailJobAssociationResponse(BaseModel):
     id: int
     email_message_id: int
+    email_account_id: int | None = None
+    account_email: str | None = None
     company_id: int | None
     company_name: str | None = None
     job_posting_id: int | None
@@ -105,6 +107,7 @@ class EmailJobAssociationResponse(BaseModel):
 class EmailMessageResponse(BaseModel):
     id: int
     email_account_id: int
+    account_email: str | None = None
     thread_id: int
     direction: str
     folder_name: str
@@ -130,6 +133,7 @@ class EmailMessageResponse(BaseModel):
 class EmailThreadSummaryResponse(BaseModel):
     id: int
     email_account_id: int
+    account_email: str | None = None
     subject: str
     snippet: str
     last_message_at: datetime
@@ -145,6 +149,7 @@ class EmailThreadSummaryResponse(BaseModel):
 class EmailThreadDetailResponse(BaseModel):
     id: int
     email_account_id: int
+    account_email: str | None = None
     subject_normalized: str
     last_message_at: datetime
     message_count: int
@@ -175,3 +180,9 @@ class CompanyDomainResponse(BaseModel):
 class AssociationReviewRequest(BaseModel):
     action: str = Field(..., pattern="^(verify|reject)$")
     job_posting_id: int | None = None
+
+
+class AssociationBulkReviewRequest(BaseModel):
+    action: str = Field(..., pattern="^(verify|reject)$")
+    association_ids: list[int] | None = None
+    dismiss_generic: bool = False

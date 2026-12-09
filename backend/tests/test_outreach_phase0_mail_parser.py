@@ -126,3 +126,34 @@ async def test_mail_models_and_encrypted_credential_roundtrip(db_session):
     await db_session.commit()
 
     assert _decrypt_secret(acct.encrypted_credential) == "abcd efgh ijkl mnop"
+
+
+def test_bounce_category_qp_cleanup_and_rejection_guard():
+    # Residual =3D / =20 / HTML tags inside text/plain body get stripped cleanly
+    msg = StdEmailMessage()
+    msg["From"] = "Mail Delivery Subsystem <mailer-daemon@googlemail.com>"
+    msg["To"] = "user@gmail.com"
+    msg["Subject"] = "Delivery Status Notification (Failure)"
+    msg.set_content(
+        "Hello=20<strong>Candidate</strong>,<br/>"
+        "Address=3Dnot_found at target.com.\n"
+        "550 5.1.1 The email account that you tried to reach does not exist."
+    )
+    parsed = parse_rfc_email_message(msg.as_bytes())
+    assert parsed.is_bounce is True
+    assert "=3D" not in parsed.body_text
+    assert "<strong>" not in parsed.body_text
+    signals_bounce = extract_job_signals(
+        parsed.subject,
+        parsed.body_text,
+        is_bounce=parsed.is_bounce,
+        is_auto_reply=parsed.is_auto_reply,
+    )
+    assert signals_bounce["category"] == "bounce"
+
+    # Generic newsletter saying "unfortunately" without job context must NOT become "rejection"
+    signals_generic = extract_job_signals(
+        "Weekly Developer Digest",
+        "Unfortunately, the meetup was postponed to next Thursday due to rain.",
+    )
+    assert signals_generic["category"] == "generic"

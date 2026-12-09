@@ -21,12 +21,15 @@ import type { OutreachAnalytics, OutreachFollowup } from "@/lib/outreach-types";
 export default function FollowupsAnalyticsPage() {
   const [followups, setFollowups] = useState<OutreachFollowup[]>([]);
   const [analytics, setAnalytics] = useState<OutreachAnalytics | null>(null);
+  const [loading, setLoading] = useState(true);
   const [statusFilter, setStatusFilter] = useState("");
   const [banner, setBanner] = useState<{ tone: "ok" | "danger" | "info"; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const tableTitleId = useId();
+  const acctTableTitleId = useId();
 
   const load = useCallback(async () => {
+    setLoading(true);
     try {
       const [fuRows, ana] = await Promise.all([
         outreachApi.listFollowups({ status: statusFilter || undefined }),
@@ -39,6 +42,8 @@ export default function FollowupsAnalyticsPage() {
         tone: "danger",
         text: err instanceof ApiError ? err.message : "Failed to load follow-ups.",
       });
+    } finally {
+      setLoading(false);
     }
   }, [statusFilter]);
 
@@ -87,29 +92,85 @@ export default function FollowupsAnalyticsPage() {
       <div className="grid grid-cols-2 md:grid-cols-5 gap-4 mb-6">
         <Card className="p-4">
           <div className="text-xs text-[var(--ink-muted)]">Sent Total</div>
-          <div className="mt-1 text-2xl font-semibold tabular-nums">{analytics?.sent_total ?? 0}</div>
+          <div className="mt-1 text-2xl font-semibold tabular-nums">
+            {loading && !analytics ? "—" : analytics?.sent_total ?? 0}
+          </div>
         </Card>
         <Card className="p-4">
           <div className="text-xs text-[var(--ink-muted)]">Replies</div>
-          <div className="mt-1 text-2xl font-semibold tabular-nums">{analytics?.replied_total ?? 0}</div>
+          <div className="mt-1 text-2xl font-semibold tabular-nums">
+            {loading && !analytics ? "—" : analytics?.replied_total ?? 0}
+          </div>
         </Card>
         <Card className="p-4">
           <div className="text-xs text-[var(--ink-muted)]">Reply Rate</div>
           <div className="mt-1 text-2xl font-semibold text-[var(--signal)] tabular-nums">
-            {analytics?.reply_rate_pct ?? 0}%
+            {loading && !analytics ? "—" : `${analytics?.reply_rate_pct ?? 0}%`}
           </div>
         </Card>
         <Card className="p-4">
           <div className="text-xs text-[var(--ink-muted)]">Referrals Offered / Submitted</div>
           <div className="mt-1 text-2xl font-semibold tabular-nums">
-            {(analytics?.outcomes_by_type?.referral_offered ?? 0) + (analytics?.outcomes_by_type?.referral_submitted ?? 0)}
+            {loading && !analytics
+              ? "—"
+              : (analytics?.outcomes_by_type?.referral_offered ?? 0) +
+                (analytics?.outcomes_by_type?.referral_submitted ?? 0)}
           </div>
         </Card>
         <Card className="p-4">
           <div className="text-xs text-[var(--ink-muted)]">Suppressed Emails</div>
-          <div className="mt-1 text-2xl font-semibold tabular-nums">{analytics?.suppressed_total ?? 0}</div>
+          <div className="mt-1 text-2xl font-semibold tabular-nums">
+            {loading && !analytics ? "—" : analytics?.suppressed_total ?? 0}
+          </div>
         </Card>
       </div>
+
+      {Array.isArray(analytics?.accounts) && analytics.accounts.length > 0 && (
+        <Card className="overflow-hidden mb-6">
+          <CardHeader
+            title={<span id={acctTableTitleId}>Per-Gmail Account Performance ({analytics.accounts.length})</span>}
+            description="24-hour quota consumption, drafted queue depth, deliveries, and reply attribution across connected Gmails"
+          />
+          <div tabIndex={0} role="region" aria-labelledby={acctTableTitleId} className="responsive-table-wrap">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b border-[var(--border)] bg-[var(--surface-subtle)] text-left text-xs font-medium text-[var(--ink-secondary)]">
+                  <th scope="col" className="px-4 py-2.5">Gmail Account</th>
+                  <th scope="col" className="px-4 py-2.5">Status</th>
+                  <th scope="col" className="px-4 py-2.5">Today (24h / Limit)</th>
+                  <th scope="col" className="px-4 py-2.5">Drafted / Queued</th>
+                  <th scope="col" className="px-4 py-2.5">Sent Total</th>
+                  <th scope="col" className="px-4 py-2.5">Replies</th>
+                  <th scope="col" className="px-4 py-2.5">Failed</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[var(--border)]">
+                {analytics.accounts.map((a) => (
+                  <tr key={a.id}>
+                    <td className="px-4 py-2.5 font-mono text-xs font-medium text-[var(--ink)]">
+                      {a.email_address}
+                    </td>
+                    <td className="px-4 py-2.5">
+                      <StatusPill status={a.status} />
+                    </td>
+                    <td className="px-4 py-2.5 font-mono text-xs tabular-nums">
+                      {a.sent_24h} / {a.daily_send_limit}
+                    </td>
+                    <td className="px-4 py-2.5 font-mono text-xs tabular-nums">{a.drafted_count}</td>
+                    <td className="px-4 py-2.5 font-mono text-xs tabular-nums">{a.sent_count}</td>
+                    <td className="px-4 py-2.5 font-mono text-xs tabular-nums text-[var(--signal)]">
+                      {a.replied_count}
+                    </td>
+                    <td className="px-4 py-2.5 font-mono text-xs tabular-nums text-[var(--ink-muted)]">
+                      {a.failed_count}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </Card>
+      )}
 
       <Card className="overflow-hidden">
         <CardHeader

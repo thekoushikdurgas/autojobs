@@ -76,6 +76,7 @@ async def create_campaign(
     description: str | None = None,
     sending_mode: str = "manual_approval",
     sender_email_account_id: int | None = None,
+    sender_email_account_ids: list[int] | None = None,
     resume_profile_id: int | None = None,
     attach_tailored_pdf: bool = False,
     timezone_name: str = "Asia/Kolkata",
@@ -113,6 +114,15 @@ async def create_campaign(
     if followup_policy:
         policy.update(followup_policy)
 
+    sender_ids = list(
+        dict.fromkeys(int(x) for x in (sender_email_account_ids or []) if int(x) > 0)
+    )
+    if sender_email_account_id is not None and not sender_ids:
+        sender_ids = [int(sender_email_account_id)]
+    primary_sender_id = (
+        sender_ids[0] if len(sender_ids) == 1 else sender_email_account_id if not sender_ids else None
+    )
+
     # Campaign creation NEVER auto-authorizes automatic sending.
     campaign = OutreachCampaign(
         owner_id=owner_id,
@@ -122,7 +132,8 @@ async def create_campaign(
         description=description,
         status="draft",
         sending_mode=smode,
-        sender_email_account_id=sender_email_account_id,
+        sender_email_account_id=primary_sender_id,
+        sender_account_ids_json=sender_ids,
         resume_profile_id=resume_profile_id,
         attach_tailored_pdf=bool(attach_tailored_pdf),
         timezone=timezone_name or "Asia/Kolkata",
