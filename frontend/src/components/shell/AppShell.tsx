@@ -19,7 +19,6 @@ import {
   Radio,
   Send,
   Settings,
-  Sparkles,
   UserCheck,
   Users,
   X,
@@ -44,7 +43,6 @@ const FORGE_NAV_ITEMS = [
 ];
 
 const OUTREACH_NAV_ITEMS = [
-  { href: "/outreach", label: "Overview", icon: Sparkles, exact: true },
   { href: "/outreach/campaigns", label: "Campaigns", icon: Send, exact: false },
   { href: "/outreach/people", label: "Contacts", icon: UserCheck, exact: false },
   { href: "/outreach/inbox", label: "Inbox & Links", icon: Mail, exact: false },

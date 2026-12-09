@@ -1,17 +1,17 @@
 # Graph Report - Autojobs  (2026-12-09)
 
 ## Corpus Check
-- 270 files · ~260,060 words
+- 270 files · ~260,781 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 26 file(s) not represented in the graph (top: (none) 10, .tex 5, .example 3)
 
 ## Summary
-- 3663 nodes · 10610 edges · 205 communities (171 shown, 34 thin omitted)
-- Extraction: 91% EXTRACTED · 9% INFERRED · 0% AMBIGUOUS · INFERRED: 967 edges (avg confidence: 0.94)
+- 3671 nodes · 10605 edges · 198 communities (161 shown, 37 thin omitted)
+- Extraction: 91% EXTRACTED · 9% INFERRED · 0% AMBIGUOUS · INFERRED: 938 edges (avg confidence: 0.94)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `32c5d4a4`
+- Built from commit: `22a11a44`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -20,18 +20,18 @@
 - api/forge.py
 - User
 - create-all-markdown-files-for-project.md
-- process_tasks.py
+- JobPosting
 - StatusBanner
 - Button
 - test_forge_core.py
-- JobPosting
-- scheduler_tasks.py
+- sqlalchemy
+- process_tasks.py
 - test_referral_followup_and_replies.py
 - companies/[id]/page.tsx
 - forge-types.ts
 - jobs.py
 - Company
-- settings_store.py
+- settings_service.py
 - pages.test.tsx
 - Outreach module — product analysis and V1 blueprint
 - Design Spec: AutoJobs Mail Intelligence & Outreach Referral Engine
@@ -45,10 +45,10 @@
 - ats.py
 - outreach_tasks.py
 - api/auth.py
-- adapters.py
+- sync_service.py
 - mail/api.py
 - Core skills
-- forge_tasks.py
+- latex.py
 - telegram_bot_service.py
 - resume.py
 - contact_service.py
@@ -57,12 +57,12 @@
 - package.json
 - FetchResult
 - pathlib
-- models/__init__.py
-- test_adaptive_backoff.py
+- Company
+- test_individual_company_poll_interval_override_and_reset
 - AutoJobs v1 — 24/7 Job Monitoring and Detection Documentation
 - profile_parser.py
 - schemas/__init__.py
-- validate_public_url
+- PeoplePage
 - Failed companies report
 - Outreach — System Architecture
 - 3. Proposed tables
@@ -72,7 +72,7 @@
 - Core skills
 - 13. Master implementation prompt for your AI coding agent
 - now-user-can-add-gmail-with-app-password-and-take-all-mails-from-imap-every-day-and-stmp-sent-mails-proeprly-and-proeprl.md
-- notification_service.py
+- test_adapters_and_api.py
 - —
 - compilerOptions
 - eightfold.py
@@ -92,7 +92,6 @@
 - 3. Proposed tables
 - Outreach — Security, Privacy, and Sending Policy
 - deploy-backend.yml
-- adapters/base.py
 - worker-forge
 - api
 - options
@@ -101,7 +100,6 @@
 - 7. Frontend UI/UX specification
 - ResumeProfilePage
 - with
-- settings_service.py
 - api_bulk_notify_jobs
 - frontend
 - api
@@ -111,7 +109,6 @@
 - 1. AWS EC2 `t3.micro` Setup (Backend)
 - dependencies
 - image_tag
-- test_hardening.py
 - nginx
 - 3. Recommended service boundaries
 - Job Referral Campaign Engine — Implementation Specification
@@ -138,12 +135,9 @@
 - Autojobs project analysis
 - 2. Test layers
 - 5. Agent-specific requirements
-- SettingsPage
 - next.config.ts
 - scripts
-- 3. Actionable Breakdown: Smaller Steps to Build This Properly
 - 5. Product areas
-- Task Breakdown
 - eslint.config.mjs
 - build-and-push
 - AutoJobs Interface Design System
@@ -188,7 +182,7 @@
 - 8. Phase 6 — Cold and business/partnership outreach
 - 9. Phase 7 — LinkedIn and additional integrations
 - ec2_bootstrap.sh
-- JobPostingInput
+- _resolve_inputs
 - docker-entrypoint.sh
 - oh-okay-now-it-is-perfect-so-now-tell-about-my-auto-jobs-auto-job-project-so-uh-uh-you-ask-some-questions-about-this-pro.md
 - uh-if-the-percentage-is-sixty-five-i-think-if-you-tell-me-again.md
@@ -196,18 +190,14 @@
 - backup_db.sh
 - backup_mails.sh
 - autojobs-backend
-- NotificationLog
-- settings.py
-- celery_app.py
-- notify_tasks.py
-- format.ts
+- test_multi_user_auth.py
 - test_alembic_0006_migration_upgrade_and_downgrade
 
 ## God Nodes (most connected - your core abstractions)
-1. `User` - 166 edges
+1. `User` - 165 edges
 2. `utcnow()` - 112 edges
-3. `JobPosting` - 93 edges
-4. `Company` - 77 edges
+3. `JobPosting` - 90 edges
+4. `Company` - 76 edges
 5. `Button()` - 60 edges
 6. `apiFetch()` - 58 edges
 7. `ResumeProfile` - 56 edges
@@ -216,97 +206,97 @@
 10. `Card()` - 52 edges
 
 ## Surprising Connections (you probably didn't know these)
-- `Step 5 — Make the Generated Resume Submission-Ready` --references--> `compile_to_pdf()`  [INFERRED]
-  docs/cursor_autojobs_project_analysis.md → backend/app/forge/latex.py
-- `Task 5 (Phase 4 & 5): Job Referral Weekly/30-Day Engine, Thread-Aware Follow-Ups & Reply Intelligence` --references--> `OpenAICompatibleClient`  [INFERRED]
-  docs/superpowers/plans/2026-12-09-outreach-referral-plan.md → backend/app/forge/llm_client.py
-- `C. Auto-Tailoring Execution (`backend/app/api/forge.py` & `backend/app/workers/`)` --references--> `VerifiedCareerProfileModel`  [INFERRED]
-  docs/cursor_autojobs_project_analysis.md → backend/app/models/forge.py
 - `Step 1 — Fix PDF Creation & Shared Storage (Foundation)` --references--> `TailoringRunModel`  [INFERRED]
   docs/cursor_autojobs_project_analysis.md → backend/app/models/forge.py
 - `Step 3 — Expose Tailoring Status on `GET /api/v1/jobs` (`backend/app/api/jobs.py`)` --references--> `TailoringRunModel`  [INFERRED]
   docs/cursor_autojobs_project_analysis.md → backend/app/models/forge.py
+- `C. Auto-Tailoring Execution (`backend/app/api/forge.py` & `backend/app/workers/`)` --references--> `VerifiedCareerProfileModel`  [INFERRED]
+  docs/cursor_autojobs_project_analysis.md → backend/app/models/forge.py
+- `Step 2 — Properly Hydrate Full Scraped Job Details on Selection` --references--> `JobDetail`  [INFERRED]
+  docs/cursor_autojobs_project_analysis.md → frontend/src/lib/types.ts
+- `Task 5 (Phase 4 & 5): Job Referral Weekly/30-Day Engine, Thread-Aware Follow-Ups & Reply Intelligence` --references--> `OpenAICompatibleClient`  [INFERRED]
+  docs/superpowers/plans/2026-12-09-outreach-referral-plan.md → backend/app/forge/llm_client.py
 
 ## Import Cycles
 - None detected.
 
-## Communities (205 total, 34 thin omitted)
+## Communities (198 total, 37 thin omitted)
 
 ### Community 0 - "parser.py"
 Cohesion: 0.06
-Nodes (43): _match_email_to_jobs(), process_synced_message(), register_company_domain(), _resolve_domain_to_company(), seed_company_domains_from_catalog(), CompanyDomain, _clean_plain_body(), _detect_auto_reply() (+35 more)
+Nodes (49): _on_msg(), _match_email_to_jobs(), process_synced_message(), register_company_domain(), _resolve_domain_to_company(), seed_company_domains_from_catalog(), CompanyDomain, EmailJobAssociation (+41 more)
 
 ### Community 1 - "api/forge.py"
 Cohesion: 0.08
-Nodes (61): api_activate_verified_profile(), api_compile_pdf(), api_create_run_sync(), api_delete_profile(), api_delete_provider_key(), api_delete_run(), api_download_pdf(), api_download_tex() (+53 more)
+Nodes (57): api_activate_verified_profile(), api_compile_pdf(), api_create_run_sync(), api_delete_profile(), api_delete_provider_key(), api_delete_run(), api_download_pdf(), api_download_tex() (+49 more)
 
 ### Community 2 - "User"
 Cohesion: 0.08
-Nodes (89): User, activate_campaign_endpoint(), approve_messages_batch(), approve_outreach_message(), authorize_auto_send_endpoint(), _build_campaign_responses(), bulk_decide_contacts_endpoint(), cancel_campaign_endpoint() (+81 more)
+Nodes (90): User, activate_campaign_endpoint(), approve_messages_batch(), approve_outreach_message(), authorize_auto_send_endpoint(), _build_campaign_responses(), bulk_decide_contacts_endpoint(), cancel_campaign_endpoint() (+82 more)
 
 ### Community 3 - "create-all-markdown-files-for-project.md"
 Cohesion: 0.02
 Nodes (90): 10. Analytics endpoints, 10. Conversations, 10. Non-functional requirements, 10. Observability, 10. Sending reliability and duplicate prevention, 11. Acceptance criteria, 11. Data minimization and retention, 11. Example campaign creation payload (+82 more)
 
-### Community 4 - "process_tasks.py"
-Cohesion: 0.11
-Nodes (24): NormalizedJob, JobEvent, _find_repost_parent(), ingest_discovered_jobs(), IngestionSummary, _locations_overlap(), score_and_persist_job(), enqueue_job_notification_if_eligible() (+16 more)
+### Community 4 - "JobPosting"
+Cohesion: 0.10
+Nodes (27): compute_content_hash(), compute_job_fingerprint(), compute_listing_hash(), detect_work_mode(), extract_experience_bounds(), extract_skills_from_text(), normalize_text(), NormalizedJob (+19 more)
 
 ### Community 5 - "StatusBanner"
-Cohesion: 0.07
-Nodes (45): domainFromEmail(), initialsOf(), PeoplePage(), MOCK_CAMPAIGN, MOCK_USER, mockedApiFetch, OutreachTabItem, OutreachTabs() (+37 more)
+Cohesion: 0.09
+Nodes (44): MOCK_CAMPAIGN, MOCK_USER, mockedApiFetch, OutreachTabItem, OutreachTabs(), QuotaMeter(), SignalMetricItem, VALUE_TONE_CLASSES (+36 more)
 
 ### Community 6 - "Button"
-Cohesion: 0.10
-Nodes (41): JobDetailPage(), parseWeights(), CampaignDetailPage(), NewCampaignPage(), CampaignsListPage(), FollowupsAnalyticsPage(), InboxIntelligencePage(), OutreachOverviewPage() (+33 more)
+Cohesion: 0.12
+Nodes (31): JobDetailPage(), parseWeights(), CampaignDetailPage(), CampaignsListPage(), FollowupsAnalyticsPage(), InboxIntelligencePage(), OutreachOverviewPage(), OverviewPage() (+23 more)
 
 ### Community 7 - "test_forge_core.py"
-Cohesion: 0.09
-Nodes (64): apply_clarification_answers(), filter_clarification_questions(), _assemble_tailored(), _build_pass1_guidance(), _build_pass2_guidance(), generate_with_loop_a(), _generator_schema(), _needs_refinement() (+56 more)
+Cohesion: 0.10
+Nodes (60): apply_clarification_answers(), filter_clarification_questions(), _assemble_tailored(), _build_pass1_guidance(), _build_pass2_guidance(), generate_with_loop_a(), _generator_schema(), _needs_refinement() (+52 more)
 
-### Community 8 - "JobPosting"
-Cohesion: 0.05
-Nodes (33): upgrade(), upgrade(), upgrade(), upgrade(), upgrade(), upgrade(), upgrade(), api_monitoring_runs() (+25 more)
+### Community 8 - "sqlalchemy"
+Cohesion: 0.06
+Nodes (25): upgrade(), upgrade(), upgrade(), upgrade(), upgrade(), upgrade(), upgrade(), get_adapter() (+17 more)
 
-### Community 9 - "scheduler_tasks.py"
-Cohesion: 0.19
-Nodes (12): monitor_company_source(), _monitor_source_async(), clear_source_dispatch_lock(), dispatch_due_checks(), _dispatch_due_checks_async(), _get_redis(), _purge_expired_jobs_async(), purge_expired_jobs_task() (+4 more)
+### Community 9 - "process_tasks.py"
+Cohesion: 0.18
+Nodes (11): tailor_job_posting(), deliver_notification(), _get_active_forge_unpossessed_gaps(), _load_active_resumes_for_fanout(), process_job_event(), _process_job_event_async(), record_process_heartbeat(), recover_pending_jobs() (+3 more)
 
 ### Community 10 - "test_referral_followup_and_replies.py"
-Cohesion: 0.09
-Nodes (40): FetchedRawMessage, ensure_utc(), utcnow(), activate_campaign(), approve_message(), authorize_auto_send(), cancel_campaign(), _cancel_unsent_campaign_work() (+32 more)
+Cohesion: 0.08
+Nodes (50): EmailMessage, EmailSyncState, EmailThread, Base, ensure_utc(), TimestampMixin, utcnow(), TelegramCommandLog (+42 more)
 
 ### Community 11 - "companies/[id]/page.tsx"
-Cohesion: 0.13
-Nodes (27): ADAPTER_OPTIONS, RunSortKey, CompanySortKey, metadata, RootLayout(), LoginPage(), RegisterPage(), SETTINGS_TABS (+19 more)
+Cohesion: 0.06
+Nodes (36): metadata, RootLayout(), LoginPage(), RegisterPage(), isSettingsTab(), SETTINGS_TABS, SettingsPage(), handleRescore() (+28 more)
 
 ### Community 12 - "forge-types.ts"
 Cohesion: 0.05
 Nodes (66): STATUSES, arrayBufferToBase64(), buildScrapedJDText(), handleResumeUpload(), NewTailoringPage(), LeftTab, TailorRunWorkbenchPage(), WorkbenchInner() (+58 more)
 
 ### Community 13 - "jobs.py"
-Cohesion: 0.08
-Nodes (9): require_admin(), health(), api_list_users(), api_update_user(), _build_engine_kwargs(), get_db(), _use_null_pool(), lifespan() (+1 more)
+Cohesion: 0.09
+Nodes (10): get_current_user(), require_admin(), health(), api_list_users(), api_update_user(), get_db(), lifespan(), AdminUserUpdateRequest (+2 more)
 
 ### Community 14 - "Company"
-Cohesion: 0.09
-Nodes (22): _activate_all(), _import_job_scraper(), main(), _pause_errored(), _purge_old_jobs(), _remediate_sources(), _seed_all(), activate_all_inactive_companies() (+14 more)
+Cohesion: 0.06
+Nodes (35): _activate_all(), _import_job_scraper(), main(), _pause_errored(), _purge_old_jobs(), _remediate_sources(), _seed_all(), configure_logging() (+27 more)
 
-### Community 15 - "settings_store.py"
-Cohesion: 0.24
-Nodes (17): build_settings_response(), delete_provider_secret(), fetch_provider_models(), get_providers_config(), _get_secrets_map(), _is_chat_capable_model(), mask_secret(), _merge_discovered_models() (+9 more)
+### Community 15 - "settings_service.py"
+Cohesion: 0.08
+Nodes (35): api_get_settings(), api_update_settings(), build_settings_response(), delete_provider_secret(), fetch_provider_models(), get_providers_config(), _get_secrets_map(), _is_chat_capable_model() (+27 more)
 
 ### Community 16 - "pages.test.tsx"
 Cohesion: 0.06
-Nodes (43): TailorHistoryPage(), currentSearchParams, MOCK_ADMIN, MockApiError, mockedApiFetch, mockedForge, routerPushMock, routerReplaceMock (+35 more)
+Nodes (46): TailorHistoryPage(), currentSearchParams, MOCK_ADMIN, MockApiError, mockedApiFetch, mockedForge, routerPushMock, routerReplaceMock (+38 more)
 
 ### Community 17 - "Outreach module — product analysis and V1 blueprint"
 Cohesion: 0.04
 Nodes (49): —, 10. Analytics: measure outcomes, not just sends, 11. Implementation roadmap, 12. Critical gaps to resolve before implementation, 13. What V1 should and should not include, 14. Final product definition, 1. What the Outreach section should contain, 2. The complete Outreach workflow (+41 more)
 
 ### Community 18 - "Design Spec: AutoJobs Mail Intelligence & Outreach Referral Engine"
-Cohesion: 0.33
-Nodes (5): 3. Architecture & Package Layout, 4. State Machines & Idempotency, 5. Verification Strategy, Design Spec: AutoJobs Mail Intelligence & Outreach Referral Engine, Frontend (`frontend/src/`)
+Cohesion: 0.29
+Nodes (6): 1. Purpose & Reconciled Decisions, 3. Architecture & Package Layout, 4. State Machines & Idempotency, 5. Verification Strategy, Design Spec: AutoJobs Mail Intelligence & Outreach Referral Engine, Frontend (`frontend/src/`)
 
 ### Community 19 - "matching_service.py"
 Cohesion: 0.10
@@ -321,12 +311,12 @@ Cohesion: 0.05
 Nodes (38): 10. Initial deployment, 11. MVP acceptance criteria, 12. Risks and constraints, 13. Open implementation decisions, 14. V1 delivery phases, 15. Final product definition, 1. Product summary, 2. Product goals (+30 more)
 
 ### Community 22 - "apiFetch"
-Cohesion: 0.08
-Nodes (58): CompanyDetailPage(), handleCheckNow(), handleConfirmDelete(), handleExportSelectedRuns(), formatIntervalSeconds(), formatNextRunRelative(), CompaniesPage(), handleBulkCheckNow() (+50 more)
+Cohesion: 0.09
+Nodes (60): ADAPTER_OPTIONS, CompanyDetailPage(), handleCheckNow(), handleConfirmDelete(), handleExportSelectedRuns(), formatIntervalSeconds(), formatNextRunRelative(), RunSortKey (+52 more)
 
 ### Community 23 - "forge_tasks.py"
-Cohesion: 0.11
-Nodes (14): evaluate_sde2(), _evaluator_schema(), ChatRequest, emit_trace(), _extract_json_and_thinking(), OpenAICompatibleClient, _repair_json_str(), resolve_model_from_db() (+6 more)
+Cohesion: 0.07
+Nodes (24): _bg_worker(), on_trace(), evaluate_sde2(), _evaluator_schema(), ChatRequest, emit_trace(), _extract_json_and_thinking(), LLMClient (+16 more)
 
 ### Community 24 - "Outreach — Implementation Roadmap"
 Cohesion: 0.06
@@ -337,44 +327,44 @@ Cohesion: 0.06
 Nodes (34): name, runs-on, steps, concurrency, cancel-in-progress, group, run, ALLOW_LOCAL_BACKEND_BUILD (+26 more)
 
 ### Community 26 - "ats.py"
-Cohesion: 0.11
-Nodes (9): AshbyAdapter, GreenhouseAdapter, LeverAdapter, _parse_iso(), SmartRecruitersAdapter, _strip_html(), _infer_source_type(), test_clean_html_text_handles_double_escaped_greenhouse_payload() (+1 more)
+Cohesion: 0.12
+Nodes (7): AshbyAdapter, GreenhouseAdapter, LeverAdapter, _parse_iso(), SmartRecruitersAdapter, _strip_html(), test_ats_adapters_and_url_inference()
 
 ### Community 27 - "outreach_tasks.py"
-Cohesion: 0.21
-Nodes (17): _deliver_message_async(), deliver_outreach_message_task(), _execute_discovery_async(), execute_outreach_campaign_discovery(), process_due_followups_task(), _process_followups_async(), _run_due_campaigns_async(), run_due_outreach_campaigns() (+9 more)
+Cohesion: 0.09
+Nodes (31): _on_reply(), classify_reply(), classify_reply_deterministic(), handle_inbound_reply_or_bounce(), ReplyClassification, _deliver_message_async(), deliver_outreach_message_task(), _execute_discovery_async() (+23 more)
 
 ### Community 28 - "api/auth.py"
-Cohesion: 0.14
-Nodes (18): _client_host(), _client_key(), login(), logout(), me(), register(), _set_session_cookie(), update_me() (+10 more)
+Cohesion: 0.13
+Nodes (21): _client_host(), _client_key(), login(), logout(), me(), register(), _set_session_cookie(), update_me() (+13 more)
 
-### Community 29 - "adapters.py"
-Cohesion: 0.07
-Nodes (25): ConnectionCheckResult, _extract_folder_names_sync(), FolderSyncResult, GmailImapSmtpAdapter, _run(), _run(), _run(), _run() (+17 more)
+### Community 29 - "sync_service.py"
+Cohesion: 0.04
+Nodes (50): redact_secrets(), SecretRedactionFilter, ConnectionCheckResult, _extract_folder_names_sync(), FetchedRawMessage, FolderSyncResult, GmailImapSmtpAdapter, _run() (+42 more)
 
 ### Community 30 - "mail/api.py"
 Cohesion: 0.11
-Nodes (45): _account_to_response(), bulk_review_email_job_associations(), create_company_domain(), create_or_connect_email_account(), delete_company_domain(), delete_email_account(), download_email_attachment(), _get_owned_account() (+37 more)
+Nodes (44): _account_to_response(), bulk_review_email_job_associations(), create_company_domain(), create_or_connect_email_account(), delete_company_domain(), delete_email_account(), download_email_attachment(), _get_owned_account() (+36 more)
 
 ### Community 31 - "Core skills"
 Cohesion: 0.10
 Nodes (21): 10. message-quality-review, 11. recipient-eligibility, 12. sending-authorization-check, 13. gmail-thread-management, 14. reply-intent-classification, 15. conditional-followup-planning, 16. referral-outcome-extraction, 17. campaign-analytics (+13 more)
 
-### Community 32 - "forge_tasks.py"
-Cohesion: 0.07
-Nodes (36): _bg_worker(), on_trace(), clean_text(), _extract_first(), _infer_title_from_first_lines(), normalize_jd_input(), _slug(), compile_to_pdf() (+28 more)
+### Community 32 - "latex.py"
+Cohesion: 0.09
+Nodes (27): compile_to_pdf(), CompileResult, CompilerInfo, count_pdf_pages(), escape_latex(), extract_plain_text(), _render_education(), _render_extras() (+19 more)
 
 ### Community 33 - "telegram_bot_service.py"
-Cohesion: 0.16
-Nodes (16): TelegramCommandLog, format_display_timestamp(), _chunk_text(), _format_help_message(), _get_last_update_id(), _handle_job_detail(), _handle_latest(), _handle_search() (+8 more)
+Cohesion: 0.07
+Nodes (29): JobMatch, NotificationLog, NotificationOutbox, build_job_inline_keyboard(), deliver_outbox_item(), find_due_outbox_ids(), format_display_timestamp(), format_telegram_message() (+21 more)
 
 ### Community 34 - "resume.py"
-Cohesion: 0.19
-Nodes (12): api_activate_resume_version(), api_create_resume_version(), api_get_active_resume(), api_list_resume_versions(), api_sync_resume_from_forge(), api_trigger_rescore(), api_upload_resume(), ResumeProfileResponse (+4 more)
+Cohesion: 0.10
+Nodes (18): api_activate_resume_version(), api_create_resume_version(), api_get_active_resume(), api_list_resume_versions(), api_sync_resume_from_forge(), api_trigger_rescore(), api_upload_resume(), _build_engine_kwargs() (+10 more)
 
 ### Community 35 - "contact_service.py"
-Cohesion: 0.08
-Nodes (31): EmailJobAssociation, EmailParticipant, normalize_email(), ParsedEmail, connect_email_account(), persist_parsed_email(), resolve_or_create_thread(), _resolve_sent_folder() (+23 more)
+Cohesion: 0.17
+Nodes (14): add_suppression(), get_contact_timeline(), import_contacts_csv(), is_email_suppressed(), promote_contact(), record_relationship_event(), reject_contact(), _resolve_company_for_row() (+6 more)
 
 ### Community 36 - "Outreach — UI/UX Specification"
 Cohesion: 0.12
@@ -389,36 +379,32 @@ Cohesion: 0.10
 Nodes (27): devDependencies, eslint@^9.21.0, eslint-config-next@^15.2.4, jsdom@^31.0.1, tailwindcss@^4.0.9, @tailwindcss/postcss@^4.0.9, @testing-library/jest-dom@^6.6.3, @testing-library/react@^16.3.3 (+19 more)
 
 ### Community 39 - "FetchResult"
-Cohesion: 0.15
+Cohesion: 0.14
 Nodes (8): FetchResult, _dig(), _extract_jsonld_jobs(), _extract_location_from_url(), GenericHtmlAdapter, GenericJsonAdapter, PlaywrightHtmlAdapter, test_generic_html_filters_junk_and_extracts_jsonld_and_url_location()
 
 ### Community 40 - "pathlib"
 Cohesion: 0.11
 Nodes (6): classify(), main(), Api, has_live_error(), main(), primary()
 
-### Community 41 - "models/__init__.py"
-Cohesion: 0.08
-Nodes (23): EmailAccount, EmailAttachment, EmailMessage, EmailSyncState, EmailThread, build_mime_message(), generate_rfc_message_id(), reconcile_sent_message() (+15 more)
-
-### Community 42 - "test_adaptive_backoff.py"
-Cohesion: 0.20
-Nodes (7): CompanySourceResponse, compute_effective_interval_seconds(), get_source_base_interval_seconds(), reset_adaptive_backoff(), update_adaptive_backoff(), test_adaptive_backoff_doubles_every_5_unproductive_runs_and_resets_on_jobs(), test_individual_company_poll_interval_override_and_reset()
+### Community 41 - "Company"
+Cohesion: 0.13
+Nodes (16): api_monitoring_runs(), api_overview(), Company, CompanySource, ResumeProfile, build_deterministic_draft(), generate_personalized_draft(), PersonalizedDraft (+8 more)
 
 ### Community 43 - "AutoJobs v1 — 24/7 Job Monitoring and Detection Documentation"
 Cohesion: 0.08
 Nodes (24): 10. Recommended database tables, 11. Failure handling and recovery, 12. Telegram notification workflow, 13. Monitoring dashboard, 14. Recommended source adapter interface, 15. AutoJobs v1 acceptance criteria, 1. What is cron and cron job?, 2. Overall monitoring architecture (+16 more)
 
 ### Community 44 - "profile_parser.py"
-Cohesion: 0.15
-Nodes (13): _bullet_text(), _detect_section_heading(), parse_profile_deterministic(), parse_profile_with_llm(), _profile_parse_schema(), _split_role_header(), _string_list(), Basics (+5 more)
+Cohesion: 0.14
+Nodes (13): api_import_profile_pdf(), _bullet_text(), _detect_section_heading(), extract_uploaded_resume_text(), parse_profile_deterministic(), parse_profile_with_llm(), _profile_parse_schema(), _split_role_header() (+5 more)
 
 ### Community 45 - "schemas/__init__.py"
-Cohesion: 0.19
-Nodes (15): get_job_detail(), list_jobs(), CompanyCreateRequest, CompanyUpdateRequest, JobDetailResponse, JobEventResponse, JobListItem, JobMatchSummary (+7 more)
+Cohesion: 0.24
+Nodes (11): get_job_detail(), list_jobs(), CompanyCreateRequest, CompanyUpdateRequest, JobDetailResponse, JobEventResponse, JobListItem, JobMatchSummary (+3 more)
 
-### Community 46 - "validate_public_url"
-Cohesion: 0.27
-Nodes (3): _reject_if_private_ip(), UnsafeURLError, validate_public_url()
+### Community 46 - "PeoplePage"
+Cohesion: 0.12
+Nodes (6): NewCampaignPage(), domainFromEmail(), initialsOf(), PeoplePage(), controlClasses(), Textarea()
 
 ### Community 47 - "Failed companies report"
 Cohesion: 0.08
@@ -433,16 +419,16 @@ Cohesion: 0.08
 Nodes (23): 1. Database rules, 2. Logical entity relationship diagram, 3. Proposed tables, 4. Referral-specific match records, 5. Important constraints and indexes, 6. Data lifecycle, 7. Migration plan, `outreach_approvals` (+15 more)
 
 ### Community 50 - "BaseCareerAdapter"
-Cohesion: 0.12
-Nodes (8): BaseCareerAdapter, get_adapter(), Adding a New Company Adapter, AutoJobs v1, Built-in Career Page Adapters, Database Backup & Restore, Quick Start (Docker Compose), Stack
+Cohesion: 0.13
+Nodes (7): BaseCareerAdapter, Adding a New Company Adapter, AutoJobs v1, Built-in Career Page Adapters, Database Backup & Restore, Quick Start (Docker Compose), Stack
 
 ### Community 51 - "registry.py"
-Cohesion: 0.11
-Nodes (11): NvidiaCareerAdapter, _derive_workday_urls(), _parse_iso_dt(), _strip_html(), WorkdayCareerAdapter, test_auth_login_cookie_and_company_csv_import(), test_eightfold_adapter_search_and_position_details(), test_nvidia_adapter_normalization() (+3 more)
+Cohesion: 0.18
+Nodes (6): clean_html_text(), _derive_workday_urls(), _parse_iso_dt(), _strip_html(), WorkdayCareerAdapter, test_workday_myworkdaysite_recruiting_url_derivation()
 
 ### Community 52 - "companies.py"
-Cohesion: 0.18
-Nodes (14): api_company_runs(), api_create_company(), api_delete_company(), api_get_company(), api_import_companies(), api_list_companies(), api_trigger_company_check(), api_update_company() (+6 more)
+Cohesion: 0.11
+Nodes (21): api_company_runs(), api_create_company(), api_delete_company(), api_get_company(), api_import_companies(), api_list_companies(), api_trigger_company_check(), api_update_company() (+13 more)
 
 ### Community 53 - "Core skills"
 Cohesion: 0.10
@@ -456,9 +442,9 @@ Nodes (21): 13. Master implementation prompt for your AI coding agent, 14. Defin
 Cohesion: 0.10
 Nodes (20): 10. Implementation roadmap, 11. Critical testing scenarios, 12, 12. Final product decision, 1,248, 1. Gmail integration module, 2. Email synchronization architecture, 36 (+12 more)
 
-### Community 56 - "notification_service.py"
-Cohesion: 0.08
-Nodes (11): redact_secrets(), SecretRedactionFilter, build_job_inline_keyboard(), deliver_outbox_item(), format_telegram_message(), send_telegram_document(), send_telegram_message(), _redact() (+3 more)
+### Community 56 - "test_adapters_and_api.py"
+Cohesion: 0.25
+Nodes (5): NvidiaCareerAdapter, test_auth_login_cookie_and_company_csv_import(), test_eightfold_adapter_search_and_position_details(), test_nvidia_adapter_normalization(), test_smartrecruiters_detail_fetch_and_skill_extraction()
 
 ### Community 57 - "—"
 Cohesion: 0.10
@@ -473,8 +459,8 @@ Cohesion: 0.23
 Nodes (4): _derive_eightfold_params(), EightfoldCareerAdapter, _parse_unix_ts(), _strip_html()
 
 ### Community 60 - "notifications.py"
-Cohesion: 0.19
-Nodes (12): api_list_notification_logs(), api_list_outbox(), api_list_telegram_command_history(), api_list_telegram_commands(), api_retry_outbox(), api_send_test_notification(), api_telegram_status(), _owner_filter() (+4 more)
+Cohesion: 0.16
+Nodes (14): api_list_notification_logs(), api_list_outbox(), api_list_telegram_command_history(), api_list_telegram_commands(), api_retry_outbox(), api_send_test_notification(), api_telegram_status(), _owner_filter() (+6 more)
 
 ### Community 61 - "evaluate_location"
 Cohesion: 0.20
@@ -497,8 +483,8 @@ Cohesion: 0.12
 Nodes (16): 1. Test objectives, 2. Test layers, 3. Critical scenario matrix, 4. Referral schedule tests, 5. Concurrency and failure tests, 6. AI evaluation datasets, 7. Release gates, 8. Production readiness checklist (+8 more)
 
 ### Community 66 - "google.py"
-Cohesion: 0.23
-Nodes (7): clean_html_text(), _extract_af_init_jobs(), GoogleCareerAdapter, _strip_html(), _with_page_param(), test_google_adapter_jsonld_normalization(), test_google_af_init_data_callback_extraction()
+Cohesion: 0.24
+Nodes (6): _extract_af_init_jobs(), GoogleCareerAdapter, _strip_html(), _with_page_param(), test_google_adapter_jsonld_normalization(), test_google_af_init_data_callback_extraction()
 
 ### Community 67 - "options"
 Cohesion: 0.16
@@ -536,10 +522,6 @@ Nodes (15): 10. Sending reliability and duplicate prevention, 11. Data minimizat
 Cohesion: 0.13
 Nodes (14): concurrency, cancel-in-progress, group, env, IMAGE_NAME, jobs, test-backend, name (+6 more)
 
-### Community 76 - "adapters/base.py"
-Cohesion: 0.29
-Nodes (8): compute_content_hash(), compute_job_fingerprint(), compute_listing_hash(), detect_work_mode(), extract_experience_bounds(), extract_skills_from_text(), normalize_text(), canonicalize_url()
-
 ### Community 77 - "worker-forge"
 Cohesion: 0.14
 Nodes (14): condition, depends_on, api, worker-forge, command, container_name, depends_on, env_file (+6 more)
@@ -567,10 +549,6 @@ Nodes (7): ResumeProfilePage(), addSkillGroup(), addWorkBullet(), handleRescore(
 ### Community 84 - "with"
 Cohesion: 0.15
 Nodes (13): with, cache, cache-dependency-path, cache-from, cache-to, context, file, password (+5 more)
-
-### Community 85 - "settings_service.py"
-Cohesion: 0.16
-Nodes (15): UserSetting, _decrypt_secret(), _encrypt_secret(), find_user_id_by_telegram_chat_id(), _get_fernet(), _get_setting_row(), get_telegram_config_status(), get_telegram_credentials() (+7 more)
 
 ### Community 86 - "api_bulk_notify_jobs"
 Cohesion: 0.15
@@ -607,10 +585,6 @@ Nodes (11): dependencies, date-fns@^4.1.0, lucide-react@^0.475.0, next@^15.2.4, 
 ### Community 94 - "image_tag"
 Cohesion: 0.18
 Nodes (11): default, description, required, type, image_tag, on, push, workflow_dispatch (+3 more)
-
-### Community 95 - "test_hardening.py"
-Cohesion: 0.13
-Nodes (13): is_hard_source_error(), should_auto_pause_source(), find_due_outbox_ids(), test_unverified_generic_html_timeouts_auto_pause_immediately(), test_auto_pause_hard_and_transient_errors(), test_auto_pause_unverified_generic_html_waf_429_like_ametek(), test_check_now_enqueues_source_ids(), test_ensure_admin_user_reset_password() (+5 more)
 
 ### Community 96 - "nginx"
 Cohesion: 0.20
@@ -716,10 +690,6 @@ Nodes (8): 2. Test layers, AI evaluation, API tests, Database tests, Frontend te
 Cohesion: 0.25
 Nodes (8): 5. Agent-specific requirements, Contact Research Agent, Employee Relevance Agent, Follow-up Planner, Personalization Agent, Relationship Intelligence Agent, Reply Intelligence Agent, Resume Match Agent
 
-### Community 122 - "SettingsPage"
-Cohesion: 0.09
-Nodes (8): isSettingsTab(), SettingsPage(), handleRescore(), handleTabKeyDown(), handleTestTelegram(), selectTab(), ForgeLLMSettingsCard(), GmailAccountsCard()
-
 ### Community 123 - "next.config.ts"
 Cohesion: 0.25
 Nodes (5): backend, nextConfig, rawBackend, @vitejs/plugin-react@^6.3.0, @vitejs/plugin-react
@@ -728,17 +698,9 @@ Nodes (5): backend, nextConfig, rawBackend, @vitejs/plugin-react@^6.3.0, @vitejs
 Cohesion: 0.25
 Nodes (8): scripts, build, dev, lint, start, test, test:e2e, typecheck
 
-### Community 125 - "3. Actionable Breakdown: Smaller Steps to Build This Properly"
-Cohesion: 0.29
-Nodes (7): 3. Actionable Breakdown: Smaller Steps to Build This Properly, Step 1 — Fix PDF Creation & Shared Storage (Foundation), Step 2 — Clean Up Scraping & Enforce Minimum JD Quality, Step 3 — Unify Profile & Harden the 65% Gate, Step 4 — Build the Automated `≥ 65%` → ResumeForge Worker Bridge, Step 5 — Make the Generated Resume Submission-Ready, Step 6 — Close the Loop in Telegram & Dashboard
-
 ### Community 126 - "5. Product areas"
 Cohesion: 0.29
 Nodes (7): 5.1 People and relationships, 5.2 Companies and opportunities, 5.3 Campaign types, 5.4 Conversations, 5.5 Follow-ups, 5.6 Outcomes, 5. Product areas
-
-### Community 127 - "Task Breakdown"
-Cohesion: 0.25
-Nodes (7): AutoJobs Mail Intelligence & Outreach Referral Engine — Implementation Plan, Task 3 (Phase 2): People, Suppressions & Email-to-Company/Job Intelligence, Task 4 (Phase 3): Deterministic `OutreachPolicyEngine`, Campaign Lifecycle, Personalizer & Idempotent Send Execution, Task 5 (Phase 4 & 5): Job Referral Weekly/30-Day Engine, Thread-Aware Follow-Ups & Reply Intelligence, Task 7 (Frontend Next.js Outreach Workspace & Existing Page Integrations), Task 8: Full Verification Across Backend, Migrations & Frontend, Task Breakdown
 
 ### Community 128 - "eslint.config.mjs"
 Cohesion: 0.29
@@ -777,8 +739,8 @@ Cohesion: 0.33
 Nodes (4): ALL_14_ROUTES, installApiMocks(), @playwright/test@^1.65.1, @playwright/test
 
 ### Community 138 - "test_worker_heartbeat.py"
-Cohesion: 0.14
-Nodes (9): _extract_worker_queues(), _on_worker_ready(), _loop(), get_worker_heartbeat(), touch_worker_heartbeats(), _FakeRedis, test_extract_worker_queues_from_task_consumer_and_fallback(), test_monitoring_overview_api_returns_online_workers() (+1 more)
+Cohesion: 0.07
+Nodes (14): assert_secure_secret_key(), _extract_worker_queues(), _register_signals(), _configure_worker_logging(), _on_task_postrun(), _on_worker_init(), _on_worker_ready(), _loop() (+6 more)
 
 ### Community 139 - "2. Step-by-Step Plan (Broken into Small Tasks)"
 Cohesion: 0.40
@@ -896,45 +858,33 @@ Nodes (3): 8. Phase 6 — Cold and business/partnership outreach, Exit criteria,
 Cohesion: 0.67
 Nodes (3): 9. Phase 7 — LinkedIn and additional integrations, Exit criteria, Tasks
 
-### Community 173 - "JobPostingInput"
-Cohesion: 0.17
-Nodes (10): analyze_jd(), _dedupe_non_empty(), enforce_tier_gate(), _job_analysis_schema(), JobPostingInput, 2. Deep Analysis of Each Stage (With Concrete Code Findings), A. Job Scraping & Data Quality, C. Auto-Tailoring Execution (`backend/app/api/forge.py` & `backend/app/workers/`) (+2 more)
+### Community 173 - "_resolve_inputs"
+Cohesion: 0.11
+Nodes (21): api_preview_eval(), _extract_resume_from_req(), hydrate_job_from_posting(), _resolve_inputs(), analyze_jd(), _dedupe_non_empty(), enforce_tier_gate(), _job_analysis_schema() (+13 more)
 
-### Community 199 - "NotificationLog"
-Cohesion: 0.20
-Nodes (9): NotificationLog, NotificationOutbox, reset_memory_rate_limiter(), _new_client(), test_rbac_admin_vs_standard_user_and_user_management(), test_registration_login_by_email_and_profile_update(), test_shared_companies_jobs_and_strict_per_user_isolation(), test_delivery_audit_log_includes_legacy_unowned_for_admin_and_isolates_users() (+1 more)
-
-### Community 200 - "settings.py"
-Cohesion: 0.19
-Nodes (5): get_current_user(), api_get_settings(), api_update_settings(), SettingsUpdateRequest, decode_access_token()
-
-### Community 201 - "celery_app.py"
-Cohesion: 0.21
-Nodes (6): assert_secure_secret_key(), configure_logging(), _register_signals(), _configure_worker_logging(), _on_task_postrun(), _on_worker_init()
-
-### Community 202 - "notify_tasks.py"
-Cohesion: 0.36
-Nodes (6): _deliver_async(), deliver_notification(), poll_telegram_commands(), _poll_telegram_commands_async(), _sweep_async(), sweep_pending_outbox()
+### Community 199 - "test_multi_user_auth.py"
+Cohesion: 0.24
+Nodes (6): reset_memory_rate_limiter(), enqueue_job_notification_if_eligible(), _new_client(), test_rbac_admin_vs_standard_user_and_user_management(), test_registration_login_by_email_and_profile_update(), test_shared_companies_jobs_and_strict_per_user_isolation()
 
 ## Knowledge Gaps
-- **2 isolated node(s):** `autojobs-backend`, `DEBIAN_FRONTEND`
-  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 1652 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
-- **34 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
+- **2 isolated node(s):** `DEBIAN_FRONTEND`, `autojobs-backend`
+  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 1658 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
+- **37 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
-- **Why does `1. Deep Analysis of `<form>` in `frontend/src/app/tailor/new/page.tsx`` connect `2. Step-by-Step Plan (Broken into Small Tasks)` to `JobPosting`, `api/forge.py`, `forge-types.ts`, `Autojobs project analysis`?**
-  _High betweenness centrality (0.133) - this node is a cross-community bridge._
-- **Are the 144 inferred relationships involving `User` (e.g. with `me()` and `_set_session_cookie()`) actually correct?**
-  _`User` has 144 INFERRED edges - model-reasoned connections that need verification._
-- **What connects `autojobs-backend`, `DEBIAN_FRONTEND` to the rest of the system?**
+- **Why does `1. Deep Analysis of `<form>` in `frontend/src/app/tailor/new/page.tsx`` connect `2. Step-by-Step Plan (Broken into Small Tasks)` to `forge-types.ts`, `JobPosting`, `_resolve_inputs`, `Autojobs project analysis`?**
+  _High betweenness centrality (0.126) - this node is a cross-community bridge._
+- **Are the 143 inferred relationships involving `User` (e.g. with `me()` and `_set_session_cookie()`) actually correct?**
+  _`User` has 143 INFERRED edges - model-reasoned connections that need verification._
+- **What connects `DEBIAN_FRONTEND`, `autojobs-backend` to the rest of the system?**
   _2 weakly-connected nodes found - possible documentation gaps or missing edges._
 - **Should `parser.py` be split into smaller, more focused modules?**
-  _Cohesion score 0.05798319327731093 - nodes in this community are weakly interconnected._
+  _Cohesion score 0.05742821473158552 - nodes in this community are weakly interconnected._
 - **Why does `JobDetail` connect `forge-types.ts` to `pages.test.tsx`, `2. Step-by-Step Plan (Broken into Small Tasks)`, `Button`?**
-  _High betweenness centrality (0.117) - this node is a cross-community bridge._
-- **Are the 45 inferred relationships involving `JobPosting` (e.g. with `api_list_runs()` and `api_tailor_matched_jobs()`) actually correct?**
-  _`JobPosting` has 45 INFERRED edges - model-reasoned connections that need verification._
+  _High betweenness centrality (0.115) - this node is a cross-community bridge._
+- **Are the 41 inferred relationships involving `JobPosting` (e.g. with `api_list_runs()` and `api_tailor_matched_jobs()`) actually correct?**
+  _`JobPosting` has 41 INFERRED edges - model-reasoned connections that need verification._
 - **Should `api/forge.py` be split into smaller, more focused modules?**
-  _Cohesion score 0.08433734939759036 - nodes in this community are weakly interconnected._
+  _Cohesion score 0.08190304125263474 - nodes in this community are weakly interconnected._
