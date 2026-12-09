@@ -8,7 +8,7 @@ import CampaignsListPage from "@/app/outreach/campaigns/page";
 import NewCampaignPage from "@/app/outreach/campaigns/new/page";
 import FollowupsAnalyticsPage from "@/app/outreach/followups/page";
 import InboxIntelligencePage from "@/app/outreach/inbox/page";
-import OutreachOverviewPage from "@/app/outreach/page";
+import OverviewPage from "@/app/page";
 import PeoplePage from "@/app/outreach/people/page";
 
 vi.mock("next/navigation", () => ({
@@ -84,9 +84,27 @@ describe("Outreach UI workflows", () => {
     vi.clearAllMocks();
   });
 
-  it("OutreachOverviewPage renders KPIs, Gmail guidance banner, and campaign rows", async () => {
+  it("OverviewPage renders Outreach KPIs, Gmail guidance banner, and campaign rows", async () => {
     mockedApiFetch.mockImplementation(async (path: string) => {
       if (path === "/api/v1/auth/me") return MOCK_USER;
+      if (path === "/api/v1/monitoring/overview") {
+        return {
+          total_companies: 1,
+          active_companies: 1,
+          failing_sources: 0,
+          total_jobs: 1,
+          open_jobs: 1,
+          high_match_jobs: 1,
+          eligible_jobs: 1,
+          alerts_sent_24h: 0,
+          worker_heartbeat: {
+            alive: true,
+            last_heartbeat: "2026-12-09T10:00:00Z",
+          },
+        };
+      }
+      if (path.startsWith("/api/v1/jobs")) return { total: 0, items: [] };
+      if (path.startsWith("/api/v1/monitoring/runs")) return [];
       if (path === "/api/v1/outreach/overview") {
         return {
           active_email_accounts: 0,
@@ -115,7 +133,7 @@ describe("Outreach UI workflows", () => {
       return {};
     });
 
-    render(<OutreachOverviewPage />);
+    render(<OverviewPage />);
 
     expect(await screen.findByText("Nvidia 30d Referrals")).toBeInTheDocument();
     expect(screen.getByText(/No Gmail account connected yet/i)).toBeInTheDocument();

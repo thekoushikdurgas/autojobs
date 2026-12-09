@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { Ban, Check, Database, ExternalLink, RefreshCw, Search, Trash2, Upload, UserPlus, X } from "lucide-react";
+import { IndeterminateCheckbox, Pagination, SortableTh } from "@/components/ui/DataTable";
 import { OutreachTabs } from "@/components/outreach/OutreachPrimitives";
 import { AppShell } from "@/components/shell/AppShell";
 import {
@@ -21,6 +22,7 @@ import {
 import { ApiError, apiFetch } from "@/lib/api";
 import { formatIST } from "@/lib/format";
 import { outreachApi } from "@/lib/outreach-api";
+import { computeSelectionState, sortRows, toggleSort, type SortState } from "@/lib/table";
 import type {
   ContactTimelineResponse,
   OpenSearchCompanyHit,
@@ -52,8 +54,9 @@ export default function PeoplePage() {
   const [tab, setTab] = useState<"verified" | "pending_review" | "import" | "opensearch" | "suppressed">("verified");
   const [search, setSearch] = useState("");
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
-  const [hasMore, setHasMore] = useState(false);
-  const [loadingMore, setLoadingMore] = useState(false);
+  const [contactsPage, setContactsPage] = useState(0);
+  const [contactsPageSize, setContactsPageSize] = useState(25);
+  const [contactsSort, setContactsSort] = useState<SortState<"name" | "email" | "company" | "source"> | null>(null);
   const [bulkBusy, setBulkBusy] = useState(false);
   const [banner, setBanner] = useState<{ tone: "ok" | "danger" | "info"; text: string } | null>(null);
 
@@ -64,9 +67,18 @@ export default function PeoplePage() {
   const [osVerifiedOnly, setOsVerifiedOnly] = useState(true);
   const [osContacts, setOsContacts] = useState<OpenSearchContactHit[]>([]);
   const [osCompanies, setOsCompanies] = useState<OpenSearchCompanyHit[]>([]);
+  const [osTotalCount, setOsTotalCount] = useState(0);
+  const [osPage, setOsPage] = useState(0);
+  const [osPageSize, setOsPageSize] = useState(25);
+  const [osCompSort, setOsCompSort] = useState<SortState<"name" | "domain" | "industries" | "employees"> | null>(null);
+  const [osContactSort, setOsContactSort] = useState<SortState<"name" | "email" | "company" | "score"> | null>(null);
   const [osSelected, setOsSelected] = useState<string[]>([]);
   const [osLoading, setOsLoading] = useState(false);
   const [osSyncCompanyId, setOsSyncCompanyId] = useState<string>("");
+
+  const [supPage, setSupPage] = useState(0);
+  const [supPageSize, setSupPageSize] = useState(25);
+  const [supSort, setSupSort] = useState<SortState<"email" | "reason" | "notes"> | null>(null);
 
   const [email, setEmail] = useState("");
   const [fullName, setFullName] = useState("");
@@ -95,8 +107,8 @@ export default function PeoplePage() {
       outreachApi.listContacts({
         eligibility_status: eligibilityParam,
         q: tab === "suppressed" ? undefined : search || undefined,
-        limit: 100,
-        offset: 0,
+        limit: contactsPageSize,
+        offset: contactsPage * contactsPageSize,
       }),
       outreachApi.contactCounts(),
       outreachApi.listSuppressions(),
@@ -105,8 +117,7 @@ export default function PeoplePage() {
 
     const errors: string[] = [];
     if (cRes.status === "fulfilled") {
-      setContacts(cRes.value);
-      setHasMore(cRes.value.length === 100);
+      setContacts(Array.isArray(cRes.value) ? cRes.value : []);
     } else {
       errors.push(cRes.reason instanceof ApiError ? cRes.reason.message : "contacts");
     }
@@ -116,13 +127,13 @@ export default function PeoplePage() {
     }
 
     if (sRes.status === "fulfilled") {
-      setSuppressions(sRes.value);
+      setSuppressions(Array.isArray(sRes.value) ? sRes.value : []);
     } else {
       errors.push(sRes.reason instanceof ApiError ? sRes.reason.message : "suppressions");
     }
 
     if (compRes.status === "fulfilled") {
-      setCompanies(compRes.value);
+      setCompanies(Array.isArray(compRes.value) ? compRes.value : []);
     } else {
       errors.push(compRes.reason instanceof ApiError ? `Companies unavailable (${compRes.reason.message})` : "companies");
     }
@@ -132,32 +143,7 @@ export default function PeoplePage() {
       setBanner({ tone: "danger", text: errors[0] });
     }
     setLoading(false);
-  }, [search, tab]);
-
-  async function handleLoadMore() {
-    setLoadingMore(true);
-    try {
-      const eligibilityParam =
-        tab === "pending_review"
-          ? "pending_review"
-          : tab === "verified"
-            ? "verified"
-            : undefined;
-      const more = await outreachApi.listContacts({
-        eligibility_status: eligibilityParam,
-        q: search || undefined,
-        limit: 100,
-        offset: contacts.length,
-      });
-      setContacts((prev) => {
-        const seen = new Set(prev.map((x) => x.id));
-        return [...prev, ...more.filter((x) => !seen.has(x.id))];
-      });
-      setHasMore(more.length === 100);
-    } finally {
-      setLoadingMore(false);
-    }
-  }
+  }, [contactsPage, contactsPageSize, search, tab]);
 
   async function handleBulkDecision(action: "promote" | "reject") {
     if (selectedIds.length === 0) return;
@@ -267,10 +253,14 @@ export default function PeoplePage() {
 
   async function runOpenSearchQuery(
     overrideMode?: "contacts" | "priority" | "companies",
-    overrideCompany?: string
+    overrideCompany?: string,
+    overridePage?: number,
+    overridePageSize?: number
   ) {
     const activeMode = overrideMode || osMode;
     const activeCompany = overrideCompany !== undefined ? overrideCompany : osCompany;
+    const targetPage = overridePage !== undefined ? overridePage : osPage;
+    const targetLimit = overridePageSize !== undefined ? overridePageSize : osPageSize;
     setOsLoading(true);
     setOsSelected([]);
     try {
@@ -279,21 +269,29 @@ export default function PeoplePage() {
         activeMode === "companies"
           ? outreachApi.searchOpenSearchCompanies({
               q: osQuery.trim() || activeCompany.trim() || undefined,
-              limit: 25,
+              limit: targetLimit,
+              offset: targetPage * targetLimit,
             })
           : outreachApi.searchOpenSearchContacts({
               mode: activeMode,
               q: osQuery.trim() || undefined,
               company_name: activeCompany.trim() || undefined,
               verified_only: osVerifiedOnly,
-              limit: 25,
+              limit: targetLimit,
+              offset: targetPage * targetLimit,
             }),
       ]);
       if (st) setOsStatus(st);
       if (activeMode === "companies") {
-        setOsCompanies((data as { items: OpenSearchCompanyHit[] }).items || []);
+        const payload = data as { items?: OpenSearchCompanyHit[]; count?: number };
+        const items = Array.isArray(payload?.items) ? payload.items : [];
+        setOsCompanies(items);
+        setOsTotalCount(typeof payload?.count === "number" ? payload.count : items.length);
       } else {
-        setOsContacts((data as { items: OpenSearchContactHit[] }).items || []);
+        const payload = data as { items?: OpenSearchContactHit[]; count?: number };
+        const items = Array.isArray(payload?.items) ? payload.items : [];
+        setOsContacts(items);
+        setOsTotalCount(typeof payload?.count === "number" ? payload.count : items.length);
       }
     } catch (err) {
       setBanner({
@@ -383,8 +381,27 @@ export default function PeoplePage() {
           (s.reason || "").toLowerCase().includes(search.trim().toLowerCase())
       )
     : suppressions;
-  const allVisibleSelected =
-    activeRows.length > 0 && activeRows.every((r) => selectedIds.includes(r.id));
+
+  const sortedActiveRows = sortRows(activeRows, contactsSort, {
+    name: (c) => c.full_name || c.emails[0]?.normalized_email || "",
+    email: (c) => c.emails[0]?.normalized_email || "",
+    company: (c) => c.company_name || domainFromEmail(c.emails[0]?.normalized_email || "") || "",
+    source: (c) => `${c.source} ${c.relationship_label}`,
+  });
+
+  const contactsTotalCount = search.trim()
+    ? activeRows.length === contactsPageSize
+      ? (contactsPage + 2) * contactsPageSize
+      : contactsPage * contactsPageSize + activeRows.length
+    : tab === "pending_review"
+      ? Math.max(pendingTotal, contactsPage * contactsPageSize + activeRows.length)
+      : Math.max(verifiedTotal, contactsPage * contactsPageSize + activeRows.length);
+  const contactsTotalPages = Math.max(1, Math.ceil(contactsTotalCount / contactsPageSize));
+
+  const contactSelection = computeSelectionState(
+    sortedActiveRows.map((r) => r.id),
+    new Set(selectedIds)
+  );
 
   return (
     <AppShell
@@ -405,6 +422,8 @@ export default function PeoplePage() {
           activeKey={tab}
           onChange={(k) => {
             setTab(k);
+            setContactsPage(0);
+            setSupPage(0);
             if (k === "opensearch" && !osStatus && !osLoading) {
               void runOpenSearchQuery();
             }
@@ -424,7 +443,11 @@ export default function PeoplePage() {
               type="search"
               aria-label="Search contacts"
               value={search}
-              onChange={(e) => setSearch(e.target.value)}
+              onChange={(e) => {
+                setSearch(e.target.value);
+                setContactsPage(0);
+                setSupPage(0);
+              }}
               placeholder={
                 tab === "suppressed"
                   ? "Filter suppressed emails…"
@@ -506,28 +529,43 @@ export default function PeoplePage() {
                 <table className="w-full text-sm">
                   <thead>
                     <tr className="border-b border-[var(--border)] bg-[var(--surface-subtle)] text-left text-xs font-medium text-[var(--ink-secondary)]">
-                      <th scope="col" className="w-10 px-4 py-2.5">
-                        <input
-                          type="checkbox"
-                          aria-label="Select all visible contacts"
-                          checked={allVisibleSelected}
-                          onChange={(e) =>
+                      <th scope="col" className="w-10 px-4 py-3">
+                        <IndeterminateCheckbox
+                          ariaLabel="Select all visible contacts"
+                          checked={contactSelection.allSelected}
+                          indeterminate={contactSelection.someSelected}
+                          onChange={() =>
                             setSelectedIds(
-                              e.target.checked ? activeRows.map((r) => r.id) : []
+                              contactSelection.allSelected ? [] : sortedActiveRows.map((r) => r.id)
                             )
                           }
-                          className="accent-[var(--signal)]"
                         />
                       </th>
-                      <th scope="col" className="px-4 py-2.5">Contact</th>
-                      <th scope="col" className="px-4 py-2.5">Email</th>
-                      <th scope="col" className="px-4 py-2.5">Company</th>
-                      <th scope="col" className="px-4 py-2.5">Source / Label</th>
-                      <th scope="col" className="px-4 py-2.5 text-right">Actions</th>
+                      <SortableTh
+                        label="Contact"
+                        direction={contactsSort?.key === "name" ? contactsSort.direction : null}
+                        onSort={() => setContactsSort((s) => toggleSort(s, "name"))}
+                      />
+                      <SortableTh
+                        label="Email"
+                        direction={contactsSort?.key === "email" ? contactsSort.direction : null}
+                        onSort={() => setContactsSort((s) => toggleSort(s, "email"))}
+                      />
+                      <SortableTh
+                        label="Company"
+                        direction={contactsSort?.key === "company" ? contactsSort.direction : null}
+                        onSort={() => setContactsSort((s) => toggleSort(s, "company"))}
+                      />
+                      <SortableTh
+                        label="Source / Label"
+                        direction={contactsSort?.key === "source" ? contactsSort.direction : null}
+                        onSort={() => setContactsSort((s) => toggleSort(s, "source"))}
+                      />
+                      <th scope="col" className="px-4 py-3 font-medium text-right">Actions</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[var(--border)]">
-                    {activeRows.map((c) => {
+                    {sortedActiveRows.map((c) => {
                       const primaryEmail = c.emails[0]?.normalized_email || "";
                       const hasDistinctName = Boolean(
                         c.full_name &&
@@ -651,23 +689,24 @@ export default function PeoplePage() {
                   </tbody>
                 </table>
               </div>
-              {hasMore && (
-                <div className="p-4 border-t border-[var(--border)] flex items-center justify-between text-xs text-[var(--ink-muted)]">
-                  <span className="tabular-nums">
-                    Showing {activeRows.length} loaded contacts
-                    {tab === "pending_review" ? ` of ${pendingTotal}` : ` of ${verifiedTotal}`}
-                  </span>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="secondary"
-                    disabled={loadingMore}
-                    onClick={() => void handleLoadMore()}
-                  >
-                    {loadingMore ? "Loading…" : "Load 100 more"}
-                  </Button>
-                </div>
-              )}
+              <Pagination
+                page={contactsPage}
+                totalPages={contactsTotalPages}
+                pageSize={contactsPageSize}
+                onPageSizeChange={(next) => {
+                  setContactsPageSize(next);
+                  setContactsPage(0);
+                }}
+                onPageChange={setContactsPage}
+                summary={`Showing ${contactsPage * contactsPageSize + 1}–${
+                  contactsPage * contactsPageSize + sortedActiveRows.length
+                }${
+                  search.trim()
+                    ? ""
+                    : ` of ${tab === "pending_review" ? pendingTotal : verifiedTotal}`
+                } contacts`}
+                className="px-4 py-3 border-t border-[var(--border)] bg-[var(--surface-subtle)]/30"
+              />
             </>
           )}
         </Card>
@@ -807,7 +846,8 @@ export default function PeoplePage() {
             <form
               onSubmit={(e) => {
                 e.preventDefault();
-                void runOpenSearchQuery();
+                setOsPage(0);
+                void runOpenSearchQuery(undefined, undefined, 0);
               }}
               className="flex flex-wrap items-end gap-3"
             >
@@ -819,7 +859,8 @@ export default function PeoplePage() {
                   onChange={(e) => {
                     const next = e.target.value as "contacts" | "priority" | "companies";
                     setOsMode(next);
-                    void runOpenSearchQuery(next);
+                    setOsPage(0);
+                    void runOpenSearchQuery(next, undefined, 0);
                   }}
                   className="w-64 h-9 text-xs whitespace-nowrap"
                 >
@@ -885,26 +926,51 @@ export default function PeoplePage() {
           {osMode === "companies" ? (
             osCompanies.length === 0 ? (
               <EmptyState title="Search companies in OpenSearch" description="Enter a company name or domain above." />
-            ) : (
+            ) : (() => {
+              const sortedOsCompanies = sortRows(osCompanies, osCompSort, {
+                name: (c) => c.name,
+                domain: (c) => c.domain || "",
+                industries: (c) => c.industries.join(", "),
+                employees: (c) => c.employees_count ?? 0,
+              });
+              const osTotalPages = Math.max(1, Math.ceil(Math.max(osTotalCount, sortedOsCompanies.length) / osPageSize));
+              return (
+              <>
               <div tabIndex={0} role="region" aria-label="OpenSearch companies" className="responsive-table-wrap">
                 <table className="w-full text-sm">
                   <thead>
                     <tr className="border-b border-[var(--border)] bg-[var(--surface-subtle)] text-left text-xs font-medium text-[var(--ink-secondary)]">
-                      <th scope="col" className="px-4 py-2.5">Company</th>
-                      <th scope="col" className="px-4 py-2.5">Domain</th>
-                      <th scope="col" className="px-4 py-2.5">Industries</th>
-                      <th scope="col" className="px-4 py-2.5">Employees</th>
-                      <th scope="col" className="px-4 py-2.5 text-right">Find Contacts</th>
+                      <SortableTh
+                        label="Company"
+                        direction={osCompSort?.key === "name" ? osCompSort.direction : null}
+                        onSort={() => setOsCompSort((s) => toggleSort(s, "name"))}
+                      />
+                      <SortableTh
+                        label="Domain"
+                        direction={osCompSort?.key === "domain" ? osCompSort.direction : null}
+                        onSort={() => setOsCompSort((s) => toggleSort(s, "domain"))}
+                      />
+                      <SortableTh
+                        label="Industries"
+                        direction={osCompSort?.key === "industries" ? osCompSort.direction : null}
+                        onSort={() => setOsCompSort((s) => toggleSort(s, "industries"))}
+                      />
+                      <SortableTh
+                        label="Employees"
+                        direction={osCompSort?.key === "employees" ? osCompSort.direction : null}
+                        onSort={() => setOsCompSort((s) => toggleSort(s, "employees"))}
+                      />
+                      <th scope="col" className="px-4 py-3 font-medium text-right">Find Contacts</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[var(--border)]">
-                    {osCompanies.map((comp, idx) => (
+                    {sortedOsCompanies.map((comp, idx) => (
                       <tr key={`${comp.uuid}-${idx}`} className="hover:bg-[var(--surface-subtle)]/40">
-                        <td className="px-4 py-2.5 font-medium text-[var(--ink)]">{comp.name}</td>
-                        <td className="px-4 py-2.5 font-mono text-xs text-[var(--ink-secondary)]">{comp.domain || "—"}</td>
-                        <td className="px-4 py-2.5 text-xs text-[var(--ink-muted)]">{comp.industries.slice(0, 3).join(", ") || "—"}</td>
-                        <td className="px-4 py-2.5 font-mono text-xs tabular-nums">{comp.employees_count ?? "—"}</td>
-                        <td className="px-4 py-2.5 text-right">
+                        <td className="px-4 py-3 font-medium text-[var(--ink)]">{comp.name}</td>
+                        <td className="px-4 py-3 font-mono text-xs text-[var(--ink-secondary)]">{comp.domain || "—"}</td>
+                        <td className="px-4 py-3 text-xs text-[var(--ink-muted)]">{comp.industries.slice(0, 3).join(", ") || "—"}</td>
+                        <td className="px-4 py-3 font-mono text-xs tabular-nums">{comp.employees_count ?? "—"}</td>
+                        <td className="px-4 py-3 text-right">
                           <Button
                             type="button"
                             size="sm"
@@ -912,7 +978,8 @@ export default function PeoplePage() {
                             onClick={() => {
                               setOsCompany(comp.name);
                               setOsMode("contacts");
-                              void runOpenSearchQuery("contacts", comp.name);
+                              setOsPage(0);
+                              void runOpenSearchQuery("contacts", comp.name, 0);
                             }}
                           >
                             Find Employees
@@ -923,39 +990,81 @@ export default function PeoplePage() {
                   </tbody>
                 </table>
               </div>
-            )
+              <Pagination
+                page={osPage}
+                totalPages={osTotalPages}
+                pageSize={osPageSize}
+                onPageSizeChange={(next) => {
+                  setOsPageSize(next);
+                  setOsPage(0);
+                  void runOpenSearchQuery(undefined, undefined, 0, next);
+                }}
+                onPageChange={(next) => {
+                  setOsPage(next);
+                  void runOpenSearchQuery(undefined, undefined, next);
+                }}
+                summary={`Showing ${osPage * osPageSize + 1}–${osPage * osPageSize + sortedOsCompanies.length} of ${Math.max(osTotalCount, sortedOsCompanies.length)} companies`}
+                className="px-4 py-3 border-t border-[var(--border)] bg-[var(--surface-subtle)]/30"
+              />
+              </>
+              );
+            })()
           ) : osContacts.length === 0 ? (
             <EmptyState
               title="No OpenSearch contacts shown"
               description="Search by company, title, or keyword above, or click Auto-Pull Verified Contacts."
             />
-          ) : (
+          ) : (() => {
+            const sortedOsContacts = sortRows(osContacts, osContactSort, {
+              name: (h) => h.full_name || h.email,
+              email: (h) => h.email || "",
+              company: (h) => h.company_name || "",
+              score: (h) => h.priority_score ?? h.lead_score ?? h.ai_score ?? 0,
+            });
+            const osContactKeys = sortedOsContacts.map((c) => c.uuid || c.email);
+            const osSel = computeSelectionState(osContactKeys, new Set(osSelected));
+            const osTotalPages = Math.max(1, Math.ceil(Math.max(osTotalCount, sortedOsContacts.length) / osPageSize));
+            return (
+            <>
             <div tabIndex={0} role="region" aria-label="OpenSearch contacts" className="responsive-table-wrap">
               <table className="w-full text-sm">
                 <thead>
                   <tr className="border-b border-[var(--border)] bg-[var(--surface-subtle)] text-left text-xs font-medium text-[var(--ink-secondary)]">
-                    <th scope="col" className="w-10 px-4 py-2.5">
-                      <input
-                        type="checkbox"
-                        aria-label="Select all OpenSearch contacts"
-                        checked={osContacts.length > 0 && osContacts.every((c) => osSelected.includes(c.uuid || c.email))}
-                        onChange={(e) =>
-                          setOsSelected(
-                            e.target.checked ? osContacts.map((c) => c.uuid || c.email) : []
-                          )
+                    <th scope="col" className="w-10 px-4 py-3">
+                      <IndeterminateCheckbox
+                        ariaLabel="Select all OpenSearch contacts"
+                        checked={osSel.allSelected}
+                        indeterminate={osSel.someSelected}
+                        onChange={() =>
+                          setOsSelected(osSel.allSelected ? [] : osContactKeys)
                         }
-                        className="accent-[var(--signal)]"
                       />
                     </th>
-                    <th scope="col" className="px-4 py-2.5">Contact</th>
-                    <th scope="col" className="px-4 py-2.5">Email</th>
-                    <th scope="col" className="px-4 py-2.5">Company</th>
-                    <th scope="col" className="px-4 py-2.5">Score</th>
-                    <th scope="col" className="px-4 py-2.5 text-right">Action</th>
+                    <SortableTh
+                      label="Contact"
+                      direction={osContactSort?.key === "name" ? osContactSort.direction : null}
+                      onSort={() => setOsContactSort((s) => toggleSort(s, "name"))}
+                    />
+                    <SortableTh
+                      label="Email"
+                      direction={osContactSort?.key === "email" ? osContactSort.direction : null}
+                      onSort={() => setOsContactSort((s) => toggleSort(s, "email"))}
+                    />
+                    <SortableTh
+                      label="Company"
+                      direction={osContactSort?.key === "company" ? osContactSort.direction : null}
+                      onSort={() => setOsContactSort((s) => toggleSort(s, "company"))}
+                    />
+                    <SortableTh
+                      label="Score"
+                      direction={osContactSort?.key === "score" ? osContactSort.direction : null}
+                      onSort={() => setOsContactSort((s) => toggleSort(s, "score"))}
+                    />
+                    <th scope="col" className="px-4 py-3 font-medium text-right">Action</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[var(--border)]">
-                  {osContacts.map((h) => {
+                  {sortedOsContacts.map((h) => {
                     const rowKey = h.uuid || h.email;
                     return (
                       <tr key={rowKey} className="hover:bg-[var(--surface-subtle)]/40">
@@ -1024,7 +1133,25 @@ export default function PeoplePage() {
                 </tbody>
               </table>
             </div>
-          )}
+            <Pagination
+              page={osPage}
+              totalPages={osTotalPages}
+              pageSize={osPageSize}
+              onPageSizeChange={(next) => {
+                setOsPageSize(next);
+                setOsPage(0);
+                void runOpenSearchQuery(undefined, undefined, 0, next);
+              }}
+              onPageChange={(next) => {
+                setOsPage(next);
+                void runOpenSearchQuery(undefined, undefined, next);
+              }}
+              summary={`Showing ${osPage * osPageSize + 1}–${osPage * osPageSize + sortedOsContacts.length} of ${Math.max(osTotalCount, sortedOsContacts.length)} contacts`}
+              className="px-4 py-3 border-t border-[var(--border)] bg-[var(--surface-subtle)]/30"
+            />
+            </>
+            );
+          })()}
         </Card>
       )}
 
@@ -1067,29 +1194,99 @@ export default function PeoplePage() {
               </Button>
             </form>
 
-            <div className="divide-y divide-[var(--border)] text-xs">
-              {filteredSuppressions.map((s) => (
-                <div key={s.id} className="flex items-center justify-between py-2.5">
-                  <div>
-                    <span className="font-mono font-medium text-[var(--ink)]">{s.normalized_email}</span>
-                    <span className="ml-2 text-[var(--status-danger)]">{s.reason}</span>
-                    {s.notes && <span className="ml-2 text-[var(--ink-muted)]">— {s.notes}</span>}
+            {(() => {
+              const sortedSuppressions = sortRows(filteredSuppressions, supSort, {
+                email: (s) => s.normalized_email,
+                reason: (s) => s.reason,
+                notes: (s) => s.notes || "",
+              });
+              const supTotalPages = Math.max(1, Math.ceil(sortedSuppressions.length / supPageSize));
+              const safeSupPage = Math.min(supPage, supTotalPages - 1);
+              const pagedSuppressions = sortedSuppressions.slice(
+                safeSupPage * supPageSize,
+                (safeSupPage + 1) * supPageSize
+              );
+              return sortedSuppressions.length === 0 ? (
+                <EmptyState
+                  title="No suppressed emails"
+                  description="Emails you mark Do Not Contact, unsubscribe, or hard bounce appear here."
+                />
+              ) : (
+                <div className="border border-[var(--border)] rounded-[var(--radius-md)] overflow-hidden">
+                  <div tabIndex={0} role="region" aria-label="Suppressed emails" className="responsive-table-wrap">
+                    <table className="w-full text-sm">
+                      <thead>
+                        <tr className="border-b border-[var(--border)] bg-[var(--surface-subtle)] text-left text-xs font-medium text-[var(--ink-secondary)]">
+                          <SortableTh
+                            label="Email"
+                            direction={supSort?.key === "email" ? supSort.direction : null}
+                            onSort={() => {
+                              setSupSort((s) => toggleSort(s, "email"));
+                              setSupPage(0);
+                            }}
+                          />
+                          <SortableTh
+                            label="Reason"
+                            direction={supSort?.key === "reason" ? supSort.direction : null}
+                            onSort={() => {
+                              setSupSort((s) => toggleSort(s, "reason"));
+                              setSupPage(0);
+                            }}
+                          />
+                          <SortableTh
+                            label="Notes"
+                            direction={supSort?.key === "notes" ? supSort.direction : null}
+                            onSort={() => {
+                              setSupSort((s) => toggleSort(s, "notes"));
+                              setSupPage(0);
+                            }}
+                          />
+                          <th scope="col" className="px-4 py-3 font-medium text-right">Action</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[var(--border)] text-xs">
+                        {pagedSuppressions.map((s) => (
+                          <tr key={s.id} className="hover:bg-[var(--surface-subtle)]/40">
+                            <td className="px-4 py-3 font-mono font-medium text-[var(--ink)]">{s.normalized_email}</td>
+                            <td className="px-4 py-3 text-[var(--status-danger)] font-medium">{s.reason}</td>
+                            <td className="px-4 py-3 text-[var(--ink-muted)]">{s.notes || "—"}</td>
+                            <td className="px-4 py-3 text-right">
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="ghost"
+                                onClick={async () => {
+                                  await outreachApi.deleteSuppression(s.id);
+                                  await load();
+                                }}
+                              >
+                                <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                                Revoke
+                              </Button>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
                   </div>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="ghost"
-                    onClick={async () => {
-                      await outreachApi.deleteSuppression(s.id);
-                      await load();
+                  <Pagination
+                    page={safeSupPage}
+                    totalPages={supTotalPages}
+                    pageSize={supPageSize}
+                    onPageSizeChange={(next) => {
+                      setSupPageSize(next);
+                      setSupPage(0);
                     }}
-                  >
-                    <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-                    Revoke
-                  </Button>
+                    onPageChange={setSupPage}
+                    summary={`Showing ${safeSupPage * supPageSize + 1}–${Math.min(
+                      (safeSupPage + 1) * supPageSize,
+                      sortedSuppressions.length
+                    )} of ${sortedSuppressions.length} suppressed`}
+                    className="px-4 py-3 border-t border-[var(--border)] bg-[var(--surface-subtle)]/30"
+                  />
                 </div>
-              ))}
-            </div>
+              );
+            })()}
           </div>
         </Card>
       )}

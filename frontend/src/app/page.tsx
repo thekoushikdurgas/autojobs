@@ -13,8 +13,11 @@ import {
   FilePlus2,
   FileText,
   FolderKanban,
+  LayoutDashboard,
   RefreshCw,
+  Send,
 } from "lucide-react";
+import { OutreachOverviewSection } from "@/components/outreach/OutreachOverviewSection";
 import { AppShell } from "@/components/shell/AppShell";
 import { EligibilityBadge, ScoreBadge } from "@/components/ui/ScoreBadge";
 import {
@@ -37,7 +40,24 @@ import type {
 import { formatIST } from "@/lib/format";
 import type { JobListItem, MonitoringOverview, MonitoringRun } from "@/lib/types";
 
+type OverviewTab = "jobs" | "outreach" | "monitoring";
+
+const OVERVIEW_TABS: Array<{
+  id: OverviewTab;
+  label: string;
+  icon: typeof LayoutDashboard;
+}> = [
+  { id: "jobs", label: "Overview & Jobs", icon: LayoutDashboard },
+  { id: "outreach", label: "Outreach & Referrals", icon: Send },
+  { id: "monitoring", label: "Monitoring & Policy", icon: Activity },
+];
+
+function isOverviewTab(value: string | null): value is OverviewTab {
+  return OVERVIEW_TABS.some((t) => t.id === value);
+}
+
 export default function OverviewPage() {
+  const [activeTab, setActiveTab] = useState<OverviewTab>("jobs");
   const [overview, setOverview] = useState<MonitoringOverview | null>(null);
   const [recentJobs, setRecentJobs] = useState<JobListItem[]>([]);
   const [recentRuns, setRecentRuns] = useState<MonitoringRun[]>([]);
@@ -46,10 +66,12 @@ export default function OverviewPage() {
   const [forgeHealth, setForgeHealth] = useState<ForgeHealthResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [refreshKey, setRefreshKey] = useState(0);
 
   async function load() {
     setLoading(true);
     setError(null);
+    setRefreshKey((k) => k + 1);
     try {
       const [ov, jobsRes, runs, tRuns, pList, fHealth] = await Promise.all([
         apiFetch<MonitoringOverview>("/api/v1/monitoring/overview"),
@@ -70,6 +92,32 @@ export default function OverviewPage() {
     } finally {
       setLoading(false);
     }
+  }
+
+  useEffect(() => {
+    const param = new URLSearchParams(window.location.search).get("tab");
+    if (isOverviewTab(param)) {
+      setActiveTab(param);
+    }
+  }, []);
+
+  function selectTab(tab: OverviewTab) {
+    setActiveTab(tab);
+    const url = new URL(window.location.href);
+    url.searchParams.set("tab", tab);
+    window.history.replaceState(null, "", url.toString());
+  }
+
+  function handleTabKeyDown(e: React.KeyboardEvent, idx: number) {
+    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+    e.preventDefault();
+    const nextIdx =
+      e.key === "ArrowRight"
+        ? (idx + 1) % OVERVIEW_TABS.length
+        : (idx - 1 + OVERVIEW_TABS.length) % OVERVIEW_TABS.length;
+    const nextTab = OVERVIEW_TABS[nextIdx];
+    selectTab(nextTab.id);
+    document.getElementById(`overview-tab-${nextTab.id}`)?.focus();
   }
 
   useEffect(() => {
@@ -112,10 +160,50 @@ export default function OverviewPage() {
           ? "Monitor worker offline"
           : "Workers offline";
 
+  const headerTabs = (
+    <div
+      role="tablist"
+      aria-label="Overview sections"
+      className="flex items-center gap-1 overflow-x-auto -mb-px"
+    >
+      {OVERVIEW_TABS.map((tab, idx) => {
+        const Icon = tab.icon;
+        const selected = activeTab === tab.id;
+        return (
+          <button
+            key={tab.id}
+            id={`overview-tab-${tab.id}`}
+            type="button"
+            role="tab"
+            aria-selected={selected}
+            aria-controls={`overview-panel-${tab.id}`}
+            tabIndex={selected ? 0 : -1}
+            onClick={() => selectTab(tab.id)}
+            onKeyDown={(e) => handleTabKeyDown(e, idx)}
+            className={`inline-flex items-center gap-2 px-3.5 py-2.5 text-[13px] font-medium whitespace-nowrap border-b-2 transition-colors duration-150 cursor-pointer ${
+              selected
+                ? "border-[var(--signal)] text-[var(--ink)]"
+                : "border-transparent text-[var(--ink-muted)] hover:text-[var(--ink)] hover:border-[var(--border-strong)]"
+            }`}
+          >
+            <Icon
+              className={`w-3.5 h-3.5 shrink-0 ${
+                selected ? "text-[var(--signal)]" : "text-[var(--ink-muted)]"
+              }`}
+              aria-hidden="true"
+            />
+            <span>{tab.label}</span>
+          </button>
+        );
+      })}
+    </div>
+  );
+
   return (
     <AppShell
       title="Overview"
-      subtitle="24/7 career-page monitoring, 65%+ job matching, and grounded resume tailoring"
+      subtitle="24/7 career-page monitoring, 65%+ job matching, grounded resume tailoring, and referral outreach"
+      tabs={headerTabs}
       actions={
         <>
           <Link href="/resume" className={buttonClasses("secondary", "sm")}>
@@ -139,7 +227,14 @@ export default function OverviewPage() {
         </StatusBanner>
       )}
 
-      {/* Unified Signal Summary Strip */}
+      {activeTab === "jobs" && (
+        <div
+          role="tabpanel"
+          id="overview-panel-jobs"
+          aria-labelledby="overview-tab-jobs"
+          className="w-full"
+        >
+          {/* Unified Signal Summary Strip */}
       <Card className="mb-6 overflow-hidden">
         <div className="px-5 py-3 border-b border-[var(--border)] bg-[var(--surface-subtle)]/55 flex flex-wrap items-center justify-between gap-3">
           {loading && !overview ? (
@@ -416,9 +511,30 @@ export default function OverviewPage() {
           </div>
         </Card>
       </div>
+        </div>
+      )}
 
-      {/* Secondary Operations Row */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+      {activeTab === "outreach" && (
+        <div
+          role="tabpanel"
+          id="overview-panel-outreach"
+          aria-labelledby="overview-tab-outreach"
+          className="w-full"
+        >
+          {/* Outreach & Referrals Workbench */}
+          <OutreachOverviewSection refreshKey={refreshKey} />
+        </div>
+      )}
+
+      {activeTab === "monitoring" && (
+        <div
+          role="tabpanel"
+          id="overview-panel-monitoring"
+          aria-labelledby="overview-tab-monitoring"
+          className="w-full"
+        >
+          {/* Secondary Operations Row */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <Card>
           <CardHeader
             title="Recent monitoring runs"
@@ -513,6 +629,8 @@ export default function OverviewPage() {
           </div>
         </Card>
       </div>
+        </div>
+      )}
     </AppShell>
   );
 }

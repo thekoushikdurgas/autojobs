@@ -148,72 +148,102 @@ export function Pagination({
   totalPages,
   summary,
   onPageChange,
+  pageSize,
+  pageSizeOptions = [10, 25, 50, 100],
+  onPageSizeChange,
+  className = "mt-4",
 }: {
   page: number;
   totalPages: number;
   summary: ReactNode;
   onPageChange: (nextPage: number) => void;
+  pageSize?: number;
+  pageSizeOptions?: number[];
+  onPageSizeChange?: (nextSize: number) => void;
+  className?: string;
 }) {
-  if (totalPages <= 1) return null;
+  if (totalPages <= 1 && !onPageSizeChange) return null;
+  if (totalPages <= 0) return null;
 
   const items = getPaginationItems(page, totalPages);
 
   return (
     <nav
       aria-label="Pagination"
-      className="mt-4 flex flex-wrap items-center justify-between gap-3 text-xs text-[var(--ink-muted)] tabular-nums"
+      className={`flex flex-wrap items-center justify-between gap-3 text-xs text-[var(--ink-muted)] tabular-nums ${className}`}
     >
-      <span>{summary}</span>
-      <div className="flex flex-wrap items-center gap-1.5">
-        <Button
-          variant="secondary"
-          size="sm"
-          disabled={page === 0}
-          onClick={() => onPageChange(Math.max(0, page - 1))}
-        >
-          <ChevronLeft className="w-3.5 h-3.5" />
-          Previous
-        </Button>
-
-        <div className="flex items-center gap-1">
-          {items.map((item, idx) =>
-            item === "ellipsis" ? (
-              <span
-                key={`ellipsis-${idx}`}
-                aria-hidden="true"
-                className="px-1.5 text-[var(--ink-muted)] select-none"
-              >
-                …
-              </span>
-            ) : (
-              <button
-                key={item}
-                type="button"
-                aria-label={`Page ${item + 1}`}
-                aria-current={item === page ? "page" : undefined}
-                onClick={() => onPageChange(item)}
-                className={`min-w-[34px] h-[34px] px-2 rounded-[var(--radius-sm)] text-xs font-medium tabular-nums transition-[background-color,color,border-color] duration-150 cursor-pointer ${
-                  item === page
-                    ? "bg-[var(--signal)] text-white border border-[var(--signal)] shadow-[var(--shadow-xs)]"
-                    : "bg-[var(--surface)] text-[var(--ink-secondary)] border border-[var(--border)] hover:bg-[var(--surface-subtle)] hover:text-[var(--ink)]"
-                }`}
-              >
-                {item + 1}
-              </button>
-            )
-          )}
-        </div>
-
-        <Button
-          variant="secondary"
-          size="sm"
-          disabled={page + 1 >= totalPages}
-          onClick={() => onPageChange(Math.min(totalPages - 1, page + 1))}
-        >
-          Next
-          <ChevronRight className="w-3.5 h-3.5" />
-        </Button>
+      <div className="flex flex-wrap items-center gap-3">
+        <span>{summary}</span>
+        {onPageSizeChange && pageSize != null && (
+          <label className="inline-flex items-center gap-1.5 text-[var(--ink-secondary)]">
+            <span>Rows</span>
+            <select
+              aria-label="Rows per page"
+              value={pageSize}
+              onChange={(e) => onPageSizeChange(Number(e.target.value))}
+              className="h-8 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface)] px-2 text-xs text-[var(--ink)] focus:outline-none focus:ring-2 focus:ring-[var(--signal)]/30"
+            >
+              {pageSizeOptions.map((opt) => (
+                <option key={opt} value={opt}>
+                  {opt}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
       </div>
+      {totalPages > 1 && (
+        <div className="flex flex-wrap items-center gap-1.5">
+          <Button
+            variant="secondary"
+            size="sm"
+            disabled={page === 0}
+            onClick={() => onPageChange(Math.max(0, page - 1))}
+          >
+            <ChevronLeft className="w-3.5 h-3.5" />
+            Previous
+          </Button>
+
+          <div className="flex items-center gap-1">
+            {items.map((item, idx) =>
+              item === "ellipsis" ? (
+                <span
+                  key={`ellipsis-${idx}`}
+                  aria-hidden="true"
+                  className="px-1.5 text-[var(--ink-muted)] select-none"
+                >
+                  …
+                </span>
+              ) : (
+                <button
+                  key={item}
+                  type="button"
+                  aria-label={`Page ${item + 1}`}
+                  aria-current={item === page ? "page" : undefined}
+                  onClick={() => onPageChange(item)}
+                  className={`min-w-[34px] h-[34px] px-2 rounded-[var(--radius-sm)] text-xs font-medium tabular-nums transition-[background-color,color,border-color] duration-150 cursor-pointer ${
+                    item === page
+                      ? "bg-[var(--signal)] text-white border border-[var(--signal)] shadow-[var(--shadow-xs)]"
+                      : "bg-[var(--surface)] text-[var(--ink-secondary)] border border-[var(--border)] hover:bg-[var(--surface-subtle)] hover:text-[var(--ink)]"
+                  }`}
+                >
+                  {item + 1}
+                </button>
+              )
+            )}
+          </div>
+
+          <Button
+            variant="secondary"
+            size="sm"
+            disabled={page + 1 >= totalPages}
+            onClick={() => onPageChange(Math.min(totalPages - 1, page + 1))}
+          >
+            Next
+            <ChevronRight className="w-3.5 h-3.5" />
+          </Button>
+        </div>
+      )}
     </nav>
   );
 }

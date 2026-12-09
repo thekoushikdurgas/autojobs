@@ -894,9 +894,9 @@
     "semantic_hash": ""
   },
   "frontend/src/app/__tests__/outreach.test.tsx": {
-    "mtime": 1796785003.266376,
-    "seen": 1796785542.331118,
-    "ast_hash": "28a1aac832460ace4e0530096dc8e48c",
+    "mtime": 1796785726.5896842,
+    "seen": 1796785862.7427607,
+    "ast_hash": "9aa7b3f8cb3a5b8589200ee8d409c4a5",
     "semantic_hash": ""
   },
   "frontend/src/app/__tests__/pages.test.tsx": {
@@ -966,9 +966,9 @@
     "semantic_hash": ""
   },
   "frontend/src/app/outreach/campaigns/page.tsx": {
-    "mtime": 1796785483.0584195,
-    "seen": 1796785542.3345997,
-    "ast_hash": "6cc7e810c81dbf9b7d2c4661f9b9b870",
+    "mtime": 1796785788.292131,
+    "seen": 1796785862.7475164,
+    "ast_hash": "5facb483fb5b4c035e218363d5b8cc3c",
     "semantic_hash": ""
   },
   "frontend/src/app/outreach/followups/page.tsx": {
@@ -983,12 +983,6 @@
     "ast_hash": "178bbebed9ca808a527f7b8fd7d31f9c",
     "semantic_hash": ""
   },
-  "frontend/src/app/outreach/page.tsx": {
-    "mtime": 1796785483.4588597,
-    "seen": 1796785542.3346148,
-    "ast_hash": "ce157aa670286b442e3fc8fb86e306be",
-    "semantic_hash": ""
-  },
   "frontend/src/app/outreach/people/page.tsx": {
     "mtime": 1796785101.2372646,
     "seen": 1796785542.3346193,
@@ -996,9 +990,9 @@
     "semantic_hash": ""
   },
   "frontend/src/app/page.tsx": {
-    "mtime": 1795981297.8180053,
-    "seen": 1796778403.975151,
-    "ast_hash": "4f595ea86779b78756e6667e08f83d67",
+    "mtime": 1796785717.264547,
+    "seen": 1796785862.7488902,
+    "ast_hash": "0e5a383521f8aeaffa872880e217a963",
     "semantic_hash": ""
   },
   "frontend/src/app/register/page.tsx": {
@@ -1104,9 +1098,9 @@
     "semantic_hash": ""
   },
   "frontend/src/components/shell/AppShell.tsx": {
-    "mtime": 1796781988.9719136,
-    "seen": 1796782995.8732688,
-    "ast_hash": "8c1e58108540f6197448114dd1b3dddb",
+    "mtime": 1796785686.2903204,
+    "seen": 1796785862.757743,
+    "ast_hash": "76e9160316cc6d301e02f7470d7be02a",
     "semantic_hash": ""
   },
   "frontend/src/components/ui/DataTable.tsx": {
@@ -1623,6 +1617,12 @@
     "mtime": 1796781983.6931753,
     "seen": 1796782995.8732643,
     "ast_hash": "67dc4a9ae0c18611cc587e162dc01236",
+    "semantic_hash": ""
+  },
+  "frontend/src/components/outreach/OutreachOverviewSection.tsx": {
+    "mtime": 1796785712.3153312,
+    "seen": 1796785862.7573867,
+    "ast_hash": "77091e29676e0be1d05955f74ff5635d",
     "semantic_hash": ""
   },
   "frontend/package-lock.json": {

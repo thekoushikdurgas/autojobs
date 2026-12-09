@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useId, useState } from "react";
 import { Activity, Ban, Mail, Play, RefreshCw, Send, Sparkles, X } from "lucide-react";
+import { Pagination, SortableTh } from "@/components/ui/DataTable";
 import {
   OutreachSignalStrip,
   QuotaMeter,
@@ -22,6 +23,7 @@ import { ApiError } from "@/lib/api";
 import { formatIST } from "@/lib/format";
 import { outreachApi } from "@/lib/outreach-api";
 import type { OutreachAnalytics, OutreachFollowup } from "@/lib/outreach-types";
+import { sortRows, toggleSort, type SortState } from "@/lib/table";
 
 export default function FollowupsAnalyticsPage() {
   const [followups, setFollowups] = useState<OutreachFollowup[]>([]);
@@ -30,6 +32,12 @@ export default function FollowupsAnalyticsPage() {
   const [statusFilter, setStatusFilter] = useState("");
   const [banner, setBanner] = useState<{ tone: "ok" | "danger" | "info"; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [acctSort, setAcctSort] = useState<SortState<"email" | "status" | "quota" | "drafted" | "sent" | "replied" | "failed"> | null>(null);
+  const [acctPage, setAcctPage] = useState(0);
+  const [acctPageSize, setAcctPageSize] = useState(10);
+  const [fuSort, setFuSort] = useState<SortState<"campaign" | "recipient" | "step" | "due" | "status" | "reason"> | null>(null);
+  const [fuPage, setFuPage] = useState(0);
+  const [fuPageSize, setFuPageSize] = useState(25);
   const tableTitleId = useId();
   const acctTableTitleId = useId();
 
@@ -144,7 +152,23 @@ export default function FollowupsAnalyticsPage() {
         ]}
       />
 
-      {Array.isArray(analytics?.accounts) && analytics.accounts.length > 0 && (
+      {Array.isArray(analytics?.accounts) && analytics.accounts.length > 0 && (() => {
+        const sortedAccounts = sortRows(analytics.accounts, acctSort, {
+          email: (a) => a.email_address,
+          status: (a) => a.status,
+          quota: (a) => a.sent_24h,
+          drafted: (a) => a.drafted_count,
+          sent: (a) => a.sent_count,
+          replied: (a) => a.replied_count,
+          failed: (a) => a.failed_count,
+        });
+        const acctTotalPages = Math.max(1, Math.ceil(sortedAccounts.length / acctPageSize));
+        const safeAcctPage = Math.min(acctPage, acctTotalPages - 1);
+        const pagedAccounts = sortedAccounts.slice(
+          safeAcctPage * acctPageSize,
+          (safeAcctPage + 1) * acctPageSize
+        );
+        return (
         <Card className="overflow-hidden mb-6">
           <CardHeader
             title={<span id={acctTableTitleId}>Per-Gmail Account Performance ({analytics.accounts.length})</span>}
@@ -154,17 +178,66 @@ export default function FollowupsAnalyticsPage() {
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b border-[var(--border)] bg-[var(--surface-subtle)] text-left text-xs font-medium text-[var(--ink-secondary)]">
-                  <th scope="col" className="px-4 py-2.5">Gmail Account</th>
-                  <th scope="col" className="px-4 py-2.5">Status</th>
-                  <th scope="col" className="px-4 py-2.5">Daily Quota (24h)</th>
-                  <th scope="col" className="px-4 py-2.5">Drafted / Queued</th>
-                  <th scope="col" className="px-4 py-2.5">Sent Total</th>
-                  <th scope="col" className="px-4 py-2.5">Replies</th>
-                  <th scope="col" className="px-4 py-2.5">Failed</th>
+                  <SortableTh
+                    label="Gmail Account"
+                    direction={acctSort?.key === "email" ? acctSort.direction : null}
+                    onSort={() => {
+                      setAcctSort((s) => toggleSort(s, "email"));
+                      setAcctPage(0);
+                    }}
+                  />
+                  <SortableTh
+                    label="Status"
+                    direction={acctSort?.key === "status" ? acctSort.direction : null}
+                    onSort={() => {
+                      setAcctSort((s) => toggleSort(s, "status"));
+                      setAcctPage(0);
+                    }}
+                  />
+                  <SortableTh
+                    label="Daily Quota (24h)"
+                    direction={acctSort?.key === "quota" ? acctSort.direction : null}
+                    onSort={() => {
+                      setAcctSort((s) => toggleSort(s, "quota"));
+                      setAcctPage(0);
+                    }}
+                  />
+                  <SortableTh
+                    label="Drafted / Queued"
+                    direction={acctSort?.key === "drafted" ? acctSort.direction : null}
+                    onSort={() => {
+                      setAcctSort((s) => toggleSort(s, "drafted"));
+                      setAcctPage(0);
+                    }}
+                  />
+                  <SortableTh
+                    label="Sent Total"
+                    direction={acctSort?.key === "sent" ? acctSort.direction : null}
+                    onSort={() => {
+                      setAcctSort((s) => toggleSort(s, "sent"));
+                      setAcctPage(0);
+                    }}
+                  />
+                  <SortableTh
+                    label="Replies"
+                    direction={acctSort?.key === "replied" ? acctSort.direction : null}
+                    onSort={() => {
+                      setAcctSort((s) => toggleSort(s, "replied"));
+                      setAcctPage(0);
+                    }}
+                  />
+                  <SortableTh
+                    label="Failed"
+                    direction={acctSort?.key === "failed" ? acctSort.direction : null}
+                    onSort={() => {
+                      setAcctSort((s) => toggleSort(s, "failed"));
+                      setAcctPage(0);
+                    }}
+                  />
                 </tr>
               </thead>
               <tbody className="divide-y divide-[var(--border)]">
-                {analytics.accounts.map((a) => (
+                {pagedAccounts.map((a) => (
                   <tr key={a.id} className="hover:bg-[var(--surface-subtle)]/40">
                     <td className="px-4 py-3 font-mono text-xs font-medium text-[var(--ink)]">
                       {a.email_address}
@@ -192,8 +265,24 @@ export default function FollowupsAnalyticsPage() {
               </tbody>
             </table>
           </div>
+          <Pagination
+            page={safeAcctPage}
+            totalPages={acctTotalPages}
+            pageSize={acctPageSize}
+            onPageSizeChange={(next) => {
+              setAcctPageSize(next);
+              setAcctPage(0);
+            }}
+            onPageChange={setAcctPage}
+            summary={`Showing ${safeAcctPage * acctPageSize + 1}–${Math.min(
+              (safeAcctPage + 1) * acctPageSize,
+              sortedAccounts.length
+            )} of ${sortedAccounts.length} accounts`}
+            className="px-4 py-3 border-t border-[var(--border)] bg-[var(--surface-subtle)]/30"
+          />
         </Card>
-      )}
+        );
+      })()}
 
       <Card className="overflow-hidden">
         <CardHeader
@@ -203,7 +292,10 @@ export default function FollowupsAnalyticsPage() {
             <Select
               aria-label="Filter follow-up status"
               value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
+              onChange={(e) => {
+                setStatusFilter(e.target.value);
+                setFuPage(0);
+              }}
               className="w-40 h-9 text-xs"
             >
               <option value="">All statuses</option>
@@ -230,43 +322,101 @@ export default function FollowupsAnalyticsPage() {
             title="No follow-ups scheduled yet"
             description="Follow-ups are scheduled automatically after initial outreach delivery."
           />
-        ) : (
+        ) : (() => {
+          const sortedFollowups = sortRows(followups, fuSort, {
+            campaign: (f) => f.campaign_name || `Campaign #${f.campaign_id}`,
+            recipient: (f) => f.recipient_name || f.recipient_email,
+            step: (f) => f.sequence_step,
+            due: (f) => f.due_at,
+            status: (f) => f.status,
+            reason: (f) => f.stop_reason || "",
+          });
+          const fuTotalPages = Math.max(1, Math.ceil(sortedFollowups.length / fuPageSize));
+          const safeFuPage = Math.min(fuPage, fuTotalPages - 1);
+          const pagedFollowups = sortedFollowups.slice(
+            safeFuPage * fuPageSize,
+            (safeFuPage + 1) * fuPageSize
+          );
+          return (
+          <>
           <div tabIndex={0} role="region" aria-labelledby={tableTitleId} className="responsive-table-wrap">
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b border-[var(--border)] bg-[var(--surface-subtle)] text-left text-xs font-medium text-[var(--ink-secondary)]">
-                  <th scope="col" className="px-4 py-2.5">Campaign</th>
-                  <th scope="col" className="px-4 py-2.5">Recipient</th>
-                  <th scope="col" className="px-4 py-2.5">Step</th>
-                  <th scope="col" className="px-4 py-2.5">Due (IST)</th>
-                  <th scope="col" className="px-4 py-2.5">Status</th>
-                  <th scope="col" className="px-4 py-2.5">Stop / Reason</th>
-                  <th scope="col" className="px-4 py-2.5 text-right">Action</th>
+                  <SortableTh
+                    label="Campaign"
+                    direction={fuSort?.key === "campaign" ? fuSort.direction : null}
+                    onSort={() => {
+                      setFuSort((s) => toggleSort(s, "campaign"));
+                      setFuPage(0);
+                    }}
+                  />
+                  <SortableTh
+                    label="Recipient"
+                    direction={fuSort?.key === "recipient" ? fuSort.direction : null}
+                    onSort={() => {
+                      setFuSort((s) => toggleSort(s, "recipient"));
+                      setFuPage(0);
+                    }}
+                  />
+                  <SortableTh
+                    label="Step"
+                    direction={fuSort?.key === "step" ? fuSort.direction : null}
+                    onSort={() => {
+                      setFuSort((s) => toggleSort(s, "step"));
+                      setFuPage(0);
+                    }}
+                  />
+                  <SortableTh
+                    label="Due (IST)"
+                    direction={fuSort?.key === "due" ? fuSort.direction : null}
+                    onSort={() => {
+                      setFuSort((s) => toggleSort(s, "due"));
+                      setFuPage(0);
+                    }}
+                  />
+                  <SortableTh
+                    label="Status"
+                    direction={fuSort?.key === "status" ? fuSort.direction : null}
+                    onSort={() => {
+                      setFuSort((s) => toggleSort(s, "status"));
+                      setFuPage(0);
+                    }}
+                  />
+                  <SortableTh
+                    label="Stop / Reason"
+                    direction={fuSort?.key === "reason" ? fuSort.direction : null}
+                    onSort={() => {
+                      setFuSort((s) => toggleSort(s, "reason"));
+                      setFuPage(0);
+                    }}
+                  />
+                  <th scope="col" className="px-4 py-3 font-medium text-right">Action</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[var(--border)]">
-                {followups.map((f) => (
+                {pagedFollowups.map((f) => (
                   <tr key={f.id} className="hover:bg-[var(--surface-subtle)]/40">
-                    <td className="px-4 py-2.5">
+                    <td className="px-4 py-3">
                       <Link href={`/outreach/campaigns/${f.campaign_id}`} className="text-[var(--signal)] hover:underline font-medium">
                         {f.campaign_name || `Campaign #${f.campaign_id}`}
                       </Link>
                     </td>
-                    <td className="px-4 py-2.5">
+                    <td className="px-4 py-3">
                       <div className="font-medium text-[var(--ink)]">{f.recipient_name || f.recipient_email}</div>
                       <div className="text-xs font-mono text-[var(--ink-muted)]">{f.recipient_email}</div>
                     </td>
-                    <td className="px-4 py-2.5 font-mono text-xs">
+                    <td className="px-4 py-3 font-mono text-xs">
                       <span className="px-2 py-0.5 rounded bg-[var(--surface-subtle)] text-[var(--ink-secondary)]">
                         Step {f.sequence_step}
                       </span>
                     </td>
-                    <td className="px-4 py-2.5 font-mono text-xs text-[var(--ink-muted)] tabular-nums">
+                    <td className="px-4 py-3 font-mono text-xs text-[var(--ink-muted)] tabular-nums">
                       {formatIST(f.due_at)}
                     </td>
-                    <td className="px-4 py-2.5"><StatusPill status={f.status} /></td>
-                    <td className="px-4 py-2.5 text-xs text-[var(--ink-muted)]">{f.stop_reason || "—"}</td>
-                    <td className="px-4 py-2.5 text-right">
+                    <td className="px-4 py-3"><StatusPill status={f.status} /></td>
+                    <td className="px-4 py-3 text-xs text-[var(--ink-muted)]">{f.stop_reason || "—"}</td>
+                    <td className="px-4 py-3 text-right">
                       {["planned", "due", "needs_approval", "queued"].includes(f.status) && (
                         <Button
                           type="button"
@@ -287,7 +437,24 @@ export default function FollowupsAnalyticsPage() {
               </tbody>
             </table>
           </div>
-        )}
+          <Pagination
+            page={safeFuPage}
+            totalPages={fuTotalPages}
+            pageSize={fuPageSize}
+            onPageSizeChange={(next) => {
+              setFuPageSize(next);
+              setFuPage(0);
+            }}
+            onPageChange={setFuPage}
+            summary={`Showing ${safeFuPage * fuPageSize + 1}–${Math.min(
+              (safeFuPage + 1) * fuPageSize,
+              sortedFollowups.length
+            )} of ${sortedFollowups.length} follow-ups`}
+            className="px-4 py-3 border-t border-[var(--border)] bg-[var(--surface-subtle)]/30"
+          />
+          </>
+          );
+        })()}
       </Card>
     </AppShell>
   );

@@ -1,17 +1,17 @@
 # Graph Report - Autojobs  (2026-12-09)
 
 ## Corpus Check
-- 270 files · ~260,781 words
+- 270 files · ~260,892 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 26 file(s) not represented in the graph (top: (none) 10, .tex 5, .example 3)
 
 ## Summary
-- 3671 nodes · 10605 edges · 198 communities (161 shown, 37 thin omitted)
+- 3671 nodes · 10603 edges · 199 communities (161 shown, 38 thin omitted)
 - Extraction: 91% EXTRACTED · 9% INFERRED · 0% AMBIGUOUS · INFERRED: 938 edges (avg confidence: 0.94)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `22a11a44`
+- Built from commit: `9c507dc5`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -135,6 +135,7 @@
 - Autojobs project analysis
 - 2. Test layers
 - 5. Agent-specific requirements
+- HistoryInner
 - next.config.ts
 - scripts
 - 5. Product areas
@@ -198,14 +199,16 @@
 2. `utcnow()` - 112 edges
 3. `JobPosting` - 90 edges
 4. `Company` - 76 edges
-5. `Button()` - 60 edges
-6. `apiFetch()` - 58 edges
+5. `apiFetch()` - 58 edges
+6. `Button()` - 58 edges
 7. `ResumeProfile` - 56 edges
 8. `StatusBanner()` - 56 edges
 9. `Base` - 52 edges
 10. `Card()` - 52 edges
 
 ## Surprising Connections (you probably didn't know these)
+- `Step 1 — Upgrade Data Fetching on `/` (`frontend/src/app/page.tsx`)` --references--> `OverviewPage()`  [INFERRED]
+  docs/cursor_autojobs_project_analysis.md → frontend/src/app/page.tsx
 - `Step 1 — Fix PDF Creation & Shared Storage (Foundation)` --references--> `TailoringRunModel`  [INFERRED]
   docs/cursor_autojobs_project_analysis.md → backend/app/models/forge.py
 - `Step 3 — Expose Tailoring Status on `GET /api/v1/jobs` (`backend/app/api/jobs.py`)` --references--> `TailoringRunModel`  [INFERRED]
@@ -214,13 +217,11 @@
   docs/cursor_autojobs_project_analysis.md → backend/app/models/forge.py
 - `Step 2 — Properly Hydrate Full Scraped Job Details on Selection` --references--> `JobDetail`  [INFERRED]
   docs/cursor_autojobs_project_analysis.md → frontend/src/lib/types.ts
-- `Task 5 (Phase 4 & 5): Job Referral Weekly/30-Day Engine, Thread-Aware Follow-Ups & Reply Intelligence` --references--> `OpenAICompatibleClient`  [INFERRED]
-  docs/superpowers/plans/2026-12-09-outreach-referral-plan.md → backend/app/forge/llm_client.py
 
 ## Import Cycles
 - None detected.
 
-## Communities (198 total, 37 thin omitted)
+## Communities (199 total, 38 thin omitted)
 
 ### Community 0 - "parser.py"
 Cohesion: 0.06
@@ -243,12 +244,12 @@ Cohesion: 0.10
 Nodes (27): compute_content_hash(), compute_job_fingerprint(), compute_listing_hash(), detect_work_mode(), extract_experience_bounds(), extract_skills_from_text(), normalize_text(), NormalizedJob (+19 more)
 
 ### Community 5 - "StatusBanner"
-Cohesion: 0.09
-Nodes (44): MOCK_CAMPAIGN, MOCK_USER, mockedApiFetch, OutreachTabItem, OutreachTabs(), QuotaMeter(), SignalMetricItem, VALUE_TONE_CLASSES (+36 more)
+Cohesion: 0.11
+Nodes (35): mailApi, outreachApi, CompanyDomain, ContactEmailItem, ContactTimelineItem, ContactTimelineResponse, EmailAccount, EmailAttachment (+27 more)
 
 ### Community 6 - "Button"
-Cohesion: 0.12
-Nodes (31): JobDetailPage(), parseWeights(), CampaignDetailPage(), CampaignsListPage(), FollowupsAnalyticsPage(), InboxIntelligencePage(), OutreachOverviewPage(), OverviewPage() (+23 more)
+Cohesion: 0.11
+Nodes (38): JobDetailPage(), parseWeights(), CampaignDetailPage(), CampaignsListPage(), FollowupsAnalyticsPage(), InboxIntelligencePage(), OverviewPage(), ThinkingPage() (+30 more)
 
 ### Community 7 - "test_forge_core.py"
 Cohesion: 0.10
@@ -267,12 +268,12 @@ Cohesion: 0.08
 Nodes (50): EmailMessage, EmailSyncState, EmailThread, Base, ensure_utc(), TimestampMixin, utcnow(), TelegramCommandLog (+42 more)
 
 ### Community 11 - "companies/[id]/page.tsx"
-Cohesion: 0.06
-Nodes (36): metadata, RootLayout(), LoginPage(), RegisterPage(), isSettingsTab(), SETTINGS_TABS, SettingsPage(), handleRescore() (+28 more)
+Cohesion: 0.05
+Nodes (49): handleCheckNow(), handleConfirmDelete(), CompaniesPage(), handleBulkCheckNow(), handleBulkSetEnabled(), handleCheckNow(), handleCreate(), handleImport() (+41 more)
 
 ### Community 12 - "forge-types.ts"
 Cohesion: 0.05
-Nodes (66): STATUSES, arrayBufferToBase64(), buildScrapedJDText(), handleResumeUpload(), NewTailoringPage(), LeftTab, TailorRunWorkbenchPage(), WorkbenchInner() (+58 more)
+Nodes (65): STATUSES, LeftTab, TailorRunWorkbenchPage(), WorkbenchInner(), STAGE_LABELS, GitHistoryDrawer(), ResumeSheetPreview(), ScoreRing() (+57 more)
 
 ### Community 13 - "jobs.py"
 Cohesion: 0.09
@@ -288,7 +289,7 @@ Nodes (35): api_get_settings(), api_update_settings(), build_settings_response()
 
 ### Community 16 - "pages.test.tsx"
 Cohesion: 0.06
-Nodes (46): TailorHistoryPage(), currentSearchParams, MOCK_ADMIN, MockApiError, mockedApiFetch, mockedForge, routerPushMock, routerReplaceMock (+38 more)
+Nodes (45): currentSearchParams, MOCK_ADMIN, MockApiError, mockedApiFetch, mockedForge, routerPushMock, routerReplaceMock, companyHasLiveError() (+37 more)
 
 ### Community 17 - "Outreach module — product analysis and V1 blueprint"
 Cohesion: 0.04
@@ -311,8 +312,8 @@ Cohesion: 0.05
 Nodes (38): 10. Initial deployment, 11. MVP acceptance criteria, 12. Risks and constraints, 13. Open implementation decisions, 14. V1 delivery phases, 15. Final product definition, 1. Product summary, 2. Product goals (+30 more)
 
 ### Community 22 - "apiFetch"
-Cohesion: 0.09
-Nodes (60): ADAPTER_OPTIONS, CompanyDetailPage(), handleCheckNow(), handleConfirmDelete(), handleExportSelectedRuns(), formatIntervalSeconds(), formatNextRunRelative(), RunSortKey (+52 more)
+Cohesion: 0.13
+Nodes (42): ADAPTER_OPTIONS, CompanyDetailPage(), handleExportSelectedRuns(), formatIntervalSeconds(), formatNextRunRelative(), RunSortKey, handleDownloadSampleCsv(), handleExportSelected() (+34 more)
 
 ### Community 23 - "forge_tasks.py"
 Cohesion: 0.07
@@ -403,8 +404,8 @@ Cohesion: 0.24
 Nodes (11): get_job_detail(), list_jobs(), CompanyCreateRequest, CompanyUpdateRequest, JobDetailResponse, JobEventResponse, JobListItem, JobMatchSummary (+3 more)
 
 ### Community 46 - "PeoplePage"
-Cohesion: 0.12
-Nodes (6): NewCampaignPage(), domainFromEmail(), initialsOf(), PeoplePage(), controlClasses(), Textarea()
+Cohesion: 0.08
+Nodes (13): NewCampaignPage(), domainFromEmail(), initialsOf(), PeoplePage(), arrayBufferToBase64(), buildScrapedJDText(), NewTailoringInner(), clearScrapedJob() (+5 more)
 
 ### Community 47 - "Failed companies report"
 Cohesion: 0.08
@@ -869,13 +870,13 @@ Nodes (6): reset_memory_rate_limiter(), enqueue_job_notification_if_eligible(), 
 ## Knowledge Gaps
 - **2 isolated node(s):** `DEBIAN_FRONTEND`, `autojobs-backend`
   These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 1658 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
-- **37 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
+- **38 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
 - **Why does `1. Deep Analysis of `<form>` in `frontend/src/app/tailor/new/page.tsx`` connect `2. Step-by-Step Plan (Broken into Small Tasks)` to `forge-types.ts`, `JobPosting`, `_resolve_inputs`, `Autojobs project analysis`?**
-  _High betweenness centrality (0.126) - this node is a cross-community bridge._
+  _High betweenness centrality (0.137) - this node is a cross-community bridge._
 - **Are the 143 inferred relationships involving `User` (e.g. with `me()` and `_set_session_cookie()`) actually correct?**
   _`User` has 143 INFERRED edges - model-reasoned connections that need verification._
 - **What connects `DEBIAN_FRONTEND`, `autojobs-backend` to the rest of the system?**
@@ -883,7 +884,7 @@ _Questions this graph is uniquely positioned to answer:_
 - **Should `parser.py` be split into smaller, more focused modules?**
   _Cohesion score 0.05742821473158552 - nodes in this community are weakly interconnected._
 - **Why does `JobDetail` connect `forge-types.ts` to `pages.test.tsx`, `2. Step-by-Step Plan (Broken into Small Tasks)`, `Button`?**
-  _High betweenness centrality (0.115) - this node is a cross-community bridge._
+  _High betweenness centrality (0.123) - this node is a cross-community bridge._
 - **Are the 41 inferred relationships involving `JobPosting` (e.g. with `api_list_runs()` and `api_tailor_matched_jobs()`) actually correct?**
   _`JobPosting` has 41 INFERRED edges - model-reasoned connections that need verification._
 - **Should `api/forge.py` be split into smaller, more focused modules?**

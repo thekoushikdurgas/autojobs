@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Check, Download, Mail, RefreshCw, X } from "lucide-react";
+import { Pagination, SortableTh } from "@/components/ui/DataTable";
 import { OutreachTabs } from "@/components/outreach/OutreachPrimitives";
 import { AppShell } from "@/components/shell/AppShell";
 import {
@@ -18,6 +19,7 @@ import {
 import { ApiError } from "@/lib/api";
 import { formatIST } from "@/lib/format";
 import { mailApi } from "@/lib/outreach-api";
+import { sortRows, toggleSort, type SortState } from "@/lib/table";
 import type {
   EmailAccount,
   EmailFolderSummary,
@@ -39,9 +41,14 @@ export default function InboxIntelligencePage() {
   const [folderFilter, setFolderFilter] = useState<string>("");
   const [category, setCategory] = useState("");
   const [search, setSearch] = useState("");
-  const [hasMore, setHasMore] = useState(false);
+  const [threadSort, setThreadSort] = useState<"recent" | "messages" | "subject">("recent");
+  const [threadsPage, setThreadsPage] = useState(0);
+  const [threadsPageSize, setThreadsPageSize] = useState(50);
+  const [hasMoreThreads, setHasMoreThreads] = useState(false);
+  const [linksSort, setLinksSort] = useState<SortState<"subject" | "sender" | "company" | "reason"> | null>(null);
+  const [linksPage, setLinksPage] = useState(0);
+  const [linksPageSize, setLinksPageSize] = useState(25);
   const [loading, setLoading] = useState(true);
-  const [loadingMore, setLoadingMore] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [banner, setBanner] = useState<{ tone: "ok" | "danger" | "info"; text: string } | null>(null);
   const syncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -63,13 +70,13 @@ export default function InboxIntelligencePage() {
         folder_name: folderFilter || undefined,
         category: category || undefined,
         q: search || undefined,
-        limit: 50,
-        offset: 0,
+        limit: threadsPageSize,
+        offset: threadsPage * threadsPageSize,
       }),
       mailApi.listAssociations({
         review_status: "pending_review",
         account_id: acctId,
-        limit: 100,
+        limit: 200,
       }),
     ]);
     const errors: string[] = [];
@@ -82,9 +89,9 @@ export default function InboxIntelligencePage() {
     }
 
     if (thsRes.status === "fulfilled") {
-      const ths = thsRes.value;
+      const ths = Array.isArray(thsRes.value) ? thsRes.value : [];
       setThreads(ths);
-      setHasMore(ths.length === 50);
+      setHasMoreThreads(ths.length === threadsPageSize);
       if (ths.length > 0 && (selectedThreadId === null || !ths.some((t) => t.id === selectedThreadId))) {
         setSelectedThreadId(ths[0].id);
       } else if (ths.length === 0) {
@@ -94,7 +101,7 @@ export default function InboxIntelligencePage() {
       errors.push(thsRes.reason instanceof ApiError ? thsRes.reason.message : "threads");
     }
 
-    if (assocsRes.status === "fulfilled") setPendingLinks(assocsRes.value);
+    if (assocsRes.status === "fulfilled") setPendingLinks(Array.isArray(assocsRes.value) ? assocsRes.value : []);
     else errors.push(assocsRes.reason instanceof ApiError ? assocsRes.reason.message : "associations");
 
     if (errors.length > 0) {
@@ -104,29 +111,7 @@ export default function InboxIntelligencePage() {
       });
     }
     setLoading(false);
-  }, [accountFilter, folderFilter, category, search, selectedThreadId]);
-
-  async function handleLoadMore() {
-    const acctId = accountFilter ? Number(accountFilter) : undefined;
-    setLoadingMore(true);
-    try {
-      const more = await mailApi.listThreads({
-        account_id: acctId,
-        folder_name: folderFilter || undefined,
-        category: category || undefined,
-        q: search || undefined,
-        limit: 50,
-        offset: threads.length,
-      });
-      setThreads((prev) => {
-        const seen = new Set(prev.map((x) => x.id));
-        return [...prev, ...more.filter((x) => !seen.has(x.id))];
-      });
-      setHasMore(more.length === 50);
-    } finally {
-      setLoadingMore(false);
-    }
-  }
+  }, [accountFilter, folderFilter, category, search, selectedThreadId, threadsPage, threadsPageSize]);
 
   useEffect(() => {
     void load();
@@ -287,58 +272,133 @@ export default function InboxIntelligencePage() {
               title="No ambiguous email links to review"
               description="Only job-relevant messages with uncertain company or job matches enter this review queue."
             />
-          ) : (
-            <div className="divide-y divide-[var(--border)]">
-              {pendingLinks.map((assoc) => (
-                <div key={assoc.id} className="p-4 flex flex-col md:flex-row md:items-center justify-between gap-3 text-xs hover:bg-[var(--surface-subtle)]/35">
-                  <div className="space-y-1 min-w-0">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-medium text-[var(--ink)]">{assoc.email_subject || "(no subject)"}</span>
-                      {assoc.account_email && (
-                        <span className="px-1.5 py-0.5 rounded bg-[var(--surface-subtle)] border border-[var(--border)] font-mono text-[10px] text-[var(--ink-muted)]">
-                          {assoc.account_email}
-                        </span>
-                      )}
-                    </div>
-                    <div className="text-[var(--ink-muted)]">
-                      From <span className="font-mono">{assoc.from_email}</span> • {assoc.company_name || "Unmatched domain"} →{" "}
-                      <strong className="text-[var(--ink-secondary)]">
-                        {assoc.job_title_snapshot ||
-                          (assoc.job_posting_id ? `Job #${assoc.job_posting_id}` : "Needs company/job mapping")}
-                      </strong>{" "}
-                      ({assoc.match_reason})
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-2 shrink-0">
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="primary"
-                      onClick={async () => {
-                        await mailApi.reviewAssociation(assoc.id, "verify", assoc.job_posting_id);
-                        await load();
+          ) : (() => {
+            const sortedLinks = sortRows(pendingLinks, linksSort, {
+              subject: (a) => a.email_subject || "(no subject)",
+              sender: (a) => a.from_email,
+              company: (a) => a.company_name || a.job_title_snapshot || "",
+              reason: (a) => a.match_reason,
+            });
+            const linksTotalPages = Math.max(1, Math.ceil(sortedLinks.length / linksPageSize));
+            const safeLinksPage = Math.min(linksPage, linksTotalPages - 1);
+            const pagedLinks = sortedLinks.slice(
+              safeLinksPage * linksPageSize,
+              (safeLinksPage + 1) * linksPageSize
+            );
+            return (
+            <>
+            <div tabIndex={0} role="region" aria-label="Ambiguous email job associations" className="responsive-table-wrap">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="border-b border-[var(--border)] bg-[var(--surface-subtle)] text-left text-xs font-medium text-[var(--ink-secondary)]">
+                    <SortableTh
+                      label="Subject"
+                      direction={linksSort?.key === "subject" ? linksSort.direction : null}
+                      onSort={() => {
+                        setLinksSort((s) => toggleSort(s, "subject"));
+                        setLinksPage(0);
                       }}
-                    >
-                      <Check className="w-3.5 h-3.5" aria-hidden="true" />
-                      Confirm link
-                    </Button>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="ghost"
-                      onClick={async () => {
-                        await mailApi.reviewAssociation(assoc.id, "reject");
-                        await load();
+                    />
+                    <SortableTh
+                      label="Sender"
+                      direction={linksSort?.key === "sender" ? linksSort.direction : null}
+                      onSort={() => {
+                        setLinksSort((s) => toggleSort(s, "sender"));
+                        setLinksPage(0);
                       }}
-                    >
-                      <X className="w-3.5 h-3.5" aria-hidden="true" />
-                      Dismiss
-                    </Button>
-                  </div>
-                </div>
-              ))}
+                    />
+                    <SortableTh
+                      label="Company / Job"
+                      direction={linksSort?.key === "company" ? linksSort.direction : null}
+                      onSort={() => {
+                        setLinksSort((s) => toggleSort(s, "company"));
+                        setLinksPage(0);
+                      }}
+                    />
+                    <SortableTh
+                      label="Match Reason"
+                      direction={linksSort?.key === "reason" ? linksSort.direction : null}
+                      onSort={() => {
+                        setLinksSort((s) => toggleSort(s, "reason"));
+                        setLinksPage(0);
+                      }}
+                    />
+                    <th scope="col" className="px-4 py-3 font-medium text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[var(--border)] text-xs">
+                  {pagedLinks.map((assoc) => (
+                    <tr key={assoc.id} className="hover:bg-[var(--surface-subtle)]/35">
+                      <td className="px-4 py-3 min-w-0">
+                        <div className="font-medium text-[var(--ink)]">{assoc.email_subject || "(no subject)"}</div>
+                        {assoc.account_email && (
+                          <span className="mt-1 inline-block px-1.5 py-0.5 rounded bg-[var(--surface-subtle)] border border-[var(--border)] font-mono text-[10px] text-[var(--ink-muted)]">
+                            {assoc.account_email}
+                          </span>
+                        )}
+                      </td>
+                      <td className="px-4 py-3 font-mono text-[var(--ink-secondary)]">
+                        {assoc.from_email}
+                      </td>
+                      <td className="px-4 py-3">
+                        <div className="text-[var(--ink-muted)]">{assoc.company_name || "Unmatched domain"}</div>
+                        <div className="font-semibold text-[var(--ink-secondary)]">
+                          {assoc.job_title_snapshot ||
+                            (assoc.job_posting_id ? `Job #${assoc.job_posting_id}` : "Needs company/job mapping")}
+                        </div>
+                      </td>
+                      <td className="px-4 py-3 text-[var(--ink-muted)]">{assoc.match_reason}</td>
+                      <td className="px-4 py-3 text-right whitespace-nowrap">
+                        <div className="inline-flex items-center gap-2">
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="primary"
+                            onClick={async () => {
+                              await mailApi.reviewAssociation(assoc.id, "verify", assoc.job_posting_id);
+                              await load();
+                            }}
+                          >
+                            <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                            Confirm link
+                          </Button>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="ghost"
+                            onClick={async () => {
+                              await mailApi.reviewAssociation(assoc.id, "reject");
+                              await load();
+                            }}
+                          >
+                            <X className="w-3.5 h-3.5" aria-hidden="true" />
+                            Dismiss
+                          </Button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
-          )}
+            <Pagination
+              page={safeLinksPage}
+              totalPages={linksTotalPages}
+              pageSize={linksPageSize}
+              onPageSizeChange={(next) => {
+                setLinksPageSize(next);
+                setLinksPage(0);
+              }}
+              onPageChange={setLinksPage}
+              summary={`Showing ${safeLinksPage * linksPageSize + 1}–${Math.min(
+                (safeLinksPage + 1) * linksPageSize,
+                sortedLinks.length
+              )} of ${sortedLinks.length} links`}
+              className="px-4 py-3 border-t border-[var(--border)] bg-[var(--surface-subtle)]/30"
+            />
+            </>
+            );
+          })()}
         </Card>
       )}
 
@@ -353,17 +413,24 @@ export default function InboxIntelligencePage() {
                   type="search"
                   aria-label="Search threads"
                   value={search}
-                  onChange={(e) => setSearch(e.target.value)}
+                  onChange={(e) => {
+                    setSearch(e.target.value);
+                    setThreadsPage(0);
+                  }}
                   placeholder="Search subject, sender, or snippet…"
                   className="h-9 text-xs"
                 />
               </div>
-              <Select
-                aria-label="Filter by email category"
-                value={category}
-                onChange={(e) => setCategory(e.target.value)}
-                className="h-9 text-xs"
-              >
+              <div className="grid grid-cols-2 gap-2">
+                <Select
+                  aria-label="Filter by email category"
+                  value={category}
+                  onChange={(e) => {
+                    setCategory(e.target.value);
+                    setThreadsPage(0);
+                  }}
+                  className="h-9 text-xs"
+                >
                 <option value="">All categories</option>
                 <option value="offer">Offers</option>
                 <option value="interview_invitation">Interview invites</option>
@@ -376,6 +443,17 @@ export default function InboxIntelligencePage() {
                 <option value="auto_reply">Auto-replies</option>
                 <option value="generic">General</option>
               </Select>
+                <Select
+                  aria-label="Sort threads"
+                  value={threadSort}
+                  onChange={(e) => setThreadSort(e.target.value as "recent" | "messages" | "subject")}
+                  className="h-9 text-xs"
+                >
+                  <option value="recent">Sort: Most recent</option>
+                  <option value="messages">Sort: Most messages</option>
+                  <option value="subject">Sort: Subject A–Z</option>
+                </Select>
+              </div>
             </div>
             <div className="divide-y divide-[var(--border)] max-h-[640px] overflow-y-auto">
               {loading && threads.length === 0 ? (
@@ -390,7 +468,18 @@ export default function InboxIntelligencePage() {
               ) : threads.length === 0 ? (
                 <EmptyState title="No synced threads" description="Connect Gmail in Settings and click Sync Gmail Now." />
               ) : (
-                threads.map((t) => (
+                sortRows(
+                  threads,
+                  threadSort === "messages"
+                    ? { key: "messages", direction: "desc" }
+                    : threadSort === "subject"
+                      ? { key: "subject", direction: "asc" }
+                      : null,
+                  {
+                    messages: (t) => t.message_count,
+                    subject: (t) => t.subject,
+                  }
+                ).map((t) => (
                   <button
                     key={t.id}
                     type="button"
@@ -438,18 +527,22 @@ export default function InboxIntelligencePage() {
                 ))
               )}
             </div>
-            {hasMore && (
-              <div className="p-3 border-t border-[var(--border)] flex justify-center">
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="secondary"
-                  disabled={loadingMore}
-                  onClick={() => void handleLoadMore()}
-                >
-                  {loadingMore ? "Loading…" : "Load 50 more threads"}
-                </Button>
-              </div>
+            {threads.length > 0 && (
+              <Pagination
+                page={threadsPage}
+                totalPages={hasMoreThreads ? threadsPage + 2 : threadsPage + 1}
+                pageSize={threadsPageSize}
+                pageSizeOptions={[25, 50, 100]}
+                onPageSizeChange={(next) => {
+                  setThreadsPageSize(next);
+                  setThreadsPage(0);
+                }}
+                onPageChange={setThreadsPage}
+                summary={`Showing ${threadsPage * threadsPageSize + 1}–${
+                  threadsPage * threadsPageSize + threads.length
+                }`}
+                className="p-3 border-t border-[var(--border)] bg-[var(--surface-subtle)]/30"
+              />
             )}
           </Card>
 

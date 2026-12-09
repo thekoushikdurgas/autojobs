@@ -19,6 +19,7 @@ import {
   OutreachTabs,
   QuotaMeter,
 } from "@/components/outreach/OutreachPrimitives";
+import { Pagination, SortableTh } from "@/components/ui/DataTable";
 import { AppShell } from "@/components/shell/AppShell";
 import { ConfirmDialog } from "@/components/ui/overlays";
 import {
@@ -36,6 +37,7 @@ import {
 import { ApiError } from "@/lib/api";
 import { formatIST } from "@/lib/format";
 import { outreachApi } from "@/lib/outreach-api";
+import { sortRows, toggleSort, type SortState } from "@/lib/table";
 import type {
   OutreachAuditLog,
   OutreachCampaign,
@@ -70,6 +72,12 @@ export default function CampaignDetailPage() {
   const [banner, setBanner] = useState<{ tone: "ok" | "danger" | "info"; text: string } | null>(null);
   const [confirmCancel, setConfirmCancel] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [jobsSort, setJobsSort] = useState<SortState<"company" | "role" | "score" | "status" | "reason"> | null>(null);
+  const [jobsPage, setJobsPage] = useState(0);
+  const [jobsPageSize, setJobsPageSize] = useState(25);
+  const [recSort, setRecSort] = useState<SortState<"employee" | "job" | "status" | "contacted" | "reply"> | null>(null);
+  const [recPage, setRecPage] = useState(0);
+  const [recPageSize, setRecPageSize] = useState(25);
   const tableTitleId = useId();
 
   const load = useCallback(async () => {
@@ -575,7 +583,21 @@ export default function CampaignDetailPage() {
           )}
 
           {/* Tab 2: Qualifying Jobs */}
-          {tab === "jobs" && (
+          {tab === "jobs" && (() => {
+            const sortedMatches = sortRows(matches, jobsSort, {
+              company: (jm) => jm.company_name_snapshot,
+              role: (jm) => jm.job_title_snapshot,
+              score: (jm) => jm.match_score,
+              status: (jm) => jm.eligibility_status,
+              reason: (jm) => jm.ineligibility_reason || "Qualified",
+            });
+            const jobsTotalPages = Math.max(1, Math.ceil(sortedMatches.length / jobsPageSize));
+            const safeJobsPage = Math.min(jobsPage, jobsTotalPages - 1);
+            const pagedMatches = sortedMatches.slice(
+              safeJobsPage * jobsPageSize,
+              (safeJobsPage + 1) * jobsPageSize
+            );
+            return (
             <Card className="overflow-hidden">
               <CardHeader
                 title={<span id={tableTitleId}>Evaluated Jobs ({matches.length})</span>}
@@ -584,23 +606,59 @@ export default function CampaignDetailPage() {
               {matches.length === 0 ? (
                 <EmptyState title="No jobs evaluated yet" />
               ) : (
+                <>
                 <div tabIndex={0} role="region" aria-labelledby={tableTitleId} className="responsive-table-wrap">
                   <table className="w-full text-sm">
                     <thead>
                       <tr className="border-b border-[var(--border)] bg-[var(--surface-subtle)] text-left text-xs font-medium text-[var(--ink-secondary)]">
-                        <th scope="col" className="px-4 py-2.5">Company</th>
-                        <th scope="col" className="px-4 py-2.5">Role</th>
-                        <th scope="col" className="px-4 py-2.5">Match Score</th>
-                        <th scope="col" className="px-4 py-2.5">Status</th>
-                        <th scope="col" className="px-4 py-2.5">Reason</th>
-                        <th scope="col" className="px-4 py-2.5 text-right">Action</th>
+                        <SortableTh
+                          label="Company"
+                          direction={jobsSort?.key === "company" ? jobsSort.direction : null}
+                          onSort={() => {
+                            setJobsSort((s) => toggleSort(s, "company"));
+                            setJobsPage(0);
+                          }}
+                        />
+                        <SortableTh
+                          label="Role"
+                          direction={jobsSort?.key === "role" ? jobsSort.direction : null}
+                          onSort={() => {
+                            setJobsSort((s) => toggleSort(s, "role"));
+                            setJobsPage(0);
+                          }}
+                        />
+                        <SortableTh
+                          label="Match Score"
+                          direction={jobsSort?.key === "score" ? jobsSort.direction : null}
+                          onSort={() => {
+                            setJobsSort((s) => toggleSort(s, "score"));
+                            setJobsPage(0);
+                          }}
+                        />
+                        <SortableTh
+                          label="Status"
+                          direction={jobsSort?.key === "status" ? jobsSort.direction : null}
+                          onSort={() => {
+                            setJobsSort((s) => toggleSort(s, "status"));
+                            setJobsPage(0);
+                          }}
+                        />
+                        <SortableTh
+                          label="Reason"
+                          direction={jobsSort?.key === "reason" ? jobsSort.direction : null}
+                          onSort={() => {
+                            setJobsSort((s) => toggleSort(s, "reason"));
+                            setJobsPage(0);
+                          }}
+                        />
+                        <th scope="col" className="px-4 py-3 font-medium text-right">Action</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[var(--border)]">
-                      {matches.map((jm) => (
-                        <tr key={jm.id}>
-                          <td className="px-4 py-2.5 font-medium">{jm.company_name_snapshot}</td>
-                          <td className="px-4 py-2.5">
+                      {pagedMatches.map((jm) => (
+                        <tr key={jm.id} className="hover:bg-[var(--surface-subtle)]/40">
+                          <td className="px-4 py-3 font-medium">{jm.company_name_snapshot}</td>
+                          <td className="px-4 py-3">
                             {jm.job_posting_id ? (
                               <Link href={`/jobs/${jm.job_posting_id}`} className="text-[var(--signal)] hover:underline">
                                 {jm.job_title_snapshot}
@@ -609,12 +667,12 @@ export default function CampaignDetailPage() {
                               jm.job_title_snapshot
                             )}
                           </td>
-                          <td className="px-4 py-2.5 font-mono tabular-nums">{jm.match_score.toFixed(1)}%</td>
-                          <td className="px-4 py-2.5">
+                          <td className="px-4 py-3 font-mono tabular-nums">{jm.match_score.toFixed(1)}%</td>
+                          <td className="px-4 py-3">
                             <StatusPill status={jm.eligibility_status === "eligible" ? "active" : "paused"} label={jm.eligibility_status} />
                           </td>
-                          <td className="px-4 py-2.5 text-xs text-[var(--ink-muted)]">{jm.ineligibility_reason || "Qualified"}</td>
-                          <td className="px-4 py-2.5 text-right">
+                          <td className="px-4 py-3 text-xs text-[var(--ink-muted)]">{jm.ineligibility_reason || "Qualified"}</td>
+                          <td className="px-4 py-3 text-right">
                             {jm.eligibility_status === "eligible" && (
                               <Button
                                 type="button"
@@ -636,47 +694,114 @@ export default function CampaignDetailPage() {
                     </tbody>
                   </table>
                 </div>
+                <Pagination
+                  page={safeJobsPage}
+                  totalPages={jobsTotalPages}
+                  pageSize={jobsPageSize}
+                  onPageSizeChange={(next) => {
+                    setJobsPageSize(next);
+                    setJobsPage(0);
+                  }}
+                  onPageChange={setJobsPage}
+                  summary={`Showing ${safeJobsPage * jobsPageSize + 1}–${Math.min(
+                    (safeJobsPage + 1) * jobsPageSize,
+                    sortedMatches.length
+                  )} of ${sortedMatches.length} evaluated jobs`}
+                  className="px-4 py-3 border-t border-[var(--border)] bg-[var(--surface-subtle)]/30"
+                />
+                </>
               )}
             </Card>
-          )}
+            );
+          })()}
 
           {/* Tab 3: Recipients & Outcomes */}
-          {tab === "recipients" && (
+          {tab === "recipients" && (() => {
+            const sortedRecipients = sortRows(recipients, recSort, {
+              employee: (r) => r.contact_name || r.normalized_email,
+              job: (r) => r.selected_job_title_snapshot || "",
+              status: (r) => r.status,
+              contacted: (r) => r.last_contacted_at || "",
+              reply: (r) => r.reply_received_at || "",
+            });
+            const recTotalPages = Math.max(1, Math.ceil(sortedRecipients.length / recPageSize));
+            const safeRecPage = Math.min(recPage, recTotalPages - 1);
+            const pagedRecipients = sortedRecipients.slice(
+              safeRecPage * recPageSize,
+              (safeRecPage + 1) * recPageSize
+            );
+            return (
             <div className="space-y-6">
               <Card className="overflow-hidden">
                 <CardHeader
-                  title="Campaign Recipients"
+                  title={`Campaign Recipients (${recipients.length})`}
                   description="One active outreach per verified employee per cooldown window"
                 />
                 {recipients.length === 0 ? (
                   <EmptyState title="No recipients paired yet" />
                 ) : (
+                  <>
                   <div tabIndex={0} role="region" aria-label="Campaign recipients" className="responsive-table-wrap">
                     <table className="w-full text-sm">
                       <thead>
                         <tr className="border-b border-[var(--border)] bg-[var(--surface-subtle)] text-left text-xs font-medium text-[var(--ink-secondary)]">
-                          <th scope="col" className="px-4 py-2.5">Employee</th>
-                          <th scope="col" className="px-4 py-2.5">Top Paired Job</th>
-                          <th scope="col" className="px-4 py-2.5">Status</th>
-                          <th scope="col" className="px-4 py-2.5">Last Contacted</th>
-                          <th scope="col" className="px-4 py-2.5">Reply</th>
+                          <SortableTh
+                            label="Employee"
+                            direction={recSort?.key === "employee" ? recSort.direction : null}
+                            onSort={() => {
+                              setRecSort((s) => toggleSort(s, "employee"));
+                              setRecPage(0);
+                            }}
+                          />
+                          <SortableTh
+                            label="Top Paired Job"
+                            direction={recSort?.key === "job" ? recSort.direction : null}
+                            onSort={() => {
+                              setRecSort((s) => toggleSort(s, "job"));
+                              setRecPage(0);
+                            }}
+                          />
+                          <SortableTh
+                            label="Status"
+                            direction={recSort?.key === "status" ? recSort.direction : null}
+                            onSort={() => {
+                              setRecSort((s) => toggleSort(s, "status"));
+                              setRecPage(0);
+                            }}
+                          />
+                          <SortableTh
+                            label="Last Contacted"
+                            direction={recSort?.key === "contacted" ? recSort.direction : null}
+                            onSort={() => {
+                              setRecSort((s) => toggleSort(s, "contacted"));
+                              setRecPage(0);
+                            }}
+                          />
+                          <SortableTh
+                            label="Reply"
+                            direction={recSort?.key === "reply" ? recSort.direction : null}
+                            onSort={() => {
+                              setRecSort((s) => toggleSort(s, "reply"));
+                              setRecPage(0);
+                            }}
+                          />
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-[var(--border)]">
-                        {recipients.map((r) => (
-                          <tr key={r.id}>
-                            <td className="px-4 py-2.5">
+                        {pagedRecipients.map((r) => (
+                          <tr key={r.id} className="hover:bg-[var(--surface-subtle)]/40">
+                            <td className="px-4 py-3">
                               <div className="font-medium text-[var(--ink)]">{r.contact_name || r.normalized_email}</div>
                               <div className="text-xs font-mono text-[var(--ink-muted)]">{r.normalized_email}</div>
                             </td>
-                            <td className="px-4 py-2.5 text-xs">
+                            <td className="px-4 py-3 text-xs">
                               {r.selected_job_title_snapshot || "—"} ({r.company_name || "—"})
                             </td>
-                            <td className="px-4 py-2.5"><StatusPill status={r.status} /></td>
-                            <td className="px-4 py-2.5 text-xs font-mono text-[var(--ink-muted)] tabular-nums">
+                            <td className="px-4 py-3"><StatusPill status={r.status} /></td>
+                            <td className="px-4 py-3 text-xs font-mono text-[var(--ink-muted)] tabular-nums">
                               {r.last_contacted_at ? formatIST(r.last_contacted_at) : "—"}
                             </td>
-                            <td className="px-4 py-2.5 text-xs font-mono text-[var(--ink-muted)] tabular-nums">
+                            <td className="px-4 py-3 text-xs font-mono text-[var(--ink-muted)] tabular-nums">
                               {r.reply_received_at ? formatIST(r.reply_received_at) : "None"}
                             </td>
                           </tr>
@@ -684,6 +809,22 @@ export default function CampaignDetailPage() {
                       </tbody>
                     </table>
                   </div>
+                  <Pagination
+                    page={safeRecPage}
+                    totalPages={recTotalPages}
+                    pageSize={recPageSize}
+                    onPageSizeChange={(next) => {
+                      setRecPageSize(next);
+                      setRecPage(0);
+                    }}
+                    onPageChange={setRecPage}
+                    summary={`Showing ${safeRecPage * recPageSize + 1}–${Math.min(
+                      (safeRecPage + 1) * recPageSize,
+                      sortedRecipients.length
+                    )} of ${sortedRecipients.length} recipients`}
+                    className="px-4 py-3 border-t border-[var(--border)] bg-[var(--surface-subtle)]/30"
+                  />
+                  </>
                 )}
               </Card>
 
@@ -759,7 +900,8 @@ export default function CampaignDetailPage() {
                 </div>
               </Card>
             </div>
-          )}
+            );
+          })()}
 
           {/* Tab 4: Runs & Audit */}
           {tab === "audit" && (

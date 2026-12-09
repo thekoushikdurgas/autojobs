@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useId, useState } from "react";
 import { ArrowUpRight, Play, Plus, RefreshCw } from "lucide-react";
+import { Pagination, SortableTh } from "@/components/ui/DataTable";
 import { AppShell } from "@/components/shell/AppShell";
 import {
   Button,
@@ -20,6 +21,7 @@ import { ApiError } from "@/lib/api";
 import { formatIST } from "@/lib/format";
 import { outreachApi } from "@/lib/outreach-api";
 import type { OutreachCampaign } from "@/lib/outreach-types";
+import { sortRows, toggleSort, type SortState } from "@/lib/table";
 
 export default function CampaignsListPage() {
   const [campaigns, setCampaigns] = useState<OutreachCampaign[]>([]);
@@ -28,6 +30,9 @@ export default function CampaignsListPage() {
   const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(true);
   const [banner, setBanner] = useState<{ tone: "ok" | "danger" | "info"; text: string } | null>(null);
+  const [sort, setSort] = useState<SortState<"name" | "workflow" | "sender" | "status" | "funnel" | "expires"> | null>(null);
+  const [page, setPage] = useState(0);
+  const [pageSize, setPageSize] = useState(25);
   const tableTitleId = useId();
 
   const load = useCallback(async () => {
@@ -83,6 +88,22 @@ export default function CampaignsListPage() {
       })
     : campaigns;
 
+  const sortedCampaigns = sortRows(visibleCampaigns, sort, {
+    name: (c) => c.name,
+    workflow: (c) => c.campaign_type,
+    sender: (c) => c.sender_account_emails?.length ?? 0,
+    status: (c) => c.status,
+    funnel: (c) => c.sent_count * 1000 + c.pending_approval_count,
+    expires: (c) => c.expires_at ?? "",
+  });
+
+  const totalPages = Math.max(1, Math.ceil(sortedCampaigns.length / pageSize));
+  const safePage = Math.min(page, totalPages - 1);
+  const pagedCampaigns = sortedCampaigns.slice(
+    safePage * pageSize,
+    (safePage + 1) * pageSize
+  );
+
   const hasFilter = Boolean(statusFilter || typeFilter || search.trim());
 
   return (
@@ -118,7 +139,10 @@ export default function CampaignsListPage() {
                   type="search"
                   aria-label="Filter campaigns by name or company"
                   value={search}
-                  onChange={(e) => setSearch(e.target.value)}
+                  onChange={(e) => {
+                    setSearch(e.target.value);
+                    setPage(0);
+                  }}
                   placeholder="Search campaigns…"
                   className="w-48 h-9 text-xs"
                 />
@@ -126,7 +150,10 @@ export default function CampaignsListPage() {
               <Select
                 aria-label="Filter by status"
                 value={statusFilter}
-                onChange={(e) => setStatusFilter(e.target.value)}
+                onChange={(e) => {
+                  setStatusFilter(e.target.value);
+                  setPage(0);
+                }}
                 className="w-36 h-9 text-xs"
               >
                 <option value="">All statuses</option>
@@ -139,7 +166,10 @@ export default function CampaignsListPage() {
               <Select
                 aria-label="Filter by type"
                 value={typeFilter}
-                onChange={(e) => setTypeFilter(e.target.value)}
+                onChange={(e) => {
+                  setTypeFilter(e.target.value);
+                  setPage(0);
+                }}
                 className="w-44 h-9 text-xs"
               >
                 <option value="">All types</option>
@@ -180,6 +210,7 @@ export default function CampaignsListPage() {
                       setStatusFilter("");
                       setTypeFilter("");
                       setSearch("");
+                      setPage(0);
                     }}
                   >
                     Clear filters
@@ -193,101 +224,160 @@ export default function CampaignsListPage() {
             }
           />
         ) : (
-          <div tabIndex={0} role="region" aria-labelledby={tableTitleId} className="responsive-table-wrap">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b border-[var(--border)] bg-[var(--surface-subtle)] text-left text-xs font-medium text-[var(--ink-secondary)]">
-                  <th scope="col" className="px-2.5 py-2.5">Campaign</th>
-                  <th scope="col" className="px-2.5 py-2.5 whitespace-nowrap">Workflow</th>
-                  <th scope="col" className="px-2.5 py-2.5 whitespace-nowrap">Sender Pool</th>
-                  <th scope="col" className="px-2.5 py-2.5 whitespace-nowrap">Status</th>
-                  <th scope="col" className="px-2.5 py-2.5 whitespace-nowrap" title="Recipients / Pending / Sent">Funnel</th>
-                  <th scope="col" className="px-2.5 py-2.5 whitespace-nowrap">Expires</th>
-                  <th scope="col" className="px-2.5 py-2.5 text-right whitespace-nowrap">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[var(--border)]">
-                {visibleCampaigns.map((c) => (
-                  <tr key={c.id} className="hover:bg-[var(--surface-subtle)]/40">
-                    <td className="px-2.5 py-3 min-w-0">
-                      <Link
-                        href={`/outreach/campaigns/${c.id}`}
-                        className="font-medium text-[var(--ink)] hover:text-[var(--signal)]"
-                      >
-                        {c.name}
-                      </Link>
-                      <div className="text-xs text-[var(--ink-muted)] mt-0.5 truncate max-w-[180px]">
-                        {c.company_names.join(", ") ||
-                          (c.target_all_matching_companies ? "All matching companies" : "No company filter")}
-                      </div>
-                    </td>
-                    <td className="px-2.5 py-3 text-xs">
-                      <div className="capitalize font-medium text-[var(--ink)] whitespace-nowrap">
-                        {c.campaign_type.replaceAll("_", " ")}
-                      </div>
-                      <div className="text-[11px] text-[var(--ink-muted)] whitespace-nowrap">
-                        {c.sending_mode.replaceAll("_", " ")}
-                        {c.auto_send_authorized ? ` • Auto ${c.auto_send_daily_limit}/d` : ""}
-                      </div>
-                    </td>
-                    <td className="px-2.5 py-3 text-xs font-mono text-[var(--ink-secondary)]">
-                      {c.sender_account_emails && c.sender_account_emails.length > 0 ? (
-                        <span className="truncate block max-w-[140px]" title={c.sender_account_emails.join(", ")}>
-                          {c.sender_account_emails.length === 1
-                            ? c.sender_account_emails[0]
-                            : `${c.sender_account_emails.length} Gmails selected`}
-                        </span>
-                      ) : (
-                        <span className="font-sans text-[var(--ink-muted)] whitespace-nowrap">All active (balanced)</span>
-                      )}
-                    </td>
-                    <td className="px-2.5 py-3 whitespace-nowrap">
-                      <StatusPill status={c.status} />
-                    </td>
-                    <td className="px-2.5 py-3 text-xs font-mono tabular-nums whitespace-nowrap">
-                      {c.recipient_count} / {c.pending_approval_count} / {c.sent_count}
-                    </td>
-                    <td className="px-2.5 py-3 text-xs font-mono text-[var(--ink-muted)] tabular-nums whitespace-nowrap">
-                      {c.expires_at ? formatIST(c.expires_at) : "Not started"}
-                    </td>
-                    <td className="px-2.5 py-3 text-right whitespace-nowrap">
-                      <div className="inline-flex items-center gap-2">
-                        {c.status === "draft" ? (
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="primary"
-                            onClick={async () => {
-                              await outreachApi.activateCampaign(c.id);
-                              await load();
-                            }}
-                          >
-                            Activate
-                          </Button>
-                        ) : c.status === "active" ? (
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="secondary"
-                            onClick={() => void handleRunNow(c)}
-                          >
-                            <Play className="w-3.5 h-3.5" aria-hidden="true" />
-                            Run
-                          </Button>
-                        ) : null}
+          <>
+            <div tabIndex={0} role="region" aria-labelledby={tableTitleId} className="responsive-table-wrap">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="border-b border-[var(--border)] bg-[var(--surface-subtle)] text-left text-xs font-medium text-[var(--ink-secondary)]">
+                    <SortableTh
+                      label="Campaign"
+                      direction={sort?.key === "name" ? sort.direction : null}
+                      onSort={() => {
+                        setSort((s) => toggleSort(s, "name"));
+                        setPage(0);
+                      }}
+                    />
+                    <SortableTh
+                      label="Workflow"
+                      direction={sort?.key === "workflow" ? sort.direction : null}
+                      onSort={() => {
+                        setSort((s) => toggleSort(s, "workflow"));
+                        setPage(0);
+                      }}
+                    />
+                    <SortableTh
+                      label="Sender Pool"
+                      direction={sort?.key === "sender" ? sort.direction : null}
+                      onSort={() => {
+                        setSort((s) => toggleSort(s, "sender"));
+                        setPage(0);
+                      }}
+                    />
+                    <SortableTh
+                      label="Status"
+                      direction={sort?.key === "status" ? sort.direction : null}
+                      onSort={() => {
+                        setSort((s) => toggleSort(s, "status"));
+                        setPage(0);
+                      }}
+                    />
+                    <SortableTh
+                      label="Funnel"
+                      direction={sort?.key === "funnel" ? sort.direction : null}
+                      onSort={() => {
+                        setSort((s) => toggleSort(s, "funnel"));
+                        setPage(0);
+                      }}
+                    />
+                    <SortableTh
+                      label="Expires"
+                      direction={sort?.key === "expires" ? sort.direction : null}
+                      onSort={() => {
+                        setSort((s) => toggleSort(s, "expires"));
+                        setPage(0);
+                      }}
+                    />
+                    <th scope="col" className="px-4 py-3 font-medium text-right whitespace-nowrap">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[var(--border)]">
+                  {pagedCampaigns.map((c) => (
+                    <tr key={c.id} className="hover:bg-[var(--surface-subtle)]/40">
+                      <td className="px-4 py-3 min-w-0">
                         <Link
                           href={`/outreach/campaigns/${c.id}`}
-                          className={buttonClasses("ghost", "sm")}
+                          className="font-medium text-[var(--ink)] hover:text-[var(--signal)]"
                         >
-                          Open <ArrowUpRight className="w-3.5 h-3.5" aria-hidden="true" />
+                          {c.name}
                         </Link>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                        <div className="text-xs text-[var(--ink-muted)] mt-0.5 truncate max-w-[200px]">
+                          {c.company_names.join(", ") ||
+                            (c.target_all_matching_companies ? "All matching companies" : "No company filter")}
+                        </div>
+                      </td>
+                      <td className="px-4 py-3 text-xs">
+                        <div className="capitalize font-medium text-[var(--ink)] whitespace-nowrap">
+                          {c.campaign_type.replaceAll("_", " ")}
+                        </div>
+                        <div className="text-[11px] text-[var(--ink-muted)] whitespace-nowrap">
+                          {c.sending_mode.replaceAll("_", " ")}
+                          {c.auto_send_authorized ? ` • Auto ${c.auto_send_daily_limit}/d` : ""}
+                        </div>
+                      </td>
+                      <td className="px-4 py-3 text-xs font-mono text-[var(--ink-secondary)]">
+                        {c.sender_account_emails && c.sender_account_emails.length > 0 ? (
+                          <span className="truncate block max-w-[160px]" title={c.sender_account_emails.join(", ")}>
+                            {c.sender_account_emails.length === 1
+                              ? c.sender_account_emails[0]
+                              : `${c.sender_account_emails.length} Gmails selected`}
+                          </span>
+                        ) : (
+                          <span className="font-sans text-[var(--ink-muted)] whitespace-nowrap">All active (balanced)</span>
+                        )}
+                      </td>
+                      <td className="px-4 py-3 whitespace-nowrap">
+                        <StatusPill status={c.status} />
+                      </td>
+                      <td className="px-4 py-3 text-xs font-mono tabular-nums whitespace-nowrap">
+                        {c.recipient_count} / {c.pending_approval_count} / {c.sent_count}
+                      </td>
+                      <td className="px-4 py-3 text-xs font-mono text-[var(--ink-muted)] tabular-nums whitespace-nowrap">
+                        {c.expires_at ? formatIST(c.expires_at) : "Not started"}
+                      </td>
+                      <td className="px-4 py-3 text-right whitespace-nowrap">
+                        <div className="inline-flex items-center gap-2">
+                          {c.status === "draft" ? (
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="primary"
+                              onClick={async () => {
+                                await outreachApi.activateCampaign(c.id);
+                                await load();
+                              }}
+                            >
+                              Activate
+                            </Button>
+                          ) : c.status === "active" ? (
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="secondary"
+                              onClick={() => void handleRunNow(c)}
+                            >
+                              <Play className="w-3.5 h-3.5" aria-hidden="true" />
+                              Run
+                            </Button>
+                          ) : null}
+                          <Link
+                            href={`/outreach/campaigns/${c.id}`}
+                            className={buttonClasses("ghost", "sm")}
+                          >
+                            Open <ArrowUpRight className="w-3.5 h-3.5" aria-hidden="true" />
+                          </Link>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <Pagination
+              page={safePage}
+              totalPages={totalPages}
+              pageSize={pageSize}
+              onPageSizeChange={(next) => {
+                setPageSize(next);
+                setPage(0);
+              }}
+              onPageChange={setPage}
+              summary={`Showing ${safePage * pageSize + 1}–${Math.min(
+                (safePage + 1) * pageSize,
+                sortedCampaigns.length
+              )} of ${sortedCampaigns.length} campaigns`}
+              className="px-4 py-3 border-t border-[var(--border)] bg-[var(--surface-subtle)]/30"
+            />
+          </>
         )}
       </Card>
     </AppShell>
