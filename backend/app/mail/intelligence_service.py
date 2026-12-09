@@ -14,6 +14,7 @@ from app.mail.parser import (
     extract_company_domain_from_careers_url,
     extract_job_signals,
     is_ats_host,
+    is_automated_email_address,
     is_public_email_domain,
     normalize_domain,
 )
@@ -228,9 +229,26 @@ async def process_synced_message(
     account: EmailAccount,
 ) -> dict[str, Any]:
     """Extract corporate domains, pending contacts, and company/job links from a synced email."""
-    signals = extract_job_signals(parsed.subject, parsed.body_text)
+    signals = extract_job_signals(
+        parsed.subject,
+        parsed.body_text,
+        is_bounce=parsed.is_bounce,
+        is_auto_reply=parsed.is_auto_reply,
+    )
     message.email_category = signals["category"]
     message.classification_status = "signals_extracted"
+
+    owner_emails = {
+        row.lower()
+        for row in (
+            await db.execute(
+                select(EmailAccount.email_address).where(EmailAccount.owner_id == account.owner_id)
+            )
+        )
+        .scalars()
+        .all()
+    }
+    owner_emails.add(account.email_address.lower())
 
     seen_domains: set[str] = set()
     matched_companies: dict[int, tuple[Company, CompanyDomain | None]] = {}
@@ -238,7 +256,9 @@ async def process_synced_message(
     discovered_contacts = 0
 
     for p in parsed.participants:
-        if p.normalized_email == account.email_address:
+        if p.normalized_email in owner_emails:
+            continue
+        if is_automated_email_address(p.normalized_email):
             continue
         dom = p.domain
         if dom not in seen_domains and not is_public_email_domain(dom) and not is_ats_host(dom):
@@ -265,7 +285,9 @@ async def process_synced_message(
                 company_id=part_comp_id,
                 source="imap_discovered",
                 eligibility_status="pending_review",
-                evidence_summary=f"Extracted from {p.role.upper()} header in synced email",
+                evidence_summary=(
+                    f"Extracted from {p.role.upper()} header in {account.email_address}"
+                ),
                 evidence_source_ref=f"email_message:{message.id}",
             )
             if created:
@@ -335,21 +357,23 @@ async def process_synced_message(
             )
             associations_created += 1
 
-    for udom in sorted(unknown_corporate_domains):
-        db.add(
-            EmailJobAssociation(
-                owner_id=account.owner_id,
-                email_message_id=message.id,
-                company_id=None,
-                job_posting_id=None,
-                extracted_req_id=", ".join(signals["req_ids"][:3]) or None,
-                extracted_event_type=signals["category"],
-                confidence=0.4,
-                match_reason=f"unknown_domain:{udom}",
-                review_status="pending_review",
+    has_job_signal = bool(signals["req_ids"] or signals["category"] != "generic")
+    if has_job_signal and not parsed.is_bounce:
+        for udom in sorted(unknown_corporate_domains):
+            db.add(
+                EmailJobAssociation(
+                    owner_id=account.owner_id,
+                    email_message_id=message.id,
+                    company_id=None,
+                    job_posting_id=None,
+                    extracted_req_id=", ".join(signals["req_ids"][:3]) or None,
+                    extracted_event_type=signals["category"],
+                    confidence=0.4,
+                    match_reason=f"unknown_domain:{udom}",
+                    review_status="pending_review",
+                )
             )
-        )
-        associations_created += 1
+            associations_created += 1
 
     await db.flush()
     return {

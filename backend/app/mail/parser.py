@@ -5,6 +5,7 @@ from __future__ import annotations
 import email
 import email.policy
 import hashlib
+import quopri
 import re
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -28,6 +29,53 @@ _REQ_ID_RE = re.compile(
     re.IGNORECASE,
 )
 _MSG_ID_TOKEN_RE = re.compile(r"<([^>\s]+@[^>\s]+)>")
+_RAW_QP_RE = re.compile(r"(?:=3D|=[0-9A-F]{2}|=\r?\n)")
+_HTML_FRAGMENT_RE = re.compile(r"</?(?:strong|b|i|em|p|div|span|br|table|tr|td|a|ul|li)\b[^>]*>", re.IGNORECASE)
+_AUTOMATED_LOCAL_PARTS = frozenset(
+    {
+        "noreply",
+        "no-reply",
+        "donotreply",
+        "do-not-reply",
+        "mailer-daemon",
+        "postmaster",
+        "notifications",
+        "notification",
+        "newsletter",
+        "newsletters",
+        "billing",
+        "invoices",
+        "receipts",
+        "support",
+        "updates",
+        "marketing",
+        "bounce",
+        "bounces",
+    }
+)
+
+
+def is_automated_email_address(email_addr: str | None) -> bool:
+    norm = normalize_email(email_addr)
+    if not norm or "@" not in norm:
+        return False
+    local = norm.split("@", 1)[0]
+    return local in _AUTOMATED_LOCAL_PARTS or local.startswith(("noreply", "no-reply", "donotreply", "mailer-daemon", "bounce+"))
+
+
+def _clean_plain_body(raw: str) -> str:
+    text = raw
+    if _RAW_QP_RE.search(text):
+        try:
+            decoded = quopri.decodestring(text.encode("utf-8", errors="replace")).decode("utf-8", errors="replace")
+            if "=3D" not in decoded or decoded.count("=3D") < text.count("=3D"):
+                text = decoded
+        except Exception:
+            pass
+    if _HTML_FRAGMENT_RE.search(text):
+        text = BeautifulSoup(text, "html.parser").get_text(" ", strip=True)
+    text = re.sub(r"[ \t]{2,}", " ", text)
+    return re.sub(r"\n{3,}", "\n\n", text).strip()
 
 PUBLIC_EMAIL_DOMAINS: frozenset[str] = frozenset(
     {
@@ -328,6 +376,8 @@ def parse_rfc_email_message(raw_bytes: bytes) -> ParsedEmail:
             disp = (part.get_content_disposition() or "").lower()
             filename = part.get_filename()
             ctype = (part.get_content_type() or "application/octet-stream").lower()
+            if ctype in ("message/delivery-status", "text/rfc822-headers", "application/pgp-signature"):
+                continue
             if disp == "attachment" or (filename and ctype not in ("text/plain", "text/html")):
                 payload = part.get_payload(decode=True) or b""
                 attachments.append(
@@ -367,9 +417,11 @@ def parse_rfc_email_message(raw_bytes: bytes) -> ParsedEmail:
     raw_html = "\n".join(html_parts).strip() if html_parts else None
     sanitized_html = sanitize_email_html(raw_html)
 
-    body_text = "\n".join(p.strip() for p in text_parts if p and p.strip()).strip()
+    body_text = "\n".join(_clean_plain_body(p) for p in text_parts if p and p.strip()).strip()
     if not body_text and sanitized_html:
         body_text = BeautifulSoup(sanitized_html, "html.parser").get_text(" ", strip=True)
+    elif body_text:
+        body_text = _clean_plain_body(body_text)
     body_text = body_text[:MAX_BODY_TEXT_CHARS]
     snippet = re.sub(r"\s+", " ", body_text).strip()[:MAX_SNIPPET_CHARS]
 
@@ -448,8 +500,19 @@ def parse_rfc_email_message(raw_bytes: bytes) -> ParsedEmail:
     )
 
 
-def extract_job_signals(subject: str, body_text: str) -> dict[str, Any]:
+def extract_job_signals(
+    subject: str,
+    body_text: str,
+    *,
+    is_bounce: bool = False,
+    is_auto_reply: bool = False,
+) -> dict[str, Any]:
     """Extract requisition IDs and preliminary job-email category deterministically."""
+    if is_bounce:
+        return {"req_ids": [], "category": "bounce"}
+    if is_auto_reply:
+        return {"req_ids": [], "category": "auto_reply"}
+
     combined = f"{subject}\n{body_text[:4000]}"
     low = combined.lower()
 
@@ -459,20 +522,60 @@ def extract_job_signals(subject: str, body_text: str) -> dict[str, Any]:
         if tok not in req_ids:
             req_ids.append(tok)
 
+    has_job_context = bool(
+        req_ids
+        or any(
+            ctx in low
+            for ctx in (
+                "application",
+                "applied",
+                "candidate",
+                "candidacy",
+                "position",
+                "role",
+                "opening",
+                "interview",
+                "hiring",
+                "career",
+                "referral",
+            )
+        )
+    )
+
     category = "generic"
     if any(k in low for k in ("offer letter", "pleased to offer", "employment offer")):
         category = "offer"
-    elif any(k in low for k in ("interview invitation", "schedule an interview", "interview scheduled", "technical interview", "phone screen")):
+    elif any(
+        k in low
+        for k in (
+            "interview invitation",
+            "schedule an interview",
+            "interview scheduled",
+            "technical interview",
+            "phone screen",
+        )
+    ):
         category = "interview_invitation"
-    elif any(k in low for k in ("coding assessment", "hackerrank", "codility", "online assessment", "take-home")):
+    elif any(
+        k in low
+        for k in ("coding assessment", "hackerrank", "codility", "online assessment", "take-home")
+    ):
         category = "assessment"
-    elif any(k in low for k in ("unfortunately", "not moving forward", "other candidates", "regret to inform")):
+    elif has_job_context and any(
+        k in low
+        for k in ("unfortunately", "not moving forward", "other candidates", "regret to inform")
+    ):
         category = "rejection"
     elif any(k in low for k in ("referred you", "submitted a referral", "happy to refer")):
         category = "referral_offered"
-    elif any(k in low for k in ("thank you for applying", "application received", "we received your application")):
+    elif any(
+        k in low
+        for k in ("thank you for applying", "application received", "we received your application")
+    ):
         category = "application_confirmation"
-    elif any(k in low for k in ("reaching out about", "exciting opportunity", "recruiter", "talent acquisition")):
+    elif any(
+        k in low for k in ("reaching out about", "exciting opportunity", "recruiter", "talent acquisition")
+    ):
         category = "recruiter_outreach"
 
     return {"req_ids": req_ids[:10], "category": category}

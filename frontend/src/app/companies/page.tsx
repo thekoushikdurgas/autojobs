@@ -89,6 +89,26 @@ export default function CompaniesPage() {
   // Errors chip = live failures only (enabled company + enabled source), not paused sticky history.
   const errorCount = useMemo(() => companies.filter(companyHasLiveError).length, [companies]);
 
+  const statusScopedCompanies = useMemo(() => {
+    return companies.filter((c) => {
+      if (statusFilter === "active" && !c.is_enabled) return false;
+      if (statusFilter === "paused" && c.is_enabled) return false;
+      if (statusFilter === "error" && !companyHasLiveError(c)) return false;
+      return true;
+    });
+  }, [companies, statusFilter]);
+
+  const adapterCounts = useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const c of statusScopedCompanies) {
+      const srcType = c.sources[0]?.source_type || "";
+      if (srcType) {
+        counts[srcType] = (counts[srcType] ?? 0) + 1;
+      }
+    }
+    return counts;
+  }, [statusScopedCompanies]);
+
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     const base = companies
@@ -400,22 +420,28 @@ export default function CompaniesPage() {
           />
         </div>
 
-        <div className="w-full sm:w-48">
+        <div className="w-full sm:w-52">
           <Select
             aria-label="Filter by adapter"
             value={adapterFilter}
             onChange={(e) => setAdapterFilter(e.target.value)}
           >
-            <option value="">All adapters</option>
-            <option value="greenhouse">greenhouse</option>
-            <option value="workday">workday</option>
-            <option value="eightfold">eightfold</option>
-            <option value="ashby">ashby</option>
-            <option value="lever">lever</option>
-            <option value="smartrecruiters">smartrecruiters</option>
-            <option value="nvidia">nvidia</option>
-            <option value="google">google</option>
-            <option value="generic_html">generic_html</option>
+            <option value="">All adapters ({statusScopedCompanies.length})</option>
+            {[
+              "greenhouse",
+              "workday",
+              "eightfold",
+              "ashby",
+              "lever",
+              "smartrecruiters",
+              "nvidia",
+              "google",
+              "generic_html",
+            ].map((adapter) => (
+              <option key={adapter} value={adapter}>
+                {adapter} ({adapterCounts[adapter] ?? 0})
+              </option>
+            ))}
           </Select>
         </div>
       </div>

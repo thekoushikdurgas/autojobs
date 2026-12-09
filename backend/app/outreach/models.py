@@ -188,6 +188,7 @@ class OutreachCampaign(Base, TimestampMixin):
     sender_email_account_id: Mapped[int | None] = mapped_column(
         Integer, ForeignKey("email_accounts.id", ondelete="SET NULL"), nullable=True
     )
+    sender_account_ids_json: Mapped[list[int]] = mapped_column(JSON, default=list, nullable=False)
     resume_profile_id: Mapped[int | None] = mapped_column(
         Integer, ForeignKey("resume_profiles.id", ondelete="SET NULL"), nullable=True
     )

@@ -803,5 +803,5 @@ https://github.com/nutlope/hallmark https://github.com/nextlevelbuilder/ui-ux-pr
 
 
 
-
+modify git workflow and git  push and then modify autojobs-ec2-key.pem ssh -i "a[autojobs-ec2-key.pem](file;file:///c%3A/Users/durga/.ssh/autojobs-ec2-key.pem) utojobs-ec2-key.pem" ubuntu@ec2-184-196-137-240.compute-1.amazonaws.com and s3 as mails backup 30 days and deploy properly , Learn, understand, and analyze deeply, breaking tasks into smaller steps
 
