@@ -5,7 +5,8 @@ from __future__ import annotations
 from datetime import datetime, timedelta
 from typing import Any
 
-from sqlalchemy import desc, select
+from sqlalchemy import desc, or_, select
+from sqlalchemy.exc import DBAPIError, OperationalError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.auth import User
@@ -44,8 +45,12 @@ async def run_referral_discovery(
     dialect_name = db.bind.dialect.name if db.bind is not None else ""
     stmt = select(OutreachCampaign).where(OutreachCampaign.id == campaign_id)
     if dialect_name == "postgresql":
-        stmt = stmt.with_for_update()
-    campaign = (await db.execute(stmt)).scalar_one_or_none()
+        stmt = stmt.with_for_update(nowait=True)
+    try:
+        campaign = (await db.execute(stmt)).scalar_one_or_none()
+    except (OperationalError, DBAPIError):
+        await db.rollback()
+        return {"status": "already_running"}
     if campaign is None:
         return {"status": "missing"}
 
@@ -126,25 +131,72 @@ async def run_referral_discovery(
         .all()
     )
 
+    age_cutoff = current_now - timedelta(days=campaign.max_job_age_days)
     job_stmt = select(JobPosting).where(JobPosting.status == "open")
     if target_company_ids and not campaign.target_all_matching_companies:
         job_stmt = job_stmt.where(JobPosting.company_id.in_(target_company_ids))
+    elif campaign.target_all_matching_companies:
+        job_stmt = job_stmt.where(
+            or_(
+                JobPosting.source_published_at >= age_cutoff,
+                JobPosting.first_seen_at >= age_cutoff,
+            )
+        )
+        if campaign.location_scope == "eligible_only":
+            job_stmt = job_stmt.where(JobPosting.location_eligibility == "eligible")
     open_jobs = (await db.execute(job_stmt.order_by(desc(JobPosting.first_seen_at)))).scalars().all()
-
-    age_cutoff = current_now - timedelta(days=campaign.max_job_age_days)
     company_cache: dict[int, Company] = {}
+    latest_match_by_job: dict[int, JobMatch] = {}
+    existing_rcm_by_job: dict[int, ReferralCampaignJobMatch] = {}
+    if open_jobs:
+        comp_ids = {j.company_id for j in open_jobs if j.company_id is not None}
+        if comp_ids:
+            comp_rows = (
+                await db.execute(select(Company).where(Company.id.in_(comp_ids)))
+            ).scalars().all()
+            for c in comp_rows:
+                company_cache[c.id] = c
+
+        job_ids = [j.id for j in open_jobs]
+        m_rows = (
+            await db.execute(
+                select(JobMatch)
+                .where(
+                    JobMatch.job_posting_id.in_(job_ids),
+                    JobMatch.resume_profile_id == resume.id,
+                )
+                .order_by(desc(JobMatch.scored_at), desc(JobMatch.id))
+            )
+        ).scalars().all()
+        for m in m_rows:
+            if m.job_posting_id not in latest_match_by_job:
+                latest_match_by_job[m.job_posting_id] = m
+
+        rcm_rows = (
+            await db.execute(
+                select(ReferralCampaignJobMatch).where(
+                    ReferralCampaignJobMatch.campaign_id == campaign.id
+                )
+            )
+        ).scalars().all()
+        for rcm in rcm_rows:
+            existing_rcm_by_job[rcm.job_posting_id] = rcm
+
     qualifying_jobs_by_company: dict[int, list[tuple[float, JobPosting, JobMatch]]] = {}
 
     jobs_scanned = 0
     jobs_eligible = 0
+    inline_scored = 0
+    max_inline_scores = 10
 
     for job in open_jobs:
         jobs_scanned += 1
-        if job.company_id not in company_cache:
+        comp = company_cache.get(job.company_id)
+        if comp is None:
             c = await db.get(Company, job.company_id)
             if c is not None:
                 company_cache[job.company_id] = c
-        comp = company_cache.get(job.company_id)
+                comp = c
         comp_name = comp.name if comp else f"Company #{job.company_id}"
 
         posted_at = ensure_utc(job.source_published_at or job.first_seen_at)
@@ -154,19 +206,13 @@ async def run_referral_discovery(
             or job.location_eligibility == "eligible"
         )
 
-        # Lookup latest JobMatch for this exact resume_profile_id, or score now
-        match = (
-            await db.execute(
-                select(JobMatch)
-                .where(
-                    JobMatch.job_posting_id == job.id,
-                    JobMatch.resume_profile_id == resume.id,
-                )
-                .order_by(desc(JobMatch.scored_at), desc(JobMatch.id))
-                .limit(1)
-            )
-        ).scalar_one_or_none()
+        # Lookup latest preloaded JobMatch for this exact resume_profile_id, or score bounded inline
+        match = latest_match_by_job.get(job.id)
         if match is None:
+            if (not age_ok or not loc_ok) and (campaign.target_all_matching_companies or len(open_jobs) > 200):
+                continue
+            if inline_scored >= max_inline_scores:
+                continue
             match = await score_and_persist_job(
                 db,
                 job=job,
@@ -174,6 +220,8 @@ async def run_referral_discovery(
                 weights=score_weights,
                 threshold=campaign.minimum_match_score,
             )
+            latest_match_by_job[job.id] = match
+            inline_scored += 1
 
         max_score = getattr(campaign, "maximum_match_score", None)
         score_ok = match.total_score >= campaign.minimum_match_score and (
@@ -196,14 +244,7 @@ async def run_referral_discovery(
             elig_status = "eligible"
             inelig_reason = None
 
-        existing_rcm = (
-            await db.execute(
-                select(ReferralCampaignJobMatch).where(
-                    ReferralCampaignJobMatch.campaign_id == campaign.id,
-                    ReferralCampaignJobMatch.job_posting_id == job.id,
-                )
-            )
-        ).scalar_one_or_none()
+        existing_rcm = existing_rcm_by_job.get(job.id)
 
         evidence = {
             "total_score": match.total_score,

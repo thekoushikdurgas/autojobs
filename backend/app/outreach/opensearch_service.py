@@ -518,7 +518,7 @@ async def sync_tracked_company_contacts(
                     .join(JobMatch, JobMatch.job_posting_id == JobPosting.id)
                     .where(JobPosting.status == "open", JobMatch.total_score >= 65.0)
                     .distinct()
-                    .limit(15)
+                    .limit(8)
                 )
             )
             .scalars()
@@ -533,49 +533,55 @@ async def sync_tracked_company_contacts(
         (await db.execute(select(Company).where(Company.id.in_(target_ids)))).scalars().all()
     )
     owns_client = client is None
-    active_client = client or _build_client(timeout_s=15.0)
+    active_client = client or _build_client(timeout_s=10.0)
     total_imported = 0
     total_skipped = 0
+    checked_count = 0
     try:
         for comp in companies:
-            dom = (
-                await db.execute(
-                    select(CompanyDomain.domain)
-                    .where(CompanyDomain.company_id == comp.id, CompanyDomain.is_active.is_(True))
-                    .limit(1)
-                )
-            ).scalar_one_or_none()
-            res = await search_opensearch_contacts(
-                company_domain=dom,
-                company_name=None if dom else comp.name,
-                verified_only=verified_email_only,
-                only_with_email=True,
-                limit=max_per_company,
-                client=active_client,
-            )
-            if not res["items"] and dom:
+            try:
+                dom = (
+                    await db.execute(
+                        select(CompanyDomain.domain)
+                        .where(CompanyDomain.company_id == comp.id, CompanyDomain.is_active.is_(True))
+                        .limit(1)
+                    )
+                ).scalar_one_or_none()
                 res = await search_opensearch_contacts(
-                    company_name=comp.name,
+                    company_domain=dom,
+                    company_name=None if dom else comp.name,
                     verified_only=verified_email_only,
                     only_with_email=True,
                     limit=max_per_company,
                     client=active_client,
                 )
-            imp = await import_opensearch_contacts_for_user(
-                db,
-                owner_id=owner_id,
-                items=res["items"],
-                target_company_id=comp.id,
-                eligibility_status="verified",
-            )
-            total_imported += imp["imported"]
-            total_skipped += imp["skipped"]
+                if not res["items"] and dom:
+                    res = await search_opensearch_contacts(
+                        company_name=comp.name,
+                        verified_only=verified_email_only,
+                        only_with_email=True,
+                        limit=max_per_company,
+                        client=active_client,
+                    )
+                imp = await import_opensearch_contacts_for_user(
+                    db,
+                    owner_id=owner_id,
+                    items=res["items"],
+                    target_company_id=comp.id,
+                    eligibility_status="verified",
+                )
+                total_imported += imp["imported"]
+                total_skipped += imp["skipped"]
+                checked_count += 1
+            except Exception as exc:
+                logger.warning("OpenSearch company sync skipped company_id=%s: %s", comp.id, exc)
+                continue
     finally:
         if owns_client:
             await active_client.aclose()
 
     return {
-        "companies_checked": len(companies),
+        "companies_checked": checked_count,
         "imported": total_imported,
         "skipped": total_skipped,
     }
