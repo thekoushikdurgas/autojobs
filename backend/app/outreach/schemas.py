@@ -388,3 +388,26 @@ class OutreachAuditLogResponse(BaseModel):
     summary: str
     metadata_json: dict[str, Any]
     created_at: datetime
+
+
+class OpenSearchImportItem(BaseModel):
+    uuid: str = ""
+    email: str
+    full_name: str | None = None
+    title: str | None = None
+    linkedin_url: str | None = None
+    company_name: str | None = None
+    company_domain: str | None = None
+    source_index: str | None = "contacts_index"
+
+
+class OpenSearchImportRequest(BaseModel):
+    items: list[OpenSearchImportItem] = Field(..., min_length=1, max_length=200)
+    target_company_id: int | None = None
+    eligibility_status: str = Field(default="verified", pattern="^(verified|pending_review)$")
+
+
+class OpenSearchCompanySyncRequest(BaseModel):
+    company_ids: list[int] | None = None
+    max_per_company: int = Field(default=15, ge=1, le=50)
+    verified_email_only: bool = True

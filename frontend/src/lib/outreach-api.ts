@@ -8,6 +8,9 @@ import type {
   EmailMessageItem,
   EmailThreadDetail,
   EmailThreadSummary,
+  OpenSearchCompanyHit,
+  OpenSearchContactHit,
+  OpenSearchStatus,
   OutreachAnalytics,
   OutreachAuditLog,
   OutreachCampaign,
@@ -345,4 +348,47 @@ export const outreachApi = {
     apiFetch<OutreachCampaignRun[]>(`/api/v1/outreach/runs${qs({ campaign_id: campaignId })}`),
   listAudit: (campaignId?: number) =>
     apiFetch<OutreachAuditLog[]>(`/api/v1/outreach/audit${qs({ campaign_id: campaignId })}`),
+  opensearchStatus: () =>
+    apiFetch<OpenSearchStatus>("/api/v1/outreach/opensearch/status"),
+  searchOpenSearchContacts: (params?: {
+    mode?: "contacts" | "priority";
+    q?: string;
+    company_name?: string;
+    company_domain?: string;
+    title?: string;
+    verified_only?: boolean;
+    limit?: number;
+    offset?: number;
+  }) =>
+    apiFetch<{ items: OpenSearchContactHit[]; count: number; mode: string }>(
+      `/api/v1/outreach/opensearch/contacts${qs(params || {})}`
+    ),
+  searchOpenSearchCompanies: (params?: {
+    q?: string;
+    domain?: string;
+    index_name?: string;
+    limit?: number;
+    offset?: number;
+  }) =>
+    apiFetch<{ items: OpenSearchCompanyHit[]; count: number; index_name: string }>(
+      `/api/v1/outreach/opensearch/companies${qs(params || {})}`
+    ),
+  importOpenSearchContacts: (body: {
+    items: Array<Record<string, unknown>>;
+    target_company_id?: number | null;
+    eligibility_status?: "verified" | "pending_review";
+  }) =>
+    apiFetch<{ imported: number; skipped: number }>(
+      "/api/v1/outreach/opensearch/import",
+      { method: "POST", body: JSON.stringify(body) }
+    ),
+  syncOpenSearchCompanyContacts: (body: {
+    company_ids?: number[] | null;
+    max_per_company?: number;
+    verified_email_only?: boolean;
+  }) =>
+    apiFetch<{ companies_checked: number; imported: number; skipped: number }>(
+      "/api/v1/outreach/opensearch/sync-company-contacts",
+      { method: "POST", body: JSON.stringify(body) }
+    ),
 };

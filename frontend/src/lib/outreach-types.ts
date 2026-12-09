@@ -436,3 +436,58 @@ export interface ResumeProfileOption {
   filename: string;
   is_active: boolean;
 }
+
+export interface OpenSearchIndexStat {
+  index: string;
+  health?: string | null;
+  status?: string | null;
+  docs_count: number;
+  store_size?: string | null;
+}
+
+export interface OpenSearchStatus {
+  configured: boolean;
+  connected: boolean;
+  cluster_name?: string | null;
+  version?: string | null;
+  error?: string | null;
+  indexes: OpenSearchIndexStat[];
+}
+
+export interface OpenSearchContactHit {
+  uuid: string;
+  full_name: string;
+  first_name: string;
+  last_name: string;
+  email: string;
+  email_status: string | null;
+  title: string | null;
+  seniority: string | null;
+  departments: string[];
+  company_id: string | null;
+  company_name: string | null;
+  company_domain: string | null;
+  company_website: string | null;
+  linkedin_url: string | null;
+  city: string | null;
+  state: string | null;
+  country: string | null;
+  ai_score: number;
+  lead_score: number;
+  source_index: string;
+  priority_score?: number | null;
+  priority_rank?: number | null;
+  matched_keywords?: string[];
+}
+
+export interface OpenSearchCompanyHit {
+  uuid: string;
+  name: string;
+  domain: string | null;
+  website: string | null;
+  linkedin_url: string | null;
+  employees_count: number | null;
+  industries: string[];
+  country: string | null;
+  source_index: string;
+}

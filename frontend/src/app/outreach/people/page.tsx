@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react";
-import { Ban, Check, RefreshCw, Trash2, Upload, UserPlus, X } from "lucide-react";
+import { Ban, Check, Database, RefreshCw, Search, Trash2, Upload, UserPlus, X } from "lucide-react";
 import { AppShell } from "@/components/shell/AppShell";
 import {
   Button,
@@ -21,6 +21,9 @@ import { formatIST } from "@/lib/format";
 import { outreachApi } from "@/lib/outreach-api";
 import type {
   ContactTimelineResponse,
+  OpenSearchCompanyHit,
+  OpenSearchContactHit,
+  OpenSearchStatus,
   OutreachContact,
   OutreachContactCounts,
   OutreachSuppression,
@@ -37,13 +40,24 @@ export default function PeoplePage() {
   const [counts, setCounts] = useState<OutreachContactCounts | null>(null);
   const [suppressions, setSuppressions] = useState<OutreachSuppression[]>([]);
   const [companies, setCompanies] = useState<Company[]>([]);
-  const [tab, setTab] = useState<"verified" | "pending_review" | "import" | "suppressed">("verified");
+  const [tab, setTab] = useState<"verified" | "pending_review" | "import" | "opensearch" | "suppressed">("verified");
   const [search, setSearch] = useState("");
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
   const [hasMore, setHasMore] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [bulkBusy, setBulkBusy] = useState(false);
   const [banner, setBanner] = useState<{ tone: "ok" | "danger" | "info"; text: string } | null>(null);
+
+  const [osStatus, setOsStatus] = useState<OpenSearchStatus | null>(null);
+  const [osMode, setOsMode] = useState<"contacts" | "priority" | "companies">("contacts");
+  const [osQuery, setOsQuery] = useState("");
+  const [osCompany, setOsCompany] = useState("");
+  const [osVerifiedOnly, setOsVerifiedOnly] = useState(true);
+  const [osContacts, setOsContacts] = useState<OpenSearchContactHit[]>([]);
+  const [osCompanies, setOsCompanies] = useState<OpenSearchCompanyHit[]>([]);
+  const [osSelected, setOsSelected] = useState<string[]>([]);
+  const [osLoading, setOsLoading] = useState(false);
+  const [osSyncCompanyId, setOsSyncCompanyId] = useState<string>("");
 
   const [email, setEmail] = useState("");
   const [fullName, setFullName] = useState("");
@@ -225,6 +239,102 @@ export default function PeoplePage() {
     }
   }
 
+  async function runOpenSearchQuery(
+    overrideMode?: "contacts" | "priority" | "companies"
+  ) {
+    const activeMode = overrideMode || osMode;
+    setOsLoading(true);
+    setOsSelected([]);
+    try {
+      const [st, data] = await Promise.all([
+        osStatus ? Promise.resolve(osStatus) : outreachApi.opensearchStatus().catch(() => null),
+        activeMode === "companies"
+          ? outreachApi.searchOpenSearchCompanies({
+              q: osQuery.trim() || osCompany.trim() || undefined,
+              limit: 25,
+            })
+          : outreachApi.searchOpenSearchContacts({
+              mode: activeMode,
+              q: osQuery.trim() || undefined,
+              company_name: osCompany.trim() || undefined,
+              verified_only: osVerifiedOnly,
+              limit: 25,
+            }),
+      ]);
+      if (st) setOsStatus(st);
+      if (activeMode === "companies") {
+        setOsCompanies((data as { items: OpenSearchCompanyHit[] }).items || []);
+      } else {
+        setOsContacts((data as { items: OpenSearchContactHit[] }).items || []);
+      }
+    } catch (err) {
+      setBanner({
+        tone: "danger",
+        text: err instanceof ApiError ? err.message : "OpenSearch query failed.",
+      });
+    } finally {
+      setOsLoading(false);
+    }
+  }
+
+  async function handleImportOpenSearch(itemsToImport: OpenSearchContactHit[]) {
+    if (!itemsToImport.length) return;
+    setOsLoading(true);
+    setBanner(null);
+    try {
+      const res = await outreachApi.importOpenSearchContacts({
+        items: itemsToImport.map((h) => ({
+          uuid: h.uuid,
+          email: h.email,
+          full_name: h.full_name,
+          title: h.title,
+          linkedin_url: h.linkedin_url,
+          company_name: h.company_name,
+          company_domain: h.company_domain,
+          source_index: h.source_index,
+        })),
+        eligibility_status: "verified",
+      });
+      setBanner({
+        tone: "ok",
+        text: `Imported ${res.imported} OpenSearch contact(s) into Verified Contacts (${res.skipped} skipped without email).`,
+      });
+      setOsSelected([]);
+      await load();
+    } catch (err) {
+      setBanner({
+        tone: "danger",
+        text: err instanceof ApiError ? err.message : "Failed to import OpenSearch contacts.",
+      });
+    } finally {
+      setOsLoading(false);
+    }
+  }
+
+  async function handleSyncTrackedFromOpenSearch() {
+    setOsLoading(true);
+    setBanner(null);
+    try {
+      const res = await outreachApi.syncOpenSearchCompanyContacts({
+        company_ids: osSyncCompanyId ? [Number(osSyncCompanyId)] : null,
+        max_per_company: 15,
+        verified_email_only: true,
+      });
+      setBanner({
+        tone: "ok",
+        text: `Synced OpenSearch across ${res.companies_checked} company(s): ${res.imported} verified contacts imported.`,
+      });
+      await load();
+    } catch (err) {
+      setBanner({
+        tone: "danger",
+        text: err instanceof ApiError ? err.message : "Failed to sync tracked companies from OpenSearch.",
+      });
+    } finally {
+      setOsLoading(false);
+    }
+  }
+
   const verifiedList = contacts.filter((c) => c.eligibility_status === "verified");
   const pendingList = contacts.filter((c) => c.eligibility_status === "pending_review");
   const activeRows = tab === "pending_review" ? pendingList : verifiedList;
@@ -263,13 +373,19 @@ export default function PeoplePage() {
               ["verified", `Verified (${verifiedTotal})`],
               ["pending_review", `Pending Review (${pendingTotal})`],
               ["import", "Add / Import CSV"],
+              ["opensearch", "OpenSearch Directory"],
               ["suppressed", `Suppressed / DNC (${suppressedTotal})`],
             ] as const
           ).map(([k, label]) => (
             <button
               key={k}
               type="button"
-              onClick={() => setTab(k)}
+              onClick={() => {
+                setTab(k);
+                if (k === "opensearch" && !osStatus && !osLoading) {
+                  void runOpenSearchQuery();
+                }
+              }}
               className={`px-3 py-1.5 rounded-[var(--radius-sm)] text-xs font-medium transition-colors ${
                 tab === k
                   ? "bg-[var(--signal)] text-white"
@@ -281,7 +397,7 @@ export default function PeoplePage() {
           ))}
         </div>
 
-        {tab !== "import" && (
+        {tab !== "import" && tab !== "opensearch" && (
           <div role="search">
             <Input
               type="search"
@@ -611,6 +727,280 @@ export default function PeoplePage() {
               </form>
             </div>
           </Card>
+        </div>
+      )}
+
+      {tab === "opensearch" && (
+        <div className="space-y-5">
+          <Card>
+            <CardHeader
+              title="OpenSearch Contacts & Companies Directory"
+              description={
+                osStatus?.connected
+                  ? `Connected to OpenSearch v${osStatus.version || "3.x"} — query 47.8M contacts, 18.6k priority contacts, and 5.49M companies without bloating local PostgreSQL`
+                  : "Query your online OpenSearch indexes and import verified corporate contacts directly into Outreach"
+              }
+              action={
+                <div className="flex flex-wrap items-center gap-2">
+                  <Select
+                    aria-label="Select tracked company to auto-pull contacts"
+                    value={osSyncCompanyId}
+                    onChange={(e) => setOsSyncCompanyId(e.target.value)}
+                    className="w-48"
+                  >
+                    <option value="">Top ≥65% job companies</option>
+                    {companies.slice(0, 100).map((c) => (
+                      <option key={c.id} value={String(c.id)}>
+                        {c.name}
+                      </option>
+                    ))}
+                  </Select>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="primary"
+                    disabled={osLoading}
+                    onClick={() => void handleSyncTrackedFromOpenSearch()}
+                  >
+                    <Database className="w-3.5 h-3.5" />
+                    Auto-Pull Verified Contacts
+                  </Button>
+                </div>
+              }
+            />
+            <div className="p-5 space-y-4">
+              {osStatus?.indexes && osStatus.indexes.length > 0 && (
+                <div className="flex flex-wrap gap-2 text-[11px]">
+                  {osStatus.indexes.slice(0, 8).map((idx) => (
+                    <span
+                      key={idx.index}
+                      className="px-2 py-1 rounded border border-[var(--border)] bg-[var(--surface-subtle)]/50 font-mono text-[var(--ink-secondary)] tabular-nums"
+                    >
+                      {idx.index}: {idx.docs_count.toLocaleString()}
+                    </span>
+                  ))}
+                </div>
+              )}
+
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void runOpenSearchQuery();
+                }}
+                className="flex flex-wrap items-end gap-3"
+              >
+                <div>
+                  <FieldLabel htmlFor="os-mode">Index View</FieldLabel>
+                  <Select
+                    id="os-mode"
+                    value={osMode}
+                    onChange={(e) => {
+                      const next = e.target.value as "contacts" | "priority" | "companies";
+                      setOsMode(next);
+                      void runOpenSearchQuery(next);
+                    }}
+                    className="w-48"
+                  >
+                    <option value="contacts">All Contacts (contacts_index)</option>
+                    <option value="priority">Priority Contacts (priority_job_contacts)</option>
+                    <option value="companies">Companies (companies_index)</option>
+                  </Select>
+                </div>
+                <div className="w-60">
+                  <FieldLabel htmlFor="os-query">Keyword / Title / Name</FieldLabel>
+                  <Input
+                    id="os-query"
+                    value={osQuery}
+                    onChange={(e) => setOsQuery(e.target.value)}
+                    placeholder="e.g. Staff Engineer, Recruiter..."
+                  />
+                </div>
+                <div className="w-52">
+                  <FieldLabel htmlFor="os-company">Company</FieldLabel>
+                  <Input
+                    id="os-company"
+                    value={osCompany}
+                    onChange={(e) => setOsCompany(e.target.value)}
+                    placeholder="e.g. Nutanix, Nvidia..."
+                  />
+                </div>
+                {osMode !== "companies" && (
+                  <label className="flex items-center gap-2 text-xs text-[var(--ink-secondary)] pb-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={osVerifiedOnly}
+                      onChange={(e) => setOsVerifiedOnly(e.target.checked)}
+                      className="accent-[var(--signal)]"
+                    />
+                    Verified emails only
+                  </label>
+                )}
+                <Button type="submit" variant="primary" disabled={osLoading}>
+                  <Search className="w-3.5 h-3.5" />
+                  {osLoading ? "Searching…" : "Search OpenSearch"}
+                </Button>
+              </form>
+            </div>
+          </Card>
+
+          {osMode === "companies" ? (
+            <Card className="overflow-hidden">
+              <CardHeader title={`OpenSearch Companies (${osCompanies.length})`} />
+              {osCompanies.length === 0 ? (
+                <EmptyState title="Search companies in OpenSearch" description="Enter a company name or domain above." />
+              ) : (
+                <div tabIndex={0} role="region" aria-label="OpenSearch companies" className="responsive-table-wrap">
+                  <table className="w-full text-sm">
+                    <thead>
+                      <tr className="border-b border-[var(--border)] bg-[var(--surface-subtle)] text-left text-xs font-medium text-[var(--ink-secondary)]">
+                        <th scope="col" className="px-4 py-2.5">Company</th>
+                        <th scope="col" className="px-4 py-2.5">Domain</th>
+                        <th scope="col" className="px-4 py-2.5">Industries</th>
+                        <th scope="col" className="px-4 py-2.5">Employees</th>
+                        <th scope="col" className="px-4 py-2.5 text-right">Find Contacts</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[var(--border)]">
+                      {osCompanies.map((comp, idx) => (
+                        <tr key={`${comp.uuid}-${idx}`}>
+                          <td className="px-4 py-2.5 font-medium text-[var(--ink)]">{comp.name}</td>
+                          <td className="px-4 py-2.5 font-mono text-xs text-[var(--ink-secondary)]">{comp.domain || "—"}</td>
+                          <td className="px-4 py-2.5 text-xs text-[var(--ink-muted)]">{comp.industries.slice(0, 3).join(", ") || "—"}</td>
+                          <td className="px-4 py-2.5 font-mono text-xs tabular-nums">{comp.employees_count ?? "—"}</td>
+                          <td className="px-4 py-2.5 text-right">
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="secondary"
+                              onClick={() => {
+                                setOsCompany(comp.name);
+                                setOsMode("contacts");
+                                void runOpenSearchQuery("contacts");
+                              }}
+                            >
+                              Find Employees
+                            </Button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </Card>
+          ) : (
+            <Card className="overflow-hidden">
+              <CardHeader
+                title={`OpenSearch Contact Results (${osContacts.length})`}
+                action={
+                  osSelected.length > 0 && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="primary"
+                      disabled={osLoading}
+                      onClick={() =>
+                        void handleImportOpenSearch(
+                          osContacts.filter((c) => osSelected.includes(c.uuid || c.email))
+                        )
+                      }
+                    >
+                      <Check className="w-3.5 h-3.5" />
+                      Import Selected ({osSelected.length})
+                    </Button>
+                  )
+                }
+              />
+              {osContacts.length === 0 ? (
+                <EmptyState
+                  title="No OpenSearch contacts shown"
+                  description="Search by company, title, or keyword above, or click Auto-Pull Verified Contacts."
+                />
+              ) : (
+                <div tabIndex={0} role="region" aria-label="OpenSearch contacts" className="responsive-table-wrap">
+                  <table className="w-full text-sm">
+                    <thead>
+                      <tr className="border-b border-[var(--border)] bg-[var(--surface-subtle)] text-left text-xs font-medium text-[var(--ink-secondary)]">
+                        <th scope="col" className="w-10 px-4 py-2.5">
+                          <input
+                            type="checkbox"
+                            aria-label="Select all OpenSearch contacts"
+                            checked={osContacts.length > 0 && osContacts.every((c) => osSelected.includes(c.uuid || c.email))}
+                            onChange={(e) =>
+                              setOsSelected(
+                                e.target.checked ? osContacts.map((c) => c.uuid || c.email) : []
+                              )
+                            }
+                            className="accent-[var(--signal)]"
+                          />
+                        </th>
+                        <th scope="col" className="px-4 py-2.5">Contact</th>
+                        <th scope="col" className="px-4 py-2.5">Email</th>
+                        <th scope="col" className="px-4 py-2.5">Company</th>
+                        <th scope="col" className="px-4 py-2.5">Score</th>
+                        <th scope="col" className="px-4 py-2.5 text-right">Action</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[var(--border)]">
+                      {osContacts.map((h) => {
+                        const rowKey = h.uuid || h.email;
+                        return (
+                          <tr key={rowKey} className="hover:bg-[var(--surface-subtle)]/40">
+                            <td className="px-4 py-2.5">
+                              <input
+                                type="checkbox"
+                                aria-label={`Select ${h.full_name || h.email}`}
+                                checked={osSelected.includes(rowKey)}
+                                onChange={(e) =>
+                                  setOsSelected((prev) =>
+                                    e.target.checked
+                                      ? [...prev, rowKey]
+                                      : prev.filter((id) => id !== rowKey)
+                                  )
+                                }
+                                className="accent-[var(--signal)]"
+                              />
+                            </td>
+                            <td className="px-4 py-2.5">
+                              <div className="font-medium text-[var(--ink)]">{h.full_name || h.email}</div>
+                              <div className="text-xs text-[var(--ink-muted)]">
+                                {h.title || "—"} {h.seniority ? `• ${h.seniority}` : ""}
+                              </div>
+                            </td>
+                            <td className="px-4 py-2.5 font-mono text-xs text-[var(--ink-secondary)]">
+                              <div>{h.email || "—"}</div>
+                              {h.email_status && <StatusPill status={h.email_status === "verified" ? "active" : "pending"} label={h.email_status} />}
+                            </td>
+                            <td className="px-4 py-2.5 text-xs">
+                              <div>{h.company_name || "—"}</div>
+                              {h.company_domain && (
+                                <div className="font-mono text-[11px] text-[var(--ink-muted)]">{h.company_domain}</div>
+                              )}
+                            </td>
+                            <td className="px-4 py-2.5 font-mono text-xs tabular-nums">
+                              {h.priority_score ?? h.lead_score ?? h.ai_score}
+                            </td>
+                            <td className="px-4 py-2.5 text-right">
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="primary"
+                                disabled={!h.email || osLoading}
+                                onClick={() => void handleImportOpenSearch([h])}
+                              >
+                                <UserPlus className="w-3.5 h-3.5" />
+                                Import
+                              </Button>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </Card>
+          )}
         </div>
       )}
 

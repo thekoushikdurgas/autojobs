@@ -58,6 +58,15 @@ from app.outreach.models import (
     OutreachSuppression,
     ReferralCampaignJobMatch,
 )
+from app.outreach.opensearch_service import (
+    OpenSearchError,
+    fetch_priority_contacts,
+    get_opensearch_status,
+    import_opensearch_contacts_for_user,
+    search_opensearch_companies,
+    search_opensearch_contacts,
+    sync_tracked_company_contacts,
+)
 from app.outreach.personalizer import _render_html_from_text, generate_personalized_draft
 from app.outreach.policy_engine import OutreachPolicyEngine, compute_payload_hash
 from app.outreach.referral_engine import run_referral_discovery
@@ -78,6 +87,8 @@ from app.outreach.schemas import (
     ContactTimelineResponse,
     GenerateMessagesRequest,
     MessageDecisionRequest,
+    OpenSearchCompanySyncRequest,
+    OpenSearchImportRequest,
     OutreachAuditLogResponse,
     OutreachCampaignRunResponse,
     OutreachFollowupResponse,
@@ -2046,3 +2057,106 @@ async def outreach_analytics(
         "suppressed_total": sup_total,
         "accounts": accounts_breakdown,
     }
+
+
+# ---------------- OpenSearch Directory Integration ----------------
+
+
+@router.get("/opensearch/status")
+async def opensearch_status_endpoint(
+    user: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    _ = user
+    return await get_opensearch_status()
+
+
+@router.get("/opensearch/contacts")
+async def opensearch_search_contacts_endpoint(
+    mode: str = Query(default="contacts", pattern="^(contacts|priority)$"),
+    q: str | None = None,
+    company_name: str | None = None,
+    company_domain: str | None = None,
+    title: str | None = None,
+    country: str | None = None,
+    verified_only: bool = False,
+    limit: int = Query(default=25, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+    user: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    _ = user
+    try:
+        if mode == "priority":
+            return await fetch_priority_contacts(q=q, limit=limit, offset=offset)
+        return await search_opensearch_contacts(
+            q=q,
+            company_name=company_name,
+            company_domain=company_domain,
+            title=title,
+            country=country,
+            verified_only=verified_only,
+            limit=limit,
+            offset=offset,
+        )
+    except OpenSearchError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"OpenSearch query failed: {exc}") from exc
+
+
+@router.get("/opensearch/companies")
+async def opensearch_search_companies_endpoint(
+    q: str | None = None,
+    domain: str | None = None,
+    index_name: str = Query(default="companies_index"),
+    limit: int = Query(default=25, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+    user: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    _ = user
+    try:
+        return await search_opensearch_companies(
+            q=q, domain=domain, index_name=index_name, limit=limit, offset=offset
+        )
+    except OpenSearchError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"OpenSearch company query failed: {exc}") from exc
+
+
+@router.post("/opensearch/import")
+async def opensearch_import_contacts_endpoint(
+    payload: OpenSearchImportRequest,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    if payload.target_company_id is not None:
+        comp = await db.get(Company, payload.target_company_id)
+        if comp is None:
+            raise HTTPException(status_code=404, detail="Target company not found")
+    return await import_opensearch_contacts_for_user(
+        db,
+        owner_id=user.id,
+        items=[it.model_dump() for it in payload.items],
+        target_company_id=payload.target_company_id,
+        eligibility_status=payload.eligibility_status,
+    )
+
+
+@router.post("/opensearch/sync-company-contacts")
+async def opensearch_sync_company_contacts_endpoint(
+    payload: OpenSearchCompanySyncRequest,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    try:
+        return await sync_tracked_company_contacts(
+            db,
+            owner_id=user.id,
+            company_ids=payload.company_ids,
+            max_per_company=payload.max_per_company,
+            verified_email_only=payload.verified_email_only,
+        )
+    except OpenSearchError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"OpenSearch sync failed: {exc}") from exc

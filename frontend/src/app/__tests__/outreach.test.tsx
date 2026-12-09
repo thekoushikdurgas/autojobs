@@ -600,4 +600,71 @@ describe("Outreach UI workflows", () => {
       await screen.findByText(/Dismissed 1 generic \/ unlinked pending associations/i)
     ).toBeInTheDocument();
   });
+
+  it("PeoplePage switches to OpenSearch Directory and imports verified contact", async () => {
+    const user = userEvent.setup();
+    let importedCount = 0;
+
+    mockedApiFetch.mockImplementation(async (path: string, init?: RequestInit) => {
+      if (path === "/api/v1/auth/me") return MOCK_USER;
+      if (path === "/api/v1/outreach/contacts/counts") {
+        return { total: importedCount, verified: importedCount, pending_review: 0, rejected: 0, suppressed: 0 };
+      }
+      if (path.startsWith("/api/v1/outreach/contacts")) return [];
+      if (path === "/api/v1/outreach/suppressions") return [];
+      if (path === "/api/v1/companies") return [];
+      if (path === "/api/v1/outreach/opensearch/status") {
+        return {
+          configured: true,
+          connected: true,
+          version: "3.6.0",
+          indexes: [{ index: "contacts_index", docs_count: 47835541 }],
+        };
+      }
+      if (path.startsWith("/api/v1/outreach/opensearch/contacts")) {
+        return {
+          mode: "contacts",
+          count: 1,
+          items: [
+            {
+              uuid: "os-1",
+              full_name: "Ananya Sharma",
+              first_name: "Ananya",
+              last_name: "Sharma",
+              email: "ananya.sharma@nutanix.com",
+              email_status: "verified",
+              title: "Staff Software Engineer",
+              seniority: "senior",
+              departments: ["engineering"],
+              company_id: "c1",
+              company_name: "Nutanix",
+              company_domain: "nutanix.com",
+              company_website: "https://nutanix.com",
+              linkedin_url: "https://linkedin.com/in/ananya",
+              city: null,
+              state: null,
+              country: "india",
+              ai_score: 88,
+              lead_score: 92,
+              source_index: "contacts_index",
+            },
+          ],
+        };
+      }
+      if (path === "/api/v1/outreach/opensearch/import" && init?.method === "POST") {
+        importedCount = 1;
+        return { imported: 1, skipped: 0 };
+      }
+      return {};
+    });
+
+    render(<PeoplePage />);
+    await user.click(await screen.findByRole("button", { name: /OpenSearch Directory/i }));
+    expect(await screen.findByText("ananya.sharma@nutanix.com")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /^Import$/i }));
+    expect(
+      await screen.findByText(/Imported 1 OpenSearch contact\(s\) into Verified Contacts/i)
+    ).toBeInTheDocument();
+  });
 });

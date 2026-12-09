@@ -71,6 +71,16 @@ class Settings(BaseSettings):
     FORGE_DATA_DIR: str = "data/forge"
     FORGE_DEFAULT_MODEL: str = "qwen2.5:7b"
 
+    # OpenSearch Contacts & Companies Directory (secrets via env only)
+    OPEN_SEARCH_CONNECTION: str = ""
+    OPEN_SEARCH_HOST: str = ""
+    OPEN_SEARCH_PORT: int = 9200
+    OPEN_SEARCH_USERNAME: str = ""
+    OPEN_SEARCH_PASSWORD: str = ""
+    OPEN_SEARCH_SSL: bool = True
+    OPEN_SEARCH_AUTH: bool = True
+    OPEN_SEARCH_SSL_SKIP_VERIFY: bool = True
+
     def model_post_init(self, __context: Any) -> None:
         super().model_post_init(__context)
         keep_docker = os.environ.get("KEEP_DOCKER_HOSTNAMES", "").lower() in ("true", "1")
