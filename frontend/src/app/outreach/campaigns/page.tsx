@@ -39,6 +39,7 @@ export default function CampaignsListPage() {
           campaign_type: typeFilter || undefined,
         })
       );
+      setBanner((prev) => (prev?.tone === "danger" ? null : prev));
     } catch (err) {
       setBanner({
         tone: "danger",
@@ -196,31 +197,31 @@ export default function CampaignsListPage() {
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b border-[var(--border)] bg-[var(--surface-subtle)] text-left text-xs font-medium text-[var(--ink-secondary)]">
-                  <th scope="col" className="px-3.5 py-3">Campaign</th>
-                  <th scope="col" className="px-3.5 py-3 whitespace-nowrap">Workflow</th>
-                  <th scope="col" className="px-3.5 py-3 whitespace-nowrap">Sender Gmails</th>
-                  <th scope="col" className="px-3.5 py-3 whitespace-nowrap">Status</th>
-                  <th scope="col" className="px-3.5 py-3 whitespace-nowrap" title="Recipients / Pending / Sent">Funnel</th>
-                  <th scope="col" className="px-3.5 py-3 whitespace-nowrap">Expires (IST)</th>
-                  <th scope="col" className="px-3.5 py-3 text-right whitespace-nowrap">Actions</th>
+                  <th scope="col" className="px-2.5 py-2.5">Campaign</th>
+                  <th scope="col" className="px-2.5 py-2.5 whitespace-nowrap">Workflow</th>
+                  <th scope="col" className="px-2.5 py-2.5 whitespace-nowrap">Sender Pool</th>
+                  <th scope="col" className="px-2.5 py-2.5 whitespace-nowrap">Status</th>
+                  <th scope="col" className="px-2.5 py-2.5 whitespace-nowrap" title="Recipients / Pending / Sent">Funnel</th>
+                  <th scope="col" className="px-2.5 py-2.5 whitespace-nowrap">Expires</th>
+                  <th scope="col" className="px-2.5 py-2.5 text-right whitespace-nowrap">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[var(--border)]">
                 {visibleCampaigns.map((c) => (
                   <tr key={c.id} className="hover:bg-[var(--surface-subtle)]/40">
-                    <td className="px-3.5 py-3 min-w-0">
+                    <td className="px-2.5 py-3 min-w-0">
                       <Link
                         href={`/outreach/campaigns/${c.id}`}
                         className="font-medium text-[var(--ink)] hover:text-[var(--signal)]"
                       >
                         {c.name}
                       </Link>
-                      <div className="text-xs text-[var(--ink-muted)] mt-0.5 truncate max-w-[230px]">
+                      <div className="text-xs text-[var(--ink-muted)] mt-0.5 truncate max-w-[180px]">
                         {c.company_names.join(", ") ||
                           (c.target_all_matching_companies ? "All matching companies" : "No company filter")}
                       </div>
                     </td>
-                    <td className="px-3.5 py-3 text-xs">
+                    <td className="px-2.5 py-3 text-xs">
                       <div className="capitalize font-medium text-[var(--ink)] whitespace-nowrap">
                         {c.campaign_type.replaceAll("_", " ")}
                       </div>
@@ -229,9 +230,9 @@ export default function CampaignsListPage() {
                         {c.auto_send_authorized ? ` • Auto ${c.auto_send_daily_limit}/d` : ""}
                       </div>
                     </td>
-                    <td className="px-3.5 py-3 text-xs font-mono text-[var(--ink-secondary)]">
+                    <td className="px-2.5 py-3 text-xs font-mono text-[var(--ink-secondary)]">
                       {c.sender_account_emails && c.sender_account_emails.length > 0 ? (
-                        <span className="truncate block max-w-[165px]" title={c.sender_account_emails.join(", ")}>
+                        <span className="truncate block max-w-[140px]" title={c.sender_account_emails.join(", ")}>
                           {c.sender_account_emails.length === 1
                             ? c.sender_account_emails[0]
                             : `${c.sender_account_emails.length} Gmails selected`}
@@ -240,16 +241,16 @@ export default function CampaignsListPage() {
                         <span className="font-sans text-[var(--ink-muted)] whitespace-nowrap">All active (balanced)</span>
                       )}
                     </td>
-                    <td className="px-3.5 py-3 whitespace-nowrap">
+                    <td className="px-2.5 py-3 whitespace-nowrap">
                       <StatusPill status={c.status} />
                     </td>
-                    <td className="px-3.5 py-3 text-xs font-mono tabular-nums whitespace-nowrap">
+                    <td className="px-2.5 py-3 text-xs font-mono tabular-nums whitespace-nowrap">
                       {c.recipient_count} / {c.pending_approval_count} / {c.sent_count}
                     </td>
-                    <td className="px-3.5 py-3 text-xs font-mono text-[var(--ink-muted)] tabular-nums whitespace-nowrap">
+                    <td className="px-2.5 py-3 text-xs font-mono text-[var(--ink-muted)] tabular-nums whitespace-nowrap">
                       {c.expires_at ? formatIST(c.expires_at) : "Not started"}
                     </td>
-                    <td className="px-3.5 py-3 text-right whitespace-nowrap">
+                    <td className="px-2.5 py-3 text-right whitespace-nowrap">
                       <div className="inline-flex items-center gap-2">
                         {c.status === "draft" ? (
                           <Button
