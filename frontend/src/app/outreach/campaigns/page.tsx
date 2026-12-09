@@ -196,32 +196,32 @@ export default function CampaignsListPage() {
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b border-[var(--border)] bg-[var(--surface-subtle)] text-left text-xs font-medium text-[var(--ink-secondary)]">
-                  <th scope="col" className="px-4 py-3">Campaign</th>
-                  <th scope="col" className="px-4 py-3">Workflow &amp; Mode</th>
-                  <th scope="col" className="px-4 py-3">Sender Gmails</th>
-                  <th scope="col" className="px-4 py-3">Status</th>
-                  <th scope="col" className="px-4 py-3 whitespace-nowrap">Recip / Pend / Sent</th>
-                  <th scope="col" className="px-4 py-3 whitespace-nowrap">Expires (IST)</th>
-                  <th scope="col" className="px-4 py-3 text-right">Actions</th>
+                  <th scope="col" className="px-3.5 py-3">Campaign</th>
+                  <th scope="col" className="px-3.5 py-3 whitespace-nowrap">Workflow</th>
+                  <th scope="col" className="px-3.5 py-3 whitespace-nowrap">Sender Gmails</th>
+                  <th scope="col" className="px-3.5 py-3 whitespace-nowrap">Status</th>
+                  <th scope="col" className="px-3.5 py-3 whitespace-nowrap" title="Recipients / Pending / Sent">Funnel</th>
+                  <th scope="col" className="px-3.5 py-3 whitespace-nowrap">Expires (IST)</th>
+                  <th scope="col" className="px-3.5 py-3 text-right whitespace-nowrap">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[var(--border)]">
                 {visibleCampaigns.map((c) => (
                   <tr key={c.id} className="hover:bg-[var(--surface-subtle)]/40">
-                    <td className="px-4 py-3 min-w-0">
+                    <td className="px-3.5 py-3 min-w-0">
                       <Link
                         href={`/outreach/campaigns/${c.id}`}
                         className="font-medium text-[var(--ink)] hover:text-[var(--signal)]"
                       >
                         {c.name}
                       </Link>
-                      <div className="text-xs text-[var(--ink-muted)] mt-0.5 truncate max-w-xs">
+                      <div className="text-xs text-[var(--ink-muted)] mt-0.5 truncate max-w-[230px]">
                         {c.company_names.join(", ") ||
                           (c.target_all_matching_companies ? "All matching companies" : "No company filter")}
                       </div>
                     </td>
-                    <td className="px-4 py-3 text-xs">
-                      <div className="capitalize font-medium text-[var(--ink)]">
+                    <td className="px-3.5 py-3 text-xs">
+                      <div className="capitalize font-medium text-[var(--ink)] whitespace-nowrap">
                         {c.campaign_type.replaceAll("_", " ")}
                       </div>
                       <div className="text-[11px] text-[var(--ink-muted)] whitespace-nowrap">
@@ -229,27 +229,27 @@ export default function CampaignsListPage() {
                         {c.auto_send_authorized ? ` • Auto ${c.auto_send_daily_limit}/d` : ""}
                       </div>
                     </td>
-                    <td className="px-4 py-3 text-xs font-mono text-[var(--ink-secondary)]">
+                    <td className="px-3.5 py-3 text-xs font-mono text-[var(--ink-secondary)]">
                       {c.sender_account_emails && c.sender_account_emails.length > 0 ? (
-                        <span className="truncate block max-w-[200px]" title={c.sender_account_emails.join(", ")}>
+                        <span className="truncate block max-w-[165px]" title={c.sender_account_emails.join(", ")}>
                           {c.sender_account_emails.length === 1
                             ? c.sender_account_emails[0]
                             : `${c.sender_account_emails.length} Gmails selected`}
                         </span>
                       ) : (
-                        <span className="font-sans text-[var(--ink-muted)]">All active (balanced)</span>
+                        <span className="font-sans text-[var(--ink-muted)] whitespace-nowrap">All active (balanced)</span>
                       )}
                     </td>
-                    <td className="px-4 py-3">
+                    <td className="px-3.5 py-3 whitespace-nowrap">
                       <StatusPill status={c.status} />
                     </td>
-                    <td className="px-4 py-3 text-xs font-mono tabular-nums">
+                    <td className="px-3.5 py-3 text-xs font-mono tabular-nums whitespace-nowrap">
                       {c.recipient_count} / {c.pending_approval_count} / {c.sent_count}
                     </td>
-                    <td className="px-4 py-3 text-xs font-mono text-[var(--ink-muted)] tabular-nums whitespace-nowrap">
+                    <td className="px-3.5 py-3 text-xs font-mono text-[var(--ink-muted)] tabular-nums whitespace-nowrap">
                       {c.expires_at ? formatIST(c.expires_at) : "Not started"}
                     </td>
-                    <td className="px-4 py-3 text-right">
+                    <td className="px-3.5 py-3 text-right whitespace-nowrap">
                       <div className="inline-flex items-center gap-2">
                         {c.status === "draft" ? (
                           <Button

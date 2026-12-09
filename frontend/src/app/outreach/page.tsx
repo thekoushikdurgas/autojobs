@@ -138,9 +138,13 @@ export default function OutreachOverviewPage() {
             <StatusPill
               status={activeAccts.length > 0 ? "active" : "paused"}
               label={
-                activeAccts.length > 0
-                  ? `${activeAccts.length} of ${accounts.length} Gmail senders active`
-                  : "No active Gmail senders"
+                loading && !accountsLoaded
+                  ? "Loading Gmail pool…"
+                  : !accountsLoaded
+                    ? "Gmail pool status unavailable"
+                    : activeAccts.length > 0
+                      ? `${activeAccts.length} of ${accounts.length} Gmail senders active`
+                      : "No active Gmail senders"
               }
             />
             {totalPoolCapacity > 0 && (
