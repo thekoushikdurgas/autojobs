@@ -200,8 +200,8 @@ export default function CampaignsListPage() {
                   <th scope="col" className="px-4 py-3">Workflow &amp; Mode</th>
                   <th scope="col" className="px-4 py-3">Sender Gmails</th>
                   <th scope="col" className="px-4 py-3">Status</th>
-                  <th scope="col" className="px-4 py-3">Recip / Pend / Sent</th>
-                  <th scope="col" className="px-4 py-3">Expires (IST)</th>
+                  <th scope="col" className="px-4 py-3 whitespace-nowrap">Recip / Pend / Sent</th>
+                  <th scope="col" className="px-4 py-3 whitespace-nowrap">Expires (IST)</th>
                   <th scope="col" className="px-4 py-3 text-right">Actions</th>
                 </tr>
               </thead>
@@ -224,7 +224,7 @@ export default function CampaignsListPage() {
                       <div className="capitalize font-medium text-[var(--ink)]">
                         {c.campaign_type.replaceAll("_", " ")}
                       </div>
-                      <div className="text-[11px] text-[var(--ink-muted)]">
+                      <div className="text-[11px] text-[var(--ink-muted)] whitespace-nowrap">
                         {c.sending_mode.replaceAll("_", " ")}
                         {c.auto_send_authorized ? ` • Auto ${c.auto_send_daily_limit}/d` : ""}
                       </div>
@@ -246,7 +246,7 @@ export default function CampaignsListPage() {
                     <td className="px-4 py-3 text-xs font-mono tabular-nums">
                       {c.recipient_count} / {c.pending_approval_count} / {c.sent_count}
                     </td>
-                    <td className="px-4 py-3 text-xs font-mono text-[var(--ink-muted)] tabular-nums">
+                    <td className="px-4 py-3 text-xs font-mono text-[var(--ink-muted)] tabular-nums whitespace-nowrap">
                       {c.expires_at ? formatIST(c.expires_at) : "Not started"}
                     </td>
                     <td className="px-4 py-3 text-right">

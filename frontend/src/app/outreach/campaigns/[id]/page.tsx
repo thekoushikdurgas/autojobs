@@ -74,27 +74,50 @@ export default function CampaignDetailPage() {
 
   const load = useCallback(async () => {
     if (!Number.isFinite(campaignId)) return;
-    try {
-      const [c, m, recs, msgs, rns, aud, outs] = await Promise.all([
-        outreachApi.getCampaign(campaignId),
-        outreachApi.listCampaignMatches(campaignId),
-        outreachApi.listCampaignRecipients(campaignId),
-        outreachApi.listMessages({ campaign_id: campaignId }),
-        outreachApi.listRuns(campaignId),
-        outreachApi.listAudit(campaignId),
-        outreachApi.listOutcomes(campaignId),
-      ]);
-      setCampaign(c);
-      setMatches(m);
-      setRecipients(recs);
-      setMessages(msgs);
-      setRuns(rns);
-      setAudit(aud);
-      setOutcomes(outs);
-    } catch (err) {
+    const [cRes, mRes, recsRes, msgsRes, rnsRes, audRes, outsRes] = await Promise.allSettled([
+      outreachApi.getCampaign(campaignId),
+      outreachApi.listCampaignMatches(campaignId),
+      outreachApi.listCampaignRecipients(campaignId),
+      outreachApi.listMessages({ campaign_id: campaignId }),
+      outreachApi.listRuns(campaignId),
+      outreachApi.listAudit(campaignId),
+      outreachApi.listOutcomes(campaignId),
+    ]);
+
+    const failedSections: string[] = [];
+    if (cRes.status === "fulfilled") setCampaign(cRes.value);
+    else failedSections.push("campaign");
+
+    if (mRes.status === "fulfilled") setMatches(mRes.value);
+    else failedSections.push("job matches");
+
+    if (recsRes.status === "fulfilled") setRecipients(recsRes.value);
+    else failedSections.push("recipients");
+
+    if (msgsRes.status === "fulfilled") setMessages(msgsRes.value);
+    else failedSections.push("messages");
+
+    if (rnsRes.status === "fulfilled") setRuns(rnsRes.value);
+    else failedSections.push("runs");
+
+    if (audRes.status === "fulfilled") setAudit(audRes.value);
+    else failedSections.push("audit");
+
+    if (outsRes.status === "fulfilled") setOutcomes(outsRes.value);
+    else failedSections.push("outcomes");
+
+    if (failedSections.length > 0) {
+      const firstErr = [cRes, mRes, recsRes, msgsRes, rnsRes, audRes, outsRes].find(
+        (r): r is PromiseRejectedResult => r.status === "rejected"
+      );
+      const detail =
+        firstErr?.reason instanceof ApiError ? firstErr.reason.message : "Failed to load data.";
       setBanner({
-        tone: "danger",
-        text: err instanceof ApiError ? err.message : "Failed to load campaign.",
+        tone: cRes.status === "rejected" ? "danger" : "info",
+        text:
+          cRes.status === "rejected"
+            ? detail
+            : `Loaded campaign details, but ${failedSections.join(", ")} could not be refreshed (${detail}).`,
       });
     }
   }, [campaignId]);

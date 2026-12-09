@@ -20,14 +20,22 @@ from app.services.url_safety import validate_public_url
 logger = logging.getLogger(__name__)
 
 _DEFAULT_WAIT = wait_exponential_jitter(initial=1.0, max=15.0, jitter=1.5)
+_RATE_LIMIT_WAIT = wait_exponential_jitter(initial=4.0, max=30.0, jitter=2.0)
 
 
 class TransientHTTPError(Exception):
     """Raised for retryable HTTP statuses (429, 5xx) or network errors."""
 
-    def __init__(self, message: str, *, retry_after: float | None = None) -> None:
+    def __init__(
+        self,
+        message: str,
+        *,
+        retry_after: float | None = None,
+        status_code: int | None = None,
+    ) -> None:
         super().__init__(message)
         self.retry_after = retry_after
+        self.status_code = status_code
 
 
 def _parse_retry_after(header_val: str | None) -> float | None:
@@ -44,8 +52,11 @@ def _parse_retry_after(header_val: str | None) -> float | None:
 
 def _wait_with_retry_after(retry_state: RetryCallState) -> float:
     exc = retry_state.outcome.exception() if retry_state.outcome else None
-    if isinstance(exc, TransientHTTPError) and exc.retry_after is not None:
-        return exc.retry_after
+    if isinstance(exc, TransientHTTPError):
+        if exc.retry_after is not None:
+            return exc.retry_after
+        if exc.status_code == 429:
+            return _RATE_LIMIT_WAIT(retry_state)
     return _DEFAULT_WAIT(retry_state)
 
 
@@ -114,11 +125,10 @@ async def safe_request(
         )
         if response.status_code == 429 or response.status_code >= 500:
             retry_after = _parse_retry_after(response.headers.get("Retry-After"))
-            if response.status_code == 429 and retry_after is None:
-                retry_after = 4.0
             raise TransientHTTPError(
                 f"HTTP {response.status_code} from {url}",
                 retry_after=retry_after,
+                status_code=response.status_code,
             )
         response.raise_for_status()
         return response

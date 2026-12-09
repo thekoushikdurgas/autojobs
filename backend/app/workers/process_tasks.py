@@ -352,13 +352,20 @@ def rescore_all_open_jobs(owner_id: int | None = None) -> int:
 @celery_app.task(name="app.workers.process_tasks.record_process_heartbeat")
 def record_process_heartbeat() -> str:
     ts = utcnow().isoformat()
+    client = None
     try:
         client = redis.Redis.from_url(
-            settings.REDIS_URL, socket_connect_timeout=2, socket_timeout=2
+            settings.REDIS_URL, socket_connect_timeout=5, socket_timeout=5
         )
         client.set(PROCESS_HEARTBEAT_REDIS_KEY, ts, ex=180)
     except Exception:
         logger.warning("[Heartbeat] Failed to write process heartbeat to Redis", exc_info=True)
+    finally:
+        if client is not None:
+            try:
+                client.close()
+            except Exception:
+                pass
     return ts
 
 

@@ -203,6 +203,10 @@ async def send_telegram_message(
     ).strip()
     if not resolved_token or not resolved_chat_id:
         return False, None, None, "Telegram bot token or chat ID is not configured"
+    from app.services.settings_service import is_valid_telegram_bot_token
+
+    if not is_valid_telegram_bot_token(resolved_token):
+        return False, None, None, "Invalid Telegram bot token format"
 
     def _redact(raw: str) -> str:
         out = redact_secrets(raw)
@@ -256,6 +260,10 @@ async def send_telegram_document(
     ).strip()
     if not resolved_token or not resolved_chat_id:
         return False, None, None, "Telegram bot token or chat ID is not configured"
+    from app.services.settings_service import is_valid_telegram_bot_token
+
+    if not is_valid_telegram_bot_token(resolved_token):
+        return False, None, None, "Invalid Telegram bot token format"
 
     url = f"https://api.telegram.org/bot{resolved_token}/sendDocument"
     owns_client = client is None

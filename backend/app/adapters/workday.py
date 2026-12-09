@@ -141,14 +141,22 @@ class WorkdayCareerAdapter(BaseCareerAdapter):
             warmup_url = portal_base or origin
             if warmup_url:
                 try:
-                    await client.get(
+                    warmup_resp = await client.get(
                         warmup_url,
                         headers={
                             "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
                             "Accept-Language": "en-US",
                         },
                     )
-                    await asyncio.sleep(0.3)
+                    if warmup_resp.status_code == 429:
+                        retry_after_raw = warmup_resp.headers.get("Retry-After")
+                        try:
+                            pause = min(float(retry_after_raw), 60.0) if retry_after_raw else 5.0
+                        except ValueError:
+                            pause = 5.0
+                        await asyncio.sleep(max(1.0, pause))
+                    else:
+                        await asyncio.sleep(0.3)
                 except Exception as exc:
                     logger.debug("[Workday] Session warmup skipped for %s: %s", warmup_url, exc)
 

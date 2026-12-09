@@ -60,6 +60,7 @@ export default function NewCampaignPage() {
   const [step3Enabled, setStep3Enabled] = useState(false);
 
   const [activateImmediately, setActivateImmediately] = useState(true);
+  const [loadingSetup, setLoadingSetup] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -70,17 +71,33 @@ export default function NewCampaignPage() {
       setSelectedCompanies([cidParam]);
     }
 
-    Promise.all([
-      mailApi.listAccounts().catch(() => []),
-      apiFetch<Company[]>("/api/v1/companies").catch(() => []),
-      apiFetch<ResumeProfileOption[]>("/api/v1/resume/versions").catch(() => []),
-    ]).then(([accts, comps, rps]) => {
-      setAccounts(accts);
-      setSelectedAccountIds(accts.filter((a) => a.status === "active").map((a) => a.id));
-      setCompanies(comps);
-      setResumes(rps);
-      const activeRes = rps.find((r) => r.is_active) || rps[0];
-      if (activeRes) setResumeId(activeRes.id);
+    Promise.allSettled([
+      mailApi.listAccounts(),
+      apiFetch<Company[]>("/api/v1/companies"),
+      apiFetch<ResumeProfileOption[]>("/api/v1/resume/versions"),
+    ]).then(([acctsRes, compsRes, rpsRes]) => {
+      const errs: string[] = [];
+      if (acctsRes.status === "fulfilled") {
+        setAccounts(acctsRes.value);
+        setSelectedAccountIds(acctsRes.value.filter((a) => a.status === "active").map((a) => a.id));
+      } else {
+        errs.push(acctsRes.reason instanceof ApiError ? acctsRes.reason.message : "Gmail accounts");
+      }
+
+      if (compsRes.status === "fulfilled") {
+        setCompanies(compsRes.value);
+      } else {
+        errs.push(compsRes.reason instanceof ApiError ? `Companies (${compsRes.reason.message})` : "companies");
+      }
+
+      if (rpsRes.status === "fulfilled") {
+        setResumes(rpsRes.value);
+        const activeRes = rpsRes.value.find((r) => r.is_active) || rpsRes.value[0];
+        if (activeRes) setResumeId(activeRes.id);
+      }
+
+      if (errs.length > 0) setError(errs[0]);
+      setLoadingSetup(false);
     });
   }, []);
 
@@ -323,14 +340,14 @@ export default function NewCampaignPage() {
                 )}
               </div>
 
-              <div className="border-t border-[var(--border)] pt-4 grid grid-cols-1 md:grid-cols-2 gap-4 items-end">
+              <div className="border-t border-[var(--border)] pt-4 space-y-3">
                 <div>
                   <FieldLabel htmlFor="camp-resume">Target Resume Profile</FieldLabel>
                   <Select
                     id="camp-resume"
                     value={resumeId}
                     onChange={(e) => setResumeId(e.target.value ? Number(e.target.value) : "")}
-                    className="h-10"
+                    className="h-10 max-w-md"
                   >
                     <option value="">Active user resume</option>
                     {resumes.map((r) => (
@@ -340,17 +357,17 @@ export default function NewCampaignPage() {
                     ))}
                   </Select>
                 </div>
-                <div className="pb-2">
-                  <label className="flex items-center gap-2 text-xs text-[var(--ink-secondary)] cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={attachPdf}
-                      onChange={(e) => setAttachPdf(e.target.checked)}
-                      className="accent-[var(--signal)]"
-                    />
+                <label className="flex items-start gap-2.5 text-xs text-[var(--ink-secondary)] cursor-pointer leading-relaxed">
+                  <input
+                    type="checkbox"
+                    checked={attachPdf}
+                    onChange={(e) => setAttachPdf(e.target.checked)}
+                    className="mt-0.5 accent-[var(--signal)] shrink-0"
+                  />
+                  <span>
                     Attach ResumeForge tailored <code className="font-mono">resume.clean.pdf</code> when ready for the target job
-                  </label>
-                </div>
+                  </span>
+                </label>
               </div>
             </div>
           </Card>
@@ -358,10 +375,14 @@ export default function NewCampaignPage() {
           {/* Multi-Gmail Pool Selection */}
           <Card>
             <CardHeader
-              title={`Sender Gmail Pool (${poolAccounts.length} Gmail${poolAccounts.length === 1 ? "" : "s"} • ${poolDailyCap}/day capacity)`}
+              title={
+                loadingSetup && accounts.length === 0
+                  ? "Sender Gmail Pool (loading…)"
+                  : `Sender Gmail Pool (${poolAccounts.length} Gmail${poolAccounts.length === 1 ? "" : "s"} • ${poolDailyCap}/day capacity)`
+              }
               description="Drafts and initial sends distribute round-robin by lowest 24h load; same-thread follow-ups stay pinned to each recipient's original Gmail"
               action={
-                accounts.length === 0 ? (
+                !loadingSetup && accounts.length === 0 ? (
                   <Link href="/settings" className="text-xs font-medium text-[var(--signal)] hover:underline">
                     Connect Gmail accounts →
                   </Link>

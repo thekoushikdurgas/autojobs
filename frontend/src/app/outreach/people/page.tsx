@@ -14,6 +14,7 @@ import {
   Select,
   StatusBanner,
   StatusPill,
+  TableSkeleton,
   Textarea,
   buttonClasses,
 } from "@/components/ui/primitives";
@@ -77,43 +78,60 @@ export default function PeoplePage() {
   const [supReason, setSupReason] = useState("do_not_contact");
 
   const [timeline, setTimeline] = useState<ContactTimelineResponse | null>(null);
+  const [loading, setLoading] = useState(true);
   const timelineDialogRef = useRef<HTMLDialogElement | null>(null);
   const timelineTitleId = useId();
   const tableTitleId = useId();
 
   const load = useCallback(async () => {
-    try {
-      const eligibilityParam =
-        tab === "pending_review"
-          ? "pending_review"
-          : tab === "verified"
-            ? "verified"
-            : undefined;
-      const [cRows, cntRows, sRows, compRows] = await Promise.all([
-        outreachApi.listContacts({
-          eligibility_status: eligibilityParam,
-          q: tab === "suppressed" ? undefined : search || undefined,
-          limit: 100,
-          offset: 0,
-        }),
-        outreachApi.contactCounts().catch(() => null),
-        outreachApi.listSuppressions(),
-        apiFetch<Company[]>("/api/v1/companies").catch(() => []),
-      ]);
-      setContacts(cRows);
-      setHasMore(cRows.length === 100);
-      if (cntRows && typeof cntRows.total === "number") {
-        setCounts(cntRows);
-      }
-      setSuppressions(sRows);
-      setCompanies(compRows);
-      setSelectedIds([]);
-    } catch (err) {
-      setBanner({
-        tone: "danger",
-        text: err instanceof ApiError ? err.message : "Failed to load contacts.",
-      });
+    setLoading(true);
+    const eligibilityParam =
+      tab === "pending_review"
+        ? "pending_review"
+        : tab === "verified"
+          ? "verified"
+          : undefined;
+    const [cRes, cntRes, sRes, compRes] = await Promise.allSettled([
+      outreachApi.listContacts({
+        eligibility_status: eligibilityParam,
+        q: tab === "suppressed" ? undefined : search || undefined,
+        limit: 100,
+        offset: 0,
+      }),
+      outreachApi.contactCounts(),
+      outreachApi.listSuppressions(),
+      apiFetch<Company[]>("/api/v1/companies"),
+    ]);
+
+    const errors: string[] = [];
+    if (cRes.status === "fulfilled") {
+      setContacts(cRes.value);
+      setHasMore(cRes.value.length === 100);
+    } else {
+      errors.push(cRes.reason instanceof ApiError ? cRes.reason.message : "contacts");
     }
+
+    if (cntRes.status === "fulfilled" && cntRes.value && typeof cntRes.value.total === "number") {
+      setCounts(cntRes.value);
+    }
+
+    if (sRes.status === "fulfilled") {
+      setSuppressions(sRes.value);
+    } else {
+      errors.push(sRes.reason instanceof ApiError ? sRes.reason.message : "suppressions");
+    }
+
+    if (compRes.status === "fulfilled") {
+      setCompanies(compRes.value);
+    } else {
+      errors.push(compRes.reason instanceof ApiError ? `Companies unavailable (${compRes.reason.message})` : "companies");
+    }
+
+    setSelectedIds([]);
+    if (errors.length > 0) {
+      setBanner({ tone: "danger", text: errors[0] });
+    }
+    setLoading(false);
   }, [search, tab]);
 
   async function handleLoadMore() {
@@ -465,7 +483,15 @@ export default function PeoplePage() {
               )
             }
           />
-          {activeRows.length === 0 ? (
+          {loading && activeRows.length === 0 ? (
+            <div className="responsive-table-wrap">
+              <table className="w-full">
+                <tbody>
+                  <TableSkeleton rows={5} cols={6} />
+                </tbody>
+              </table>
+            </div>
+          ) : activeRows.length === 0 ? (
             <EmptyState
               title={tab === "pending_review" ? "No pending IMAP contacts" : "No verified contacts yet"}
               description={
@@ -795,7 +821,7 @@ export default function PeoplePage() {
                     setOsMode(next);
                     void runOpenSearchQuery(next);
                   }}
-                  className="w-48 h-9 text-xs"
+                  className="w-64 h-9 text-xs whitespace-nowrap"
                 >
                   <option value="contacts">All Contacts (contacts_index)</option>
                   <option value="priority">Priority Contacts (priority_job_contacts)</option>

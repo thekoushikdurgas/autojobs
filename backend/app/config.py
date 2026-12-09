@@ -43,8 +43,8 @@ class Settings(BaseSettings):
     # PostgreSQL
     DATABASE_URL: str = "postgresql+asyncpg://postgres:autojobs_dev_pass@db:5432/autojobs"
     SYNC_DATABASE_URL: str = "postgresql://postgres:autojobs_dev_pass@db:5432/autojobs"
-    DB_POOL_SIZE: int = 5
-    DB_MAX_OVERFLOW: int = 5
+    DB_POOL_SIZE: int = 10
+    DB_MAX_OVERFLOW: int = 10
     DB_POOL_TIMEOUT_SECONDS: int = 30
     DB_POOL_RECYCLE_SECONDS: int = 240
     DB_IDLE_SESSION_TIMEOUT_MS: int = 300000

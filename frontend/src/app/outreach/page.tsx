@@ -23,8 +23,10 @@ import {
   Card,
   CardHeader,
   EmptyState,
+  Skeleton,
   StatusBanner,
   StatusPill,
+  TableSkeleton,
   buttonClasses,
 } from "@/components/ui/primitives";
 import { ApiError } from "@/lib/api";
@@ -43,28 +45,39 @@ export default function OutreachOverviewPage() {
   const [accounts, setAccounts] = useState<EmailAccount[]>([]);
   const [analytics, setAnalytics] = useState<OutreachAnalytics | null>(null);
   const [loading, setLoading] = useState(true);
+  const [accountsLoaded, setAccountsLoaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const campTableTitleId = useId();
 
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
-    try {
-      const [ov, camps, accts, ana] = await Promise.all([
-        outreachApi.overview(),
-        outreachApi.listCampaigns(),
-        mailApi.listAccounts(),
-        outreachApi.analytics().catch(() => null),
-      ]);
-      setOverview(ov);
-      setCampaigns(camps);
-      setAccounts(accts);
-      setAnalytics(ana);
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Failed to load outreach overview.");
-    } finally {
-      setLoading(false);
+    const [ovRes, campsRes, acctsRes, anaRes] = await Promise.allSettled([
+      outreachApi.overview(),
+      outreachApi.listCampaigns(),
+      mailApi.listAccounts(),
+      outreachApi.analytics(),
+    ]);
+    const errors: string[] = [];
+    if (ovRes.status === "fulfilled") setOverview(ovRes.value);
+    else errors.push(ovRes.reason instanceof ApiError ? ovRes.reason.message : "overview");
+
+    if (campsRes.status === "fulfilled") setCampaigns(campsRes.value);
+    else errors.push(campsRes.reason instanceof ApiError ? campsRes.reason.message : "campaigns");
+
+    if (acctsRes.status === "fulfilled") {
+      setAccounts(acctsRes.value);
+      setAccountsLoaded(true);
+    } else {
+      setAccountsLoaded(false);
+      errors.push(acctsRes.reason instanceof ApiError ? acctsRes.reason.message : "Gmail accounts");
     }
+
+    if (anaRes.status === "fulfilled") setAnalytics(anaRes.value);
+    if (errors.length > 0) {
+      setError(errors[0]);
+    }
+    setLoading(false);
   }, []);
 
   useEffect(() => {
@@ -108,7 +121,7 @@ export default function OutreachOverviewPage() {
         </StatusBanner>
       )}
 
-      {accounts.length === 0 && !loading && (
+      {accountsLoaded && accounts.length === 0 && !loading && (
         <StatusBanner tone="info" className="mb-5">
           No Gmail account connected yet.{" "}
           <Link href="/settings" className="font-semibold underline">
@@ -197,7 +210,15 @@ export default function OutreachOverviewPage() {
                 </Link>
               }
             />
-            {campaigns.length === 0 ? (
+            {loading && campaigns.length === 0 ? (
+              <div className="responsive-table-wrap">
+                <table className="w-full">
+                  <tbody>
+                    <TableSkeleton rows={4} cols={6} />
+                  </tbody>
+                </table>
+              </div>
+            ) : campaigns.length === 0 ? (
               <EmptyState
                 title="No campaigns created yet"
                 description="Start a 30-day weekly Job Referral campaign for companies with open roles >= 65% match."
@@ -373,7 +394,12 @@ export default function OutreachOverviewPage() {
           <Card>
             <CardHeader title="Security & Campaign Audit" />
             <div className="p-4 space-y-2.5 text-xs max-h-80 overflow-y-auto">
-              {(overview?.recent_audit || []).length === 0 ? (
+              {loading && !overview ? (
+                <div className="space-y-2">
+                  <Skeleton className="h-4 w-3/4" />
+                  <Skeleton className="h-4 w-2/3" />
+                </div>
+              ) : (overview?.recent_audit || []).length === 0 ? (
                 <p className="text-[var(--ink-muted)]">No audit events recorded yet.</p>
               ) : (
                 overview!.recent_audit.map((ev) => (

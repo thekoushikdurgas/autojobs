@@ -48,7 +48,7 @@ def _run_async(coro):
 
 def _get_redis():
     try:
-        return redis.Redis.from_url(settings.REDIS_URL, socket_connect_timeout=2, socket_timeout=2)
+        return redis.Redis.from_url(settings.REDIS_URL, socket_connect_timeout=5, socket_timeout=5)
     except Exception:
         return None
 
@@ -252,7 +252,7 @@ def get_worker_heartbeat() -> dict[str, object]:
     client = None
     try:
         client = redis.Redis.from_url(
-            settings.REDIS_URL, socket_connect_timeout=1, socket_timeout=1
+            settings.REDIS_URL, socket_connect_timeout=5, socket_timeout=5
         )
         raw_mon = client.get(HEARTBEAT_REDIS_KEY)
         raw_proc = client.get(PROCESS_HEARTBEAT_REDIS_KEY)

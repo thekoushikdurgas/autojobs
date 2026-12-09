@@ -40,6 +40,7 @@ export default function InboxIntelligencePage() {
   const [category, setCategory] = useState("");
   const [search, setSearch] = useState("");
   const [hasMore, setHasMore] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [banner, setBanner] = useState<{ tone: "ok" | "danger" | "info"; text: string } | null>(null);
@@ -53,40 +54,56 @@ export default function InboxIntelligencePage() {
 
   const load = useCallback(async () => {
     const acctId = accountFilter ? Number(accountFilter) : undefined;
-    try {
-      const [accts, flds, ths, assocs] = await Promise.all([
-        mailApi.listAccounts(),
-        mailApi.listFolders({ account_id: acctId }).catch(() => []),
-        mailApi.listThreads({
-          account_id: acctId,
-          folder_name: folderFilter || undefined,
-          category: category || undefined,
-          q: search || undefined,
-          limit: 50,
-          offset: 0,
-        }),
-        mailApi.listAssociations({
-          review_status: "pending_review",
-          account_id: acctId,
-          limit: 100,
-        }),
-      ]);
-      setAccounts(accts);
-      setFolders(Array.isArray(flds) ? flds : []);
+    setLoading(true);
+    const [acctsRes, fldsRes, thsRes, assocsRes] = await Promise.allSettled([
+      mailApi.listAccounts(),
+      mailApi.listFolders({ account_id: acctId }),
+      mailApi.listThreads({
+        account_id: acctId,
+        folder_name: folderFilter || undefined,
+        category: category || undefined,
+        q: search || undefined,
+        limit: 50,
+        offset: 0,
+      }),
+      mailApi.listAssociations({
+        review_status: "pending_review",
+        account_id: acctId,
+        limit: 100,
+      }),
+    ]);
+    const errors: string[] = [];
+
+    if (acctsRes.status === "fulfilled") setAccounts(acctsRes.value);
+    else errors.push(acctsRes.reason instanceof ApiError ? acctsRes.reason.message : "accounts");
+
+    if (fldsRes.status === "fulfilled") {
+      setFolders(Array.isArray(fldsRes.value) ? fldsRes.value : []);
+    }
+
+    if (thsRes.status === "fulfilled") {
+      const ths = thsRes.value;
       setThreads(ths);
       setHasMore(ths.length === 50);
-      setPendingLinks(assocs);
       if (ths.length > 0 && (selectedThreadId === null || !ths.some((t) => t.id === selectedThreadId))) {
         setSelectedThreadId(ths[0].id);
       } else if (ths.length === 0) {
         setSelectedThreadId(null);
       }
-    } catch (err) {
+    } else {
+      errors.push(thsRes.reason instanceof ApiError ? thsRes.reason.message : "threads");
+    }
+
+    if (assocsRes.status === "fulfilled") setPendingLinks(assocsRes.value);
+    else errors.push(assocsRes.reason instanceof ApiError ? assocsRes.reason.message : "associations");
+
+    if (errors.length > 0) {
       setBanner({
         tone: "danger",
-        text: err instanceof ApiError ? err.message : "Failed to load inbox intelligence.",
+        text: errors[0],
       });
     }
+    setLoading(false);
   }, [accountFilter, folderFilter, category, search, selectedThreadId]);
 
   async function handleLoadMore() {
@@ -361,7 +378,16 @@ export default function InboxIntelligencePage() {
               </Select>
             </div>
             <div className="divide-y divide-[var(--border)] max-h-[640px] overflow-y-auto">
-              {threads.length === 0 ? (
+              {loading && threads.length === 0 ? (
+                <div className="p-4 space-y-3">
+                  {Array.from({ length: 4 }).map((_, i) => (
+                    <div key={i} className="space-y-1.5">
+                      <div className="h-3.5 w-3/4 rounded bg-[var(--surface-subtle)] animate-pulse" />
+                      <div className="h-3 w-1/2 rounded bg-[var(--surface-subtle)] animate-pulse" />
+                    </div>
+                  ))}
+                </div>
+              ) : threads.length === 0 ? (
                 <EmptyState title="No synced threads" description="Connect Gmail in Settings and click Sync Gmail Now." />
               ) : (
                 threads.map((t) => (

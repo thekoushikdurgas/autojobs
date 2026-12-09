@@ -745,4 +745,44 @@ describe("Outreach UI workflows", () => {
     await user.keyboard("{Home}");
     expect(firstBtn).toHaveFocus();
   });
+
+  it("CampaignDetailPage keeps rendering campaign sections when job matches fails", async () => {
+    mockedApiFetch.mockImplementation(async (path: string) => {
+      if (path === "/api/v1/auth/me") return MOCK_USER;
+      if (path === "/api/v1/outreach/campaigns/7") return MOCK_CAMPAIGN;
+      if (path === "/api/v1/outreach/campaigns/7/matches") {
+        throw new Error("DB pool timeout");
+      }
+      if (path === "/api/v1/outreach/campaigns/7/recipients") {
+        return [
+          {
+            id: 55,
+            contact_id: 2,
+            company_id: 1,
+            company_name: "Nvidia",
+            contact_name: "Priya Nair",
+            contact_email: "priya.nair@nvidia.com",
+            selected_job_id: 12,
+            selected_job_title: "Staff Software Engineer",
+            selected_job_score: 88,
+            status: "pending",
+            eligibility_reason: "Qualified >= 65%",
+            sender_email_account_id: 1,
+            sender_email_address: "koushik.sender@gmail.com",
+            sent_count: 0,
+            last_sent_at: null,
+          },
+        ];
+      }
+      if (path.startsWith("/api/v1/outreach/messages")) return [];
+      if (path.startsWith("/api/v1/outreach/campaigns/7/runs")) return [];
+      if (path.startsWith("/api/v1/outreach/campaigns/7/audit")) return [];
+      if (path.startsWith("/api/v1/outreach/campaigns/7/outcomes")) return [];
+      return {};
+    });
+
+    render(<CampaignDetailPage />);
+    expect(await screen.findByText("Nvidia 30d Referrals")).toBeInTheDocument();
+    expect(screen.getByText(/job matches could not be refreshed/i)).toBeInTheDocument();
+  });
 });

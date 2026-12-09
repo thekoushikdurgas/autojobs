@@ -16,6 +16,7 @@ import {
   Select,
   StatusBanner,
   StatusPill,
+  TableSkeleton,
 } from "@/components/ui/primitives";
 import { ApiError } from "@/lib/api";
 import { formatIST } from "@/lib/format";
@@ -216,7 +217,15 @@ export default function FollowupsAnalyticsPage() {
           }
         />
 
-        {followups.length === 0 ? (
+        {loading && followups.length === 0 ? (
+          <div className="responsive-table-wrap">
+            <table className="w-full">
+              <tbody>
+                <TableSkeleton rows={4} cols={7} />
+              </tbody>
+            </table>
+          </div>
+        ) : followups.length === 0 ? (
           <EmptyState
             title="No follow-ups scheduled yet"
             description="Follow-ups are scheduled automatically after initial outreach delivery."

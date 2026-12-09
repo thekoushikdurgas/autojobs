@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import re
 from typing import Any
 
 from cryptography.fernet import Fernet, InvalidToken
@@ -16,6 +17,12 @@ from app.models.monitoring import AppSetting, UserSetting
 
 TELEGRAM_BOT_TOKEN_KEY = "telegram_bot_token_enc"
 TELEGRAM_CHAT_ID_KEY = "telegram_chat_id"
+_TELEGRAM_TOKEN_RE = re.compile(r"^\d+:[A-Za-z0-9_-]{8,}$")
+
+
+def is_valid_telegram_bot_token(token: str | None) -> bool:
+    """Return True when token matches Telegram's '<bot_id>:<secret>' format."""
+    return bool(token and _TELEGRAM_TOKEN_RE.match(token.strip()))
 
 SYSTEM_SETTING_KEYS = frozenset(
     {
@@ -351,6 +358,10 @@ async def update_settings(
     elif "telegram_bot_token" in patch:
         raw_token = str(patch["telegram_bot_token"] or "").strip()
         if raw_token:
+            if not is_valid_telegram_bot_token(raw_token):
+                raise ValueError(
+                    "Invalid Telegram bot token format (expected '<bot_id>:<secret>')"
+                )
             enc = _encrypt_secret(raw_token)
             if user_id is not None:
                 await _upsert_user_setting(db, user_id, TELEGRAM_BOT_TOKEN_KEY, enc)
