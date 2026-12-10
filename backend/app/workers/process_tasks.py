@@ -292,7 +292,7 @@ async def _rescore_all_open_jobs_async(owner_id: int | None = None) -> int:
             eligible_ids = [int(i) for i in elig_id_res.scalars().all()]
 
         # Fetch full descriptions once for all location-eligible jobs
-        chunk_size = 1000
+        chunk_size = 2500
         eligible_jobs = []
         for i in range(0, len(eligible_ids), chunk_size):
             batch_ids = eligible_ids[i : i + chunk_size]
