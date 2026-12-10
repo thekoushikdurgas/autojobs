@@ -142,6 +142,9 @@ Job Description:
         trace_hook=trace_hook,
     )
     data = json.loads(raw)
+    for req in data.get("requirements") or []:
+        if isinstance(req, dict) and req.get("evidence_tier") not in ("stated", "structural", "inferred"):
+            req["evidence_tier"] = "inferred"
     parsed = JobAnalysis.model_validate(data)
     parsed.job_id = job.id
     if not parsed.role_title.strip():

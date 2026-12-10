@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import mimetypes
+import re
 import uuid
 from dataclasses import dataclass
 from email.message import EmailMessage as StdEmailMessage
@@ -35,6 +36,10 @@ def generate_rfc_message_id(sender_email: str) -> str:
     return f"<{uuid.uuid4().hex}.{int(utcnow().timestamp())}@{domain}>"
 
 
+def _clean_header(value: str | None) -> str:
+    return re.sub(r"[\r\n]+", " ", value or "").strip()
+
+
 def build_mime_message(
     *,
     from_email: str,
@@ -52,18 +57,22 @@ def build_mime_message(
 ) -> tuple[bytes, str, list[str]]:
     """Construct an RFC 5322 MIME payload returning `(raw_bytes, message_id, envelope_recipients)`."""
     msg = StdEmailMessage()
-    msg_id = rfc_message_id or generate_rfc_message_id(from_email)
+    clean_from_email = _clean_header(from_email)
+    clean_from_name = _clean_header(from_name) or None
+    clean_to_email = _clean_header(to_email)
+    clean_cc = [_clean_header(c) for c in (cc_emails or []) if _clean_header(c)]
+    msg_id = _clean_header(rfc_message_id) or generate_rfc_message_id(clean_from_email)
     msg["Message-ID"] = msg_id
     msg["Date"] = formatdate(localtime=False)
-    msg["From"] = formataddr((from_name, from_email)) if from_name else from_email
-    msg["To"] = to_email
-    if cc_emails:
-        msg["Cc"] = ", ".join(cc_emails)
-    msg["Subject"] = subject
+    msg["From"] = formataddr((clean_from_name, clean_from_email)) if clean_from_name else clean_from_email
+    msg["To"] = clean_to_email
+    if clean_cc:
+        msg["Cc"] = ", ".join(clean_cc)
+    msg["Subject"] = _clean_header(subject)
     if in_reply_to:
-        msg["In-Reply-To"] = in_reply_to
+        msg["In-Reply-To"] = _clean_header(in_reply_to)
     if references:
-        msg["References"] = " ".join(references)
+        msg["References"] = " ".join(_clean_header(r) for r in references if _clean_header(r))
 
     msg.set_content(body_text or "")
     if body_html and body_html.strip():
@@ -81,7 +90,7 @@ def build_mime_message(
                 filename=attachment_filename or path.name,
             )
 
-    envelope = [to_email] + list(cc_emails or [])
+    envelope = [clean_to_email] + clean_cc
     return msg.as_bytes(), msg_id, envelope
 
 

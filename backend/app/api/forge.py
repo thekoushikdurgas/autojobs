@@ -16,7 +16,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import desc, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload
+from sqlalchemy.orm import load_only, selectinload
 
 from app.api.deps import get_current_user
 from app.config import settings as env_settings
@@ -1009,33 +1009,10 @@ async def api_list_runs(
     min_match_score: float | None = Query(default=None),
     q: str | None = Query(default=None),
     job_posting_id: int | None = Query(default=None),
+    include_summary: bool = Query(default=True),
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
-    ranked_matches = (
-        select(
-            JobMatch.job_posting_id.label("job_posting_id"),
-            JobMatch.total_score.label("total_score"),
-            func.row_number()
-            .over(
-                partition_by=JobMatch.job_posting_id,
-                order_by=(desc(JobMatch.scored_at), desc(JobMatch.id)),
-            )
-            .label("rn"),
-        )
-        .join(ResumeProfile, JobMatch.resume_profile_id == ResumeProfile.id)
-        .where(ResumeProfile.owner_id == user.id)
-        .subquery("forge_ranked_matches")
-    )
-    latest_match_sq = (
-        select(
-            ranked_matches.c.job_posting_id,
-            ranked_matches.c.total_score,
-        )
-        .where(ranked_matches.c.rn == 1)
-        .subquery("forge_latest_match")
-    )
-
     stmt = (
         select(
             TailoringRunModel,
@@ -1043,12 +1020,32 @@ async def api_list_runs(
             JobPosting.apply_url.label("job_apply_url"),
             JobPosting.job_url.label("job_url"),
             JobPosting.locations_json.label("job_locations"),
-            latest_match_sq.c.total_score.label("live_match_score"),
+        )
+        .options(
+            load_only(
+                TailoringRunModel.id,
+                TailoringRunModel.company,
+                TailoringRunModel.title,
+                TailoringRunModel.started_at,
+                TailoringRunModel.created_at,
+                TailoringRunModel.application_status,
+                TailoringRunModel.run_status,
+                TailoringRunModel.current_stage,
+                TailoringRunModel.coverage_score,
+                TailoringRunModel.quality_score,
+                TailoringRunModel.factual_status,
+                TailoringRunModel.passes_used,
+                TailoringRunModel.job_posting_id,
+                TailoringRunModel.match_score_snapshot,
+                TailoringRunModel.source_url,
+                TailoringRunModel.trigger_source,
+                TailoringRunModel.pdf_ready,
+                TailoringRunModel.pdf_page_count,
+                TailoringRunModel.error_message,
+                TailoringRunModel.result_json,
+            )
         )
         .outerjoin(JobPosting, JobPosting.id == TailoringRunModel.job_posting_id)
-        .outerjoin(
-            latest_match_sq, latest_match_sq.c.job_posting_id == TailoringRunModel.job_posting_id
-        )
         .where(TailoringRunModel.owner_id == user.id)
         .order_by(desc(TailoringRunModel.created_at))
     )
@@ -1062,17 +1059,45 @@ async def api_list_runs(
         stmt = stmt.where(TailoringRunModel.job_posting_id == job_posting_id)
 
     rows = (await db.execute(stmt)).all()
+
+    # Fetch live match scores ONLY for runs missing match_score_snapshot (avoids 23k-row window scan)
+    missing_job_ids = {
+        r.job_posting_id
+        for r, *_ in rows
+        if r.job_posting_id is not None and r.match_score_snapshot is None
+    }
+    live_scores: dict[int, float] = {}
+    if missing_job_ids:
+        score_rows = (
+            await db.execute(
+                select(
+                    JobMatch.job_posting_id,
+                    JobMatch.total_score,
+                )
+                .join(ResumeProfile, JobMatch.resume_profile_id == ResumeProfile.id)
+                .where(
+                    ResumeProfile.owner_id == user.id,
+                    JobMatch.job_posting_id.in_(missing_job_ids),
+                )
+                .order_by(desc(JobMatch.scored_at), desc(JobMatch.id))
+            )
+        ).all()
+        for jid, score in score_rows:
+            if jid not in live_scores and score is not None:
+                live_scores[jid] = float(score)
+
     q_low = (q or "").strip().lower()
     items: list[dict[str, Any]] = []
-    for r, job_status, job_apply_url, job_url, job_locations, live_match_score in rows:
+    for r, job_status, job_apply_url, job_url, job_locations in rows:
         if q_low:
             hay = f"{r.company} {r.title} {r.id}".lower()
             if q_low not in hay:
                 continue
+        live_match_score = live_scores.get(r.job_posting_id) if r.job_posting_id else None
         effective_score = (
             float(r.match_score_snapshot)
             if r.match_score_snapshot is not None
-            else (float(live_match_score) if live_match_score is not None else None)
+            else live_match_score
         )
         if min_match_score is not None and (
             effective_score is None or effective_score < min_match_score
@@ -1108,6 +1133,22 @@ async def api_list_runs(
             }
         )
 
+    if not include_summary:
+        return {
+            "runs": items,
+            "summary": {
+                "total_runs": len(items),
+                "completed_count": sum(1 for i in items if i["run_status"] == "completed"),
+                "running_count": sum(1 for i in items if i["run_status"] == "running"),
+                "failed_count": sum(1 for i in items if i["run_status"] == "failed"),
+                "pdf_ready_count": sum(1 for i in items if i["pdf_ready"]),
+                "applied_count": sum(
+                    1 for i in items if i["status"] in ("Applied", "Interview", "Offer")
+                ),
+                "pending_65_jobs_count": 0,
+            },
+        }
+
     # Summary KPIs across all runs for THIS user + untailored >= 65% open eligible jobs
     all_runs_rows = (
         await db.execute(
@@ -1131,17 +1172,19 @@ async def api_list_runs(
     pending_65_count = int(
         (
             await db.execute(
-                select(func.count(JobPosting.id))
+                select(func.count(func.distinct(JobPosting.id)))
                 .select_from(JobPosting)
-                .join(latest_match_sq, latest_match_sq.c.job_posting_id == JobPosting.id)
+                .join(JobMatch, JobMatch.job_posting_id == JobPosting.id)
+                .join(ResumeProfile, JobMatch.resume_profile_id == ResumeProfile.id)
                 .outerjoin(
                     tailored_job_ids_sq,
                     tailored_job_ids_sq.c.job_posting_id == JobPosting.id,
                 )
                 .where(
+                    ResumeProfile.owner_id == user.id,
                     JobPosting.status == "open",
                     JobPosting.location_eligibility == "eligible",
-                    latest_match_sq.c.total_score >= 65.0,
+                    JobMatch.total_score >= 65.0,
                     tailored_job_ids_sq.c.job_posting_id.is_(None),
                 )
             )

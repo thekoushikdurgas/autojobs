@@ -179,7 +179,18 @@ Return JSON with exact shape:
         ),
         trace_hook=trace_hook,
     )
-    report = EvaluatorReport.model_validate(json.loads(raw))
+    raw_data = json.loads(raw)
+    if isinstance(raw_data.get("strengths"), list):
+        raw_data["strengths"] = [
+            str(s.get("description") or s.get("strength") or s.get("summary") or s.get("text") or " ".join(str(v) for v in s.values()))
+            if isinstance(s, dict)
+            else str(s)
+            for s in raw_data["strengths"]
+        ]
+    for q in raw_data.get("clarification_questions") or []:
+        if isinstance(q, dict) and q.get("target_entry_id") is None:
+            q["target_entry_id"] = ""
+    report = EvaluatorReport.model_validate(raw_data)
     report.stage = stage
     return filter_clarification_questions(report, profile)
 

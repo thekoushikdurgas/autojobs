@@ -338,9 +338,9 @@ async def run_referral_discovery(
                     .where(
                         TailoringRunModel.owner_id == campaign.owner_id,
                         TailoringRunModel.job_posting_id == top_job.id,
-                        TailoringRunModel.pdf_ready.is_(True),
+                        TailoringRunModel.run_status == "completed",
                     )
-                    .order_by(desc(TailoringRunModel.started_at))
+                    .order_by(desc(TailoringRunModel.pdf_ready), desc(TailoringRunModel.started_at))
                     .limit(1)
                 )
             ).scalar_one_or_none()
@@ -436,10 +436,14 @@ async def run_referral_discovery(
                 sender_name=sender_name,
                 use_llm=use_llm,
             )
+            draft_warnings = list(draft.warnings)
+            missing_tailored_pdf = bool(campaign.attach_tailored_pdf and not tailor_run_id)
+            if missing_tailored_pdf:
+                draft_warnings.append("Tailored resume PDF not ready yet for this job")
             msg_idem = (
                 f"initial:{campaign.owner_id}:{campaign.campaign_type}:{primary_email}:{top_job.id}:{campaign.id}"
             )
-            msg_status = "approved" if use_auto else "needs_approval"
+            msg_status = "approved" if (use_auto and not missing_tailored_pdf) else "needs_approval"
             if decision.email_account is not None and rec.sender_email_account_id is None:
                 rec.sender_email_account_id = decision.email_account.id
 
@@ -458,7 +462,7 @@ async def run_referral_discovery(
                 body_text=draft.body_text,
                 body_html=draft.body_html,
                 fact_refs_json=draft.fact_refs,
-                warnings_json=draft.warnings,
+                warnings_json=draft_warnings,
                 payload_hash=compute_payload_hash(draft.subject, draft.body_text),
                 idempotency_key=msg_idem,
             )

@@ -242,10 +242,10 @@ export function OutreachOverviewSection({ refreshKey = 0 }: { refreshKey?: numbe
               }
             />
             {loading && campaigns.length === 0 ? (
-              <div className="responsive-table-wrap">
-                <table className="w-full">
+              <div className="overflow-x-hidden">
+                <table className="w-full table-fixed">
                   <tbody>
-                    <TableSkeleton rows={4} cols={6} />
+                    <TableSkeleton rows={4} cols={4} />
                   </tbody>
                 </table>
               </div>
@@ -476,7 +476,7 @@ export function OutreachOverviewSection({ refreshKey = 0 }: { refreshKey?: numbe
 
           <Card>
             <CardHeader title="Security & Campaign Audit" />
-            <div className="p-4 space-y-2.5 text-xs max-h-80 overflow-y-auto">
+            <div className="p-4 pb-5 space-y-2.5 text-xs max-h-80 overflow-y-auto">
               {loading && !overview ? (
                 <div className="space-y-2">
                   <Skeleton className="h-4 w-3/4" />

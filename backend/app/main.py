@@ -68,17 +68,17 @@ app.add_middleware(
 
 _UNCACHED_SUFFIXES = ("/progress", "/pdf", "/tex", "/diff", "/download")
 _DOMAIN_TTL: dict[str, float] = {
-    "companies": 30.0,
-    "settings": 30.0,
-    "users": 30.0,
-    "resume": 20.0,
-    "monitoring": 15.0,
-    "jobs": 15.0,
-    "notifications": 15.0,
-    "forge": 15.0,
-    "outreach": 15.0,
-    "email": 15.0,
-    "auth": 15.0,
+    "companies": 60.0,
+    "settings": 60.0,
+    "users": 60.0,
+    "resume": 45.0,
+    "monitoring": 45.0,
+    "jobs": 45.0,
+    "notifications": 45.0,
+    "forge": 45.0,
+    "outreach": 45.0,
+    "email": 45.0,
+    "auth": 45.0,
 }
 
 

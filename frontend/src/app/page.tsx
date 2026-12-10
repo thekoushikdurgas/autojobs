@@ -65,39 +65,135 @@ export default function OverviewPage() {
   const [profiles, setProfiles] = useState<VerifiedCareerProfile[]>([]);
   const [forgeHealth, setForgeHealth] = useState<ForgeHealthResponse | null>(null);
   const [loading, setLoading] = useState(true);
+  const [forgeRunsLoading, setForgeRunsLoading] = useState(true);
+  const [forgeRunsError, setForgeRunsError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
 
-  async function load() {
+  async function load(forceRefresh = false) {
     setLoading(true);
+    setForgeRunsLoading(true);
+    setForgeRunsError(null);
     setError(null);
     setRefreshKey((k) => k + 1);
-    try {
-      const [ov, jobsRes, runs, tRuns, pList, fHealth] = await Promise.all([
-        apiFetch<MonitoringOverview>("/api/v1/monitoring/overview"),
-        apiFetch<{ total: number; items: JobListItem[] }>("/api/v1/jobs?limit=8&sort_by=score"),
-        apiFetch<MonitoringRun[]>("/api/v1/monitoring/runs?limit=8"),
-        forgeApi.listRuns().catch(() => [] as RunListItem[]),
-        forgeApi.listProfiles().catch(() => [] as VerifiedCareerProfile[]),
-        forgeApi.health().catch(() => null),
-      ]);
-      setOverview(ov);
-      setRecentJobs(jobsRes.items);
-      setRecentRuns(runs);
-      setTailorRuns(tRuns);
-      setProfiles(pList);
-      setForgeHealth(fHealth);
-    } catch {
-      setError("Could not load monitoring overview. Check that the backend API is running.");
-    } finally {
-      setLoading(false);
-    }
+    const reqOpts: RequestInit = forceRefresh ? { cache: "reload" } : {};
+
+    const snapshot: {
+      overview?: MonitoringOverview;
+      recentJobs?: JobListItem[];
+      recentRuns?: MonitoringRun[];
+      tailorRuns?: RunListItem[];
+      profiles?: VerifiedCareerProfile[];
+      forgeHealth?: ForgeHealthResponse | null;
+    } = {};
+
+    const persistSnapshot = () => {
+      if (typeof window === "undefined") return;
+      try {
+        window.sessionStorage.setItem("autojobs_overview_swr_v1", JSON.stringify(snapshot));
+      } catch {
+        /* ignore storage errors */
+      }
+    };
+
+    const corePromises = [
+      apiFetch<MonitoringOverview>("/api/v1/monitoring/overview", reqOpts)
+        .then((ov) => {
+          snapshot.overview = ov;
+          setOverview(ov);
+          persistSnapshot();
+        })
+        .catch(() => {
+          setError("Could not load monitoring overview. Check that the backend API is running.");
+        }),
+      apiFetch<{ total: number; items: JobListItem[] }>(
+        "/api/v1/jobs?limit=8&sort_by=score&include_total=false",
+        reqOpts
+      )
+        .then((jobsRes) => {
+          snapshot.recentJobs = jobsRes.items;
+          setRecentJobs(jobsRes.items);
+          persistSnapshot();
+        })
+        .catch(() => {
+          setError("Could not load monitoring overview. Check that the backend API is running.");
+        }),
+      apiFetch<MonitoringRun[]>("/api/v1/monitoring/runs?limit=8", reqOpts)
+        .then((runs) => {
+          snapshot.recentRuns = runs;
+          setRecentRuns(runs);
+          persistSnapshot();
+        })
+        .catch(() => {}),
+    ];
+
+    const forgeRunsPromise = forgeApi
+      .listRuns({ include_summary: false })
+      .then((tRuns) => {
+        snapshot.tailorRuns = tRuns;
+        setTailorRuns(tRuns);
+        persistSnapshot();
+      })
+      .catch(() => {
+        setForgeRunsError("Could not load recent tailoring runs. Click Refresh to retry.");
+      })
+      .finally(() => {
+        setForgeRunsLoading(false);
+      });
+
+    const auxPromises = [
+      forgeApi
+        .listProfiles()
+        .then((pList) => {
+          snapshot.profiles = pList;
+          setProfiles(pList);
+          persistSnapshot();
+        })
+        .catch(() => {}),
+      forgeApi
+        .health()
+        .then((fHealth) => {
+          snapshot.forgeHealth = fHealth;
+          setForgeHealth(fHealth);
+          persistSnapshot();
+        })
+        .catch(() => {}),
+    ];
+
+    await Promise.allSettled(corePromises);
+    setLoading(false);
+    await Promise.allSettled([forgeRunsPromise, ...auxPromises]);
   }
 
   useEffect(() => {
     const param = new URLSearchParams(window.location.search).get("tab");
     if (isOverviewTab(param)) {
       setActiveTab(param);
+    }
+    try {
+      const raw = window.sessionStorage.getItem("autojobs_overview_swr_v1");
+      if (raw) {
+        const cached = JSON.parse(raw) as {
+          overview?: MonitoringOverview;
+          recentJobs?: JobListItem[];
+          recentRuns?: MonitoringRun[];
+          tailorRuns?: RunListItem[];
+          profiles?: VerifiedCareerProfile[];
+          forgeHealth?: ForgeHealthResponse | null;
+        };
+        if (cached.overview) setOverview(cached.overview);
+        if (cached.recentJobs) setRecentJobs(cached.recentJobs);
+        if (cached.recentRuns) setRecentRuns(cached.recentRuns);
+        if (cached.tailorRuns) {
+          setTailorRuns(cached.tailorRuns);
+          setForgeRunsLoading(false);
+        }
+        if (cached.profiles) setProfiles(cached.profiles);
+        if (cached.forgeHealth !== undefined) setForgeHealth(cached.forgeHealth);
+        if (cached.overview) setLoading(false);
+      }
+    } catch {
+      /* ignore storage errors */
     }
   }, []);
 
@@ -214,7 +310,7 @@ export default function OverviewPage() {
             <FilePlus2 className="w-3.5 h-3.5" />
             New tailoring
           </Link>
-          <Button variant="secondary" size="sm" onClick={load} disabled={loading}>
+          <Button variant="secondary" size="sm" onClick={() => void load(true)} disabled={loading}>
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
             Refresh
           </Button>
@@ -450,7 +546,18 @@ export default function OverviewPage() {
             }
           />
           <div className="px-5 py-2">
-            {tailorRuns.length === 0 ? (
+            {forgeRunsError && (
+              <StatusBanner tone="danger" className="my-3">
+                {forgeRunsError}
+              </StatusBanner>
+            )}
+            {forgeRunsLoading && tailorRuns.length === 0 ? (
+              <div className="py-4 space-y-3">
+                {Array.from({ length: 4 }).map((_, i) => (
+                  <Skeleton key={i} className="h-12 w-full" />
+                ))}
+              </div>
+            ) : tailorRuns.length === 0 ? (
               <EmptyState
                 title="No tailoring runs yet"
                 description="Import your verified resume on Resume Profile, then pick any 65%+ scraped job on New Tailoring."
@@ -534,7 +641,7 @@ export default function OverviewPage() {
           className="w-full"
         >
           {/* Secondary Operations Row */}
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
         <Card>
           <CardHeader
             title="Recent monitoring runs"

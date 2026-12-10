@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useId, useState } from "react";
-import { ArrowUpRight, Play, Plus, RefreshCw } from "lucide-react";
+import { ArrowUpRight, Play, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { Pagination, SortableTh } from "@/components/ui/DataTable";
 import { AppShell } from "@/components/shell/AppShell";
 import {
@@ -81,7 +81,24 @@ export default function CampaignsListPage() {
   const visibleCampaigns = search.trim()
     ? campaigns.filter((c) => {
         const q = search.trim().toLowerCase();
-        return (
+        const handleDelete = async (c: OutreachCampaign) => {
+    if (!window.confirm(`Delete campaign "${c.name}"?`)) return;
+    try {
+      await outreachApi.deleteCampaign(c.id);
+      setBanner({
+        tone: "success",
+        text: `Deleted campaign "${c.name}".`,
+      });
+      await load();
+    } catch (e) {
+      setBanner({
+        tone: "error",
+        text: e instanceof ApiError ? e.message : "Failed to delete campaign",
+      });
+    }
+  };
+
+  return (
           c.name.toLowerCase().includes(q) ||
           c.company_names.some((cn) => cn.toLowerCase().includes(q))
         );
@@ -105,6 +122,23 @@ export default function CampaignsListPage() {
   );
 
   const hasFilter = Boolean(statusFilter || typeFilter || search.trim());
+
+  const handleDelete = async (c: OutreachCampaign) => {
+    if (!window.confirm(`Delete campaign "${c.name}"?`)) return;
+    try {
+      await outreachApi.deleteCampaign(c.id);
+      setBanner({
+        tone: "success",
+        text: `Deleted campaign "${c.name}".`,
+      });
+      await load();
+    } catch (e) {
+      setBanner({
+        tone: "error",
+        text: e instanceof ApiError ? e.message : "Failed to delete campaign",
+      });
+    }
+  };
 
   return (
     <AppShell
@@ -355,6 +389,17 @@ export default function CampaignsListPage() {
                           >
                             Open <ArrowUpRight className="w-3.5 h-3.5" aria-hidden="true" />
                           </Link>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="ghost"
+                            onClick={() => void handleDelete(c)}
+                            className="text-[var(--danger)] hover:text-[var(--danger)]"
+                            aria-label={`Delete ${c.name}`}
+                          >
+                            <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                            Delete
+                          </Button>
                         </div>
                       </td>
                     </tr>

@@ -58,6 +58,7 @@ export default function PeoplePage() {
   const [contactsPageSize, setContactsPageSize] = useState(25);
   const [contactsSort, setContactsSort] = useState<SortState<"name" | "email" | "company" | "source"> | null>(null);
   const [bulkBusy, setBulkBusy] = useState(false);
+  const [selectAllBusy, setSelectAllBusy] = useState(false);
   const [banner, setBanner] = useState<{ tone: "ok" | "danger" | "info"; text: string } | null>(null);
 
   const [osStatus, setOsStatus] = useState<OpenSearchStatus | null>(null);
@@ -75,6 +76,17 @@ export default function PeoplePage() {
   const [osSelected, setOsSelected] = useState<string[]>([]);
   const [osLoading, setOsLoading] = useState(false);
   const [osSyncCompanyId, setOsSyncCompanyId] = useState<string>("");
+  const [osCompanyCounts, setOsCompanyCounts] = useState<
+    Array<{
+      company_id: number;
+      company_name: string;
+      domain: string | null;
+      opensearch_contacts_count: number;
+    }>
+  >([]);
+  const [osCompanyTotal, setOsCompanyTotal] = useState(0);
+  const [osCompanyPage, setOsCompanyPage] = useState(0);
+  const [osCompanyLoading, setOsCompanyLoading] = useState(false);
 
   const [supPage, setSupPage] = useState(0);
   const [supPageSize, setSupPageSize] = useState(25);
@@ -150,13 +162,19 @@ export default function PeoplePage() {
     setBulkBusy(true);
     setBanner(null);
     try {
-      const res = await outreachApi.bulkDecideContacts({
-        contact_ids: selectedIds,
-        action,
-      });
+      let totalUpdated = 0;
+      const chunkSize = 200;
+      for (let i = 0; i < selectedIds.length; i += chunkSize) {
+        const res = await outreachApi.bulkDecideContacts({
+          contact_ids: selectedIds.slice(i, i + chunkSize),
+          action,
+        });
+        totalUpdated += res.updated;
+      }
+      setSelectedIds([]);
       setBanner({
         tone: "ok",
-        text: `${action === "promote" ? "Promoted" : "Rejected"} ${res.updated} selected contact(s).`,
+        text: `${action === "promote" ? "Promoted" : "Rejected"} ${totalUpdated} selected contact(s).`,
       });
       await load();
     } catch (err) {
@@ -264,7 +282,7 @@ export default function PeoplePage() {
     setOsLoading(true);
     setOsSelected([]);
     try {
-      const [st, data] = await Promise.all([
+      const [st, data, ccRes] = await Promise.all([
         osStatus ? Promise.resolve(osStatus) : outreachApi.opensearchStatus().catch(() => null),
         activeMode === "companies"
           ? outreachApi.searchOpenSearchCompanies({
@@ -280,7 +298,19 @@ export default function PeoplePage() {
               limit: targetLimit,
               offset: targetPage * targetLimit,
             }),
+        outreachApi
+          .getOpenSearchCompanyCounts({
+            q: activeCompany.trim() || undefined,
+            verified_only: osVerifiedOnly,
+            limit: 25,
+            offset: osCompanyPage * 25,
+          })
+          .catch(() => null),
       ]);
+      if (ccRes) {
+        setOsCompanyCounts(Array.isArray(ccRes.items) ? ccRes.items : []);
+        setOsCompanyTotal(ccRes.total_companies || 0);
+      }
       if (st) setOsStatus(st);
       if (activeMode === "companies") {
         const payload = data as { items?: OpenSearchCompanyHit[]; count?: number };
@@ -475,33 +505,88 @@ export default function PeoplePage() {
                 : "Eligible employees ready for active referral & outreach campaigns."
             }
             action={
-              selectedIds.length > 0 && (
-                <div className="flex items-center gap-2">
-                  <span className="text-xs font-mono text-[var(--ink-muted)] tabular-nums">
-                    {selectedIds.length} selected
-                  </span>
-                  {tab === "pending_review" && (
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="primary"
-                      disabled={bulkBusy}
-                      onClick={() => void handleBulkDecision("promote")}
-                    >
-                      <Check className="w-3.5 h-3.5" aria-hidden="true" />
-                      Promote selected
-                    </Button>
-                  )}
+              activeRows.length > 0 && (
+                <div className="flex flex-wrap items-center gap-2">
                   <Button
                     type="button"
                     size="sm"
                     variant="secondary"
-                    disabled={bulkBusy}
-                    onClick={() => void handleBulkDecision("reject")}
+                    disabled={bulkBusy || selectAllBusy}
+                    onClick={async () => {
+                      const totalForTab =
+                        tab === "pending_review" ? pendingTotal : verifiedTotal;
+                      if (selectedIds.length >= totalForTab && totalForTab > 0) {
+                        setSelectedIds([]);
+                        return;
+                      }
+                      setSelectAllBusy(true);
+                      try {
+                        const eligibilityParam =
+                          tab === "pending_review" ? "pending_review" : "verified";
+                        const allIds: number[] = [];
+                        const pageLimit = 500;
+                        for (let offset = 0; ; offset += pageLimit) {
+                          const batch = await outreachApi.listContacts({
+                            eligibility_status: eligibilityParam,
+                            q: search || undefined,
+                            limit: pageLimit,
+                            offset,
+                          });
+                          if (!Array.isArray(batch) || batch.length === 0) break;
+                          allIds.push(...batch.map((row) => row.id));
+                          if (batch.length < pageLimit) break;
+                        }
+                        setSelectedIds(allIds);
+                      } catch (e) {
+                        setBanner({
+                          tone: "error",
+                          text:
+                            e instanceof ApiError
+                              ? e.message
+                              : "Failed to select all contacts",
+                        });
+                      } finally {
+                        setSelectAllBusy(false);
+                      }
+                    }}
                   >
-                    <X className="w-3.5 h-3.5" aria-hidden="true" />
-                    Reject selected
+                    {selectAllBusy
+                      ? "Selecting…"
+                      : selectedIds.length >=
+                            (tab === "pending_review" ? pendingTotal : verifiedTotal) &&
+                          (tab === "pending_review" ? pendingTotal : verifiedTotal) > 0
+                        ? "Clear selection"
+                        : `Select all (${tab === "pending_review" ? pendingTotal : verifiedTotal})`}
                   </Button>
+                  {selectedIds.length > 0 && (
+                    <>
+                      <span className="text-xs font-mono text-[var(--ink-muted)] tabular-nums">
+                        {selectedIds.length} selected
+                      </span>
+                      {tab === "pending_review" && (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="primary"
+                          disabled={bulkBusy}
+                          onClick={() => void handleBulkDecision("promote")}
+                        >
+                          <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                          Promote selected
+                        </Button>
+                      )}
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="secondary"
+                        disabled={bulkBusy}
+                        onClick={() => void handleBulkDecision("reject")}
+                      >
+                        <X className="w-3.5 h-3.5" aria-hidden="true" />
+                        Reject selected
+                      </Button>
+                    </>
+                  )}
                 </div>
               )
             }

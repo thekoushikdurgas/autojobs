@@ -272,6 +272,10 @@ export const outreachApi = {
     apiFetch<OutreachCampaign>(`/api/v1/outreach/campaigns/${id}/resume`, { method: "POST" }),
   cancelCampaign: (id: number) =>
     apiFetch<OutreachCampaign>(`/api/v1/outreach/campaigns/${id}/cancel`, { method: "POST" }),
+  deleteCampaign: (id: number) =>
+    apiFetch<{ deleted: boolean; id: number }>(`/api/v1/outreach/campaigns/${id}`, {
+      method: "DELETE",
+    }),
   authorizeAutoSend: (id: number, body?: { daily_limit?: number; reason?: string }) =>
     apiFetch<OutreachCampaign>(`/api/v1/outreach/campaigns/${id}/authorize-auto`, {
       method: "POST",
@@ -382,6 +386,21 @@ export const outreachApi = {
       "/api/v1/outreach/opensearch/import",
       { method: "POST", body: JSON.stringify(body) }
     ),
+  getOpenSearchCompanyCounts: (params?: {
+    q?: string;
+    verified_only?: boolean;
+    limit?: number;
+    offset?: number;
+  }) =>
+    apiFetch<{
+      total_companies: number;
+      items: Array<{
+        company_id: number;
+        company_name: string;
+        domain: string | null;
+        opensearch_contacts_count: number;
+      }>;
+    }>(`/api/v1/outreach/opensearch/company-counts${qs(params || {})}`),
   syncOpenSearchCompanyContacts: (body: {
     company_ids?: number[] | null;
     include_all_companies?: boolean;

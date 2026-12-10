@@ -61,6 +61,7 @@ from app.outreach.models import (
 from app.outreach.opensearch_service import (
     OpenSearchError,
     fetch_priority_contacts,
+    get_autojobs_company_opensearch_counts,
     get_opensearch_sequence_detail,
     get_opensearch_status,
     import_opensearch_contacts_for_user,
@@ -735,32 +736,53 @@ async def bulk_decide_contacts_endpoint(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
+    from sqlalchemy import func as sa_func, update
+
     if payload.company_id is not None:
         comp = await db.get(Company, payload.company_id)
         if comp is None:
             raise HTTPException(status_code=404, detail="Company not found")
     ids = list(dict.fromkeys(payload.contact_ids))
-    contacts = (
+    if not ids:
+        return {"updated": 0, "action": payload.action}
+
+    matched_ids = list(
         (
             await db.execute(
-                select(Contact)
-                .options(selectinload(Contact.emails))
-                .where(Contact.owner_id == user.id, Contact.id.in_(ids))
+                select(Contact.id).where(Contact.owner_id == user.id, Contact.id.in_(ids))
             )
         )
         .scalars()
-        .unique()
         .all()
     )
-    updated = 0
-    for c in contacts:
-        if payload.action == "promote":
-            await promote_contact(db, c, company_id=payload.company_id)
-        else:
-            await reject_contact(db, c)
-        updated += 1
-    await db.flush()
-    return {"updated": updated, "action": payload.action}
+    if not matched_ids:
+        return {"updated": 0, "action": payload.action}
+
+    now = utcnow()
+    if payload.action == "promote":
+        contact_vals: dict[str, Any] = {"eligibility_status": "verified", "updated_at": now}
+        if payload.company_id is not None:
+            contact_vals["company_id"] = payload.company_id
+        await db.execute(
+            update(Contact).where(Contact.id.in_(matched_ids)).values(**contact_vals)
+        )
+        await db.execute(
+            update(ContactEmail)
+            .where(ContactEmail.contact_id.in_(matched_ids))
+            .values(
+                verification_status="verified",
+                verified_at=sa_func.coalesce(ContactEmail.verified_at, now),
+            )
+        )
+    else:
+        await db.execute(
+            update(Contact)
+            .where(Contact.id.in_(matched_ids))
+            .values(eligibility_status="rejected", updated_at=now)
+        )
+
+    await db.commit()
+    return {"updated": len(matched_ids), "action": payload.action}
 
 
 @router.get("/contacts/{contact_id}/timeline", response_model=ContactTimelineResponse)
@@ -1131,6 +1153,18 @@ async def cancel_campaign_endpoint(
     camp = await _get_owned_campaign(db, campaign_id, user.id)
     await cancel_campaign(db, camp, actor_user_id=user.id)
     return (await _build_campaign_responses(db, [camp]))[0]
+
+
+@router.delete("/campaigns/{campaign_id}")
+async def delete_campaign_endpoint(
+    campaign_id: int,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, object]:
+    camp = await _get_owned_campaign(db, campaign_id, user.id)
+    await db.delete(camp)
+    await db.commit()
+    return {"deleted": True, "id": campaign_id}
 
 
 @router.post("/campaigns/{campaign_id}/authorize-auto", response_model=CampaignResponse)
@@ -2152,6 +2186,25 @@ async def opensearch_import_contacts_endpoint(
         target_company_id=payload.target_company_id,
         eligibility_status=payload.eligibility_status,
     )
+
+
+@router.get("/opensearch/company-counts")
+async def opensearch_company_counts_endpoint(
+    q: str | None = None,
+    verified_only: bool = True,
+    limit: int = Query(default=25, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    try:
+        return await get_autojobs_company_opensearch_counts(
+            db, q=q, verified_only=verified_only, limit=limit, offset=offset
+        )
+    except OpenSearchError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"OpenSearch company counts failed: {exc}") from exc
 
 
 @router.post("/opensearch/sync-company-contacts")

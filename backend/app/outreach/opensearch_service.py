@@ -563,13 +563,14 @@ async def sync_tracked_company_contacts(
                         limit=max_per_company,
                         client=active_client,
                     )
-                imp = await import_opensearch_contacts_for_user(
-                    db,
-                    owner_id=owner_id,
-                    items=res["items"],
-                    target_company_id=comp.id,
-                    eligibility_status="verified",
-                )
+                async with db.begin_nested():
+                    imp = await import_opensearch_contacts_for_user(
+                        db,
+                        owner_id=owner_id,
+                        items=res["items"],
+                        target_company_id=comp.id,
+                        eligibility_status="verified",
+                    )
                 total_imported += imp["imported"]
                 total_skipped += imp["skipped"]
                 checked_count += 1
@@ -585,6 +586,94 @@ async def sync_tracked_company_contacts(
         "imported": total_imported,
         "skipped": total_skipped,
     }
+
+
+async def get_autojobs_company_opensearch_counts(
+    db: AsyncSession,
+    *,
+    q: str | None = None,
+    verified_only: bool = True,
+    limit: int = 25,
+    offset: int = 0,
+    client: httpx.AsyncClient | None = None,
+) -> dict[str, Any]:
+    """Return AutoJobs tracked companies with their live contact counts from OpenSearch."""
+    import json
+    from sqlalchemy import func as sa_func
+
+    base_q = select(Company)
+    count_q = select(sa_func.count(Company.id))
+    if q and q.strip():
+        like = f"%{q.strip()}%"
+        base_q = base_q.where(Company.name.ilike(like))
+        count_q = count_q.where(Company.name.ilike(like))
+
+    total_companies = int((await db.execute(count_q)).scalar_one() or 0)
+    companies = (
+        (await db.execute(base_q.order_by(Company.name.asc()).limit(limit).offset(offset)))
+        .scalars()
+        .all()
+    )
+    if not companies:
+        return {"total_companies": total_companies, "items": []}
+
+    comp_ids = [c.id for c in companies]
+    dom_rows = (
+        await db.execute(
+            select(CompanyDomain.company_id, CompanyDomain.domain).where(
+                CompanyDomain.company_id.in_(comp_ids),
+                CompanyDomain.is_active.is_(True),
+            )
+        )
+    ).all()
+    domain_by_comp: dict[int, str] = {}
+    for cid, dom in dom_rows:
+        if cid not in domain_by_comp and dom:
+            domain_by_comp[int(cid)] = str(dom)
+
+    ndjson_lines: list[str] = []
+    for comp in companies:
+        dom = domain_by_comp.get(comp.id)
+        must: list[dict[str, Any]] = [{"exists": {"field": "email"}}]
+        if verified_only:
+            must.append({"match": {"email_status": "verified"}})
+        if dom:
+            must.append({"match_phrase": {"company_normalized_domain": normalize_domain(dom) or dom.lower()}})
+        else:
+            must.append({"match_phrase": {"company_name": comp.name}})
+        ndjson_lines.append(json.dumps({"index": "contacts_index"}))
+        ndjson_lines.append(
+            json.dumps({"size": 0, "track_total_hits": True, "query": {"bool": {"must": must}}})
+        )
+
+    owns_client = client is None
+    active_client = client or _build_client(timeout_s=15.0)
+    counts: list[int] = [0] * len(companies)
+    try:
+        resp = await active_client.post(
+            "/_msearch",
+            content="\n".join(ndjson_lines) + "\n",
+            headers={"Content-Type": "application/x-ndjson"},
+        )
+        if resp.status_code < 400:
+            responses = resp.json().get("responses", [])
+            for idx, r in enumerate(responses[: len(companies)]):
+                total_obj = r.get("hits", {}).get("total", {})
+                counts[idx] = int(total_obj.get("value", 0) if isinstance(total_obj, dict) else (total_obj or 0))
+    finally:
+        if owns_client:
+            await active_client.aclose()
+
+    items = [
+        {
+            "company_id": comp.id,
+            "company_name": comp.name,
+            "domain": domain_by_comp.get(comp.id),
+            "opensearch_contacts_count": counts[idx],
+        }
+        for idx, comp in enumerate(companies)
+    ]
+    return {"total_companies": total_companies, "items": items}
 
 
 async def search_opensearch_templates(

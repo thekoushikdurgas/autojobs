@@ -45,6 +45,7 @@ async def list_jobs(
     sort_dir: Literal["asc", "desc"] = Query(default="desc"),
     limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
+    include_total: bool = Query(default=True),
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, object]:
@@ -150,7 +151,7 @@ async def list_jobs(
     cache_key = (
         f"jobs:list:{user.id}:{q or ''}:{company_id}:{job_status or ''}:"
         f"{location_eligibility or ''}:{work_mode or ''}:{min_score}:"
-        f"{unscored_only}:{reposted_only}:{tailored}:{sort_by}:{sort_dir}:{limit}:{offset}"
+        f"{unscored_only}:{reposted_only}:{tailored}:{sort_by}:{sort_dir}:{limit}:{offset}:{include_total}"
     )
 
     data_stmt = (
@@ -217,8 +218,12 @@ async def list_jobs(
     data_stmt = data_stmt.offset(offset).limit(limit)
 
     async def _load() -> dict[str, object]:
-        total = int((await db.execute(count_stmt)).scalar() or 0)
         rows = (await db.execute(data_stmt)).all()
+        total = (
+            int((await db.execute(count_stmt)).scalar() or 0)
+            if include_total
+            else len(rows)
+        )
 
         items: list[JobListItem] = []
         for (

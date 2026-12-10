@@ -461,3 +461,114 @@ async def test_multi_gmail_pool_load_balancing_and_recipient_pinning(db_session)
         .all()
     )
     assert {r.sender_email_account_id for r in recs} == {acct1.id, acct2.id}
+
+
+@pytest.mark.asyncio
+async def test_attach_tailored_pdf_blocks_when_missing_and_mime_strips_crlf(db_session):
+    from app.mail.send_service import build_mime_message
+
+    raw_bytes, _mid, _env = build_mime_message(
+        from_email="sender@gmail.com\r\n",
+        from_name="Sender\r\nName",
+        to_email="dest@acme.com\n",
+        subject="Referral\r\ninquiry",
+        body_text="Hello there, testing CRLF sanitization.",
+    )
+    assert b"Sender Name <sender@gmail.com>" in raw_bytes
+    assert b"Subject: Referral inquiry" in raw_bytes
+
+    user, _ = await ensure_admin_user(db_session, "pdfgateuser", "StrongPass123!")
+    resume = await ensure_default_resume(db_session, owner_id=user.id)
+    adapter = FakeMailAdapter()
+    acct, _ = await connect_email_account(
+        db_session,
+        owner_id=user.id,
+        email_address="gate@gmail.com",
+        app_password="abcd efgh ijkl mnop",
+        adapter=adapter,
+    )
+    now = utcnow()
+    comp = await create_company(
+        db_session, name="GateCorp", careers_url="https://gate.com/jobs", source_type="greenhouse"
+    )
+    job = JobPosting(
+        company_id=comp.id,
+        company_source_id=comp.sources[0].id,
+        fingerprint="fp-gate-1",
+        content_hash="ch-gate-1",
+        title="Backend Engineer",
+        status="open",
+        location_eligibility="eligible",
+        source_published_at=now - timedelta(days=2),
+    )
+    db_session.add(job)
+    await db_session.flush()
+    db_session.add(
+        JobMatch(
+            job_posting_id=job.id,
+            resume_profile_id=resume.id,
+            profile_version=resume.version,
+            total_score=88.0,
+            skills_score=88,
+            responsibilities_score=88,
+            experience_score=88,
+            title_score=88,
+        )
+    )
+    contact, _ = await upsert_contact(
+        db_session, owner_id=user.id, email="hr@gate.com", full_name="HR", company_id=comp.id
+    )
+    camp = await create_campaign(
+        db_session,
+        owner_id=user.id,
+        name="PDF Gate Campaign",
+        campaign_type="job_referral",
+        sending_mode="manual_approval",
+        sender_email_account_id=acct.id,
+        resume_profile_id=resume.id,
+        attach_tailored_pdf=True,
+        company_ids=[comp.id],
+    )
+    await activate_campaign(db_session, camp, actor_user_id=user.id, now=now)
+    rec = OutreachRecipient(
+        owner_id=user.id,
+        campaign_id=camp.id,
+        contact_id=contact.id,
+        normalized_email="hr@gate.com",
+        company_id=comp.id,
+        selected_job_id=job.id,
+    )
+    db_session.add(rec)
+    await db_session.flush()
+    db_session.add(
+        ReferralCampaignJobMatch(
+            owner_id=user.id,
+            campaign_id=camp.id,
+            job_posting_id=job.id,
+            company_id=comp.id,
+            resume_profile_id=resume.id,
+            match_score=88.0,
+            eligibility_status="eligible",
+        )
+    )
+    msg = OutreachMessage(
+        owner_id=user.id,
+        campaign_id=camp.id,
+        recipient_id=rec.id,
+        job_posting_id=job.id,
+        execution_mode="manual_approval",
+        status="approved",
+        subject="Referral inquiry",
+        body_text="Hello, requesting referral.",
+        payload_hash=compute_payload_hash("Referral inquiry", "Hello, requesting referral."),
+        approved_by_id=user.id,
+        approved_at=now,
+        idempotency_key="gate-msg-1",
+    )
+    db_session.add(msg)
+    await db_session.flush()
+
+    res = await deliver_outreach_message(db_session, msg.id, adapter=adapter, now=now)
+    assert res["status"] == "blocked"
+    assert res["code"] == "TAILORED_PDF_NOT_READY"
+    assert len(adapter.sent_messages) == 0

@@ -31,8 +31,9 @@ echo   [14] ResumeForge Full Stack (docs\ResumeForge-main: Go API :8080 + Next.j
 echo   [15] ResumeForge Backend Only (docs\ResumeForge-main: Go API on :8080)
 echo   [16] ResumeForge Frontend Only (docs\ResumeForge-main: Next.js on :3001)
 echo   [17] Local CMD Full Stack (API + Worker + Beat + Frontend, uses .env)
+echo   [18] Local CMD Full Stack (API + Frontend, uses .env)
 echo.
-set /p CHOICE="Enter choice (1-17, press Enter for 1): "
+set /p CHOICE="Enter choice (1-18, press Enter for 1): "
 
 if "%CHOICE%"=="" set CHOICE=1
 
@@ -53,6 +54,7 @@ if "%CHOICE%"=="14" goto START_RESUMEFORGE_ALL
 if "%CHOICE%"=="15" goto START_RESUMEFORGE_BACKEND
 if "%CHOICE%"=="16" goto START_RESUMEFORGE_FRONTEND
 if "%CHOICE%"=="17" goto START_CMD_FULL_ENV
+if "%CHOICE%"=="18" goto START_CMD_API_FRONTEND_ENV
 
 echo Invalid choice. Starting full stack by default...
 goto START_ALL
@@ -88,6 +90,19 @@ echo [3/4] Launching Celery Beat Scheduler...
 call :LAUNCH_BEAT_ENV
 echo.
 echo [4/4] Launching Frontend Next.js App (:3000)...
+call :LAUNCH_FRONTEND
+goto DISPLAY_INFO
+
+:START_CMD_API_FRONTEND_ENV
+echo.
+echo ========================================================
+echo   [18] Local CMD Full Stack (API + Frontend, uses backend\.env)
+echo ========================================================
+echo.
+echo [1/2] Launching Backend FastAPI Server (:8000)...
+call :LAUNCH_FASTAPI_ENV
+echo.
+echo [2/2] Launching Frontend Next.js App (:3000)...
 call :LAUNCH_FRONTEND
 goto DISPLAY_INFO
 
@@ -366,11 +381,11 @@ exit /b 0
 :LAUNCH_CELERY_ENV
 set "BACKEND_DIR=%PROJECT_DIR%backend"
 if exist "%BACKEND_DIR%\.venv\Scripts\python.exe" (
-    start "AutoJobs - Celery Worker (monitor,process,notify,forge)" cmd /k "cd /d "%BACKEND_DIR%" && .venv\Scripts\python.exe -m celery -A app.workers.celery_app worker --loglevel=info -P solo -Q monitor,process,notify,forge"
+    start "AutoJobs - Celery Worker (monitor,process,notify,forge,outreach)" cmd /k "cd /d "%BACKEND_DIR%" && .venv\Scripts\python.exe -m celery -A app.workers.celery_app worker --loglevel=info -P solo -Q monitor,process,notify,forge,outreach"
 ) else if exist "%BACKEND_DIR%\venv\Scripts\python.exe" (
-    start "AutoJobs - Celery Worker (monitor,process,notify,forge)" cmd /k "cd /d "%BACKEND_DIR%" && venv\Scripts\python.exe -m celery -A app.workers.celery_app worker --loglevel=info -P solo -Q monitor,process,notify,forge"
+    start "AutoJobs - Celery Worker (monitor,process,notify,forge,outreach)" cmd /k "cd /d "%BACKEND_DIR%" && venv\Scripts\python.exe -m celery -A app.workers.celery_app worker --loglevel=info -P solo -Q monitor,process,notify,forge,outreach"
 ) else (
-    start "AutoJobs - Celery Worker (monitor,process,notify,forge)" cmd /k "cd /d "%BACKEND_DIR%" && python -m celery -A app.workers.celery_app worker --loglevel=info -P solo -Q monitor,process,notify,forge"
+    start "AutoJobs - Celery Worker (monitor,process,notify,forge,outreach)" cmd /k "cd /d "%BACKEND_DIR%" && python -m celery -A app.workers.celery_app worker --loglevel=info -P solo -Q monitor,process,notify,forge,outreach"
 )
 exit /b 0
 
@@ -647,11 +662,11 @@ exit /b 0
 :LAUNCH_CELERY_ENV
 set "BACKEND_DIR=%PROJECT_DIR%backend"
 if exist "%BACKEND_DIR%\.venv\Scripts\python.exe" (
-    start "AutoJobs - Celery Worker (monitor,process,notify,forge)" cmd /k "cd /d "%BACKEND_DIR%" && .venv\Scripts\python.exe -m celery -A app.workers.celery_app worker --loglevel=info -P solo -Q monitor,process,notify,forge"
+    start "AutoJobs - Celery Worker (monitor,process,notify,forge,outreach)" cmd /k "cd /d "%BACKEND_DIR%" && .venv\Scripts\python.exe -m celery -A app.workers.celery_app worker --loglevel=info -P solo -Q monitor,process,notify,forge,outreach"
 ) else if exist "%BACKEND_DIR%\venv\Scripts\python.exe" (
-    start "AutoJobs - Celery Worker (monitor,process,notify,forge)" cmd /k "cd /d "%BACKEND_DIR%" && venv\Scripts\python.exe -m celery -A app.workers.celery_app worker --loglevel=info -P solo -Q monitor,process,notify,forge"
+    start "AutoJobs - Celery Worker (monitor,process,notify,forge,outreach)" cmd /k "cd /d "%BACKEND_DIR%" && venv\Scripts\python.exe -m celery -A app.workers.celery_app worker --loglevel=info -P solo -Q monitor,process,notify,forge,outreach"
 ) else (
-    start "AutoJobs - Celery Worker (monitor,process,notify,forge)" cmd /k "cd /d "%BACKEND_DIR%" && python -m celery -A app.workers.celery_app worker --loglevel=info -P solo -Q monitor,process,notify,forge"
+    start "AutoJobs - Celery Worker (monitor,process,notify,forge,outreach)" cmd /k "cd /d "%BACKEND_DIR%" && python -m celery -A app.workers.celery_app worker --loglevel=info -P solo -Q monitor,process,notify,forge,outreach"
 )
 exit /b 0
 
@@ -685,11 +700,11 @@ set "REDIS_URL=redis://localhost:%REDIS_HOST_PORT%/0"
 set "CELERY_BROKER_URL=redis://localhost:%REDIS_HOST_PORT%/1"
 set "CELERY_RESULT_BACKEND=redis://localhost:%REDIS_HOST_PORT%/2"
 if exist "%BACKEND_DIR%\.venv\Scripts\activate.bat" (
-    start "AutoJobs - Celery Worker (monitor,process,notify,forge)" cmd /k "cd /d "%BACKEND_DIR%" && call .venv\Scripts\activate.bat && set REDIS_HOST_PORT=%REDIS_HOST_PORT% && set REDIS_URL=%REDIS_URL% && set CELERY_BROKER_URL=%CELERY_BROKER_URL% && set CELERY_RESULT_BACKEND=%CELERY_RESULT_BACKEND% && celery -A app.workers.celery_app worker --loglevel=info -P solo -Q monitor,process,notify,forge"
+    start "AutoJobs - Celery Worker (monitor,process,notify,forge,outreach)" cmd /k "cd /d "%BACKEND_DIR%" && call .venv\Scripts\activate.bat && set REDIS_HOST_PORT=%REDIS_HOST_PORT% && set REDIS_URL=%REDIS_URL% && set CELERY_BROKER_URL=%CELERY_BROKER_URL% && set CELERY_RESULT_BACKEND=%CELERY_RESULT_BACKEND% && celery -A app.workers.celery_app worker --loglevel=info -P solo -Q monitor,process,notify,forge,outreach"
 ) else if exist "%BACKEND_DIR%\venv\Scripts\activate.bat" (
-    start "AutoJobs - Celery Worker (monitor,process,notify,forge)" cmd /k "cd /d "%BACKEND_DIR%" && call venv\Scripts\activate.bat && set REDIS_HOST_PORT=%REDIS_HOST_PORT% && set REDIS_URL=%REDIS_URL% && set CELERY_BROKER_URL=%CELERY_BROKER_URL% && set CELERY_RESULT_BACKEND=%CELERY_RESULT_BACKEND% && celery -A app.workers.celery_app worker --loglevel=info -P solo -Q monitor,process,notify,forge"
+    start "AutoJobs - Celery Worker (monitor,process,notify,forge,outreach)" cmd /k "cd /d "%BACKEND_DIR%" && call venv\Scripts\activate.bat && set REDIS_HOST_PORT=%REDIS_HOST_PORT% && set REDIS_URL=%REDIS_URL% && set CELERY_BROKER_URL=%CELERY_BROKER_URL% && set CELERY_RESULT_BACKEND=%CELERY_RESULT_BACKEND% && celery -A app.workers.celery_app worker --loglevel=info -P solo -Q monitor,process,notify,forge,outreach"
 ) else (
-    start "AutoJobs - Celery Worker (monitor,process,notify,forge)" cmd /k "cd /d "%BACKEND_DIR%" && set REDIS_HOST_PORT=%REDIS_HOST_PORT% && set REDIS_URL=%REDIS_URL% && set CELERY_BROKER_URL=%CELERY_BROKER_URL% && set CELERY_RESULT_BACKEND=%CELERY_RESULT_BACKEND% && celery -A app.workers.celery_app worker --loglevel=info -P solo -Q monitor,process,notify,forge"
+    start "AutoJobs - Celery Worker (monitor,process,notify,forge,outreach)" cmd /k "cd /d "%BACKEND_DIR%" && set REDIS_HOST_PORT=%REDIS_HOST_PORT% && set REDIS_URL=%REDIS_URL% && set CELERY_BROKER_URL=%CELERY_BROKER_URL% && set CELERY_RESULT_BACKEND=%CELERY_RESULT_BACKEND% && celery -A app.workers.celery_app worker --loglevel=info -P solo -Q monitor,process,notify,forge,outreach"
 )
 exit /b 0
 

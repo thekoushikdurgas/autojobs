@@ -596,7 +596,7 @@ export default function NewCampaignPage() {
                     type="number"
                     min={0}
                     max={100}
-                    step={1}
+                    step="any"
                     value={minScore}
                     onChange={(e) => setMinScore(Number(e.target.value))}
                     className="tabular-nums"
@@ -609,7 +609,7 @@ export default function NewCampaignPage() {
                     type="number"
                     min={0}
                     max={100}
-                    step={1}
+                    step="any"
                     placeholder="No cap"
                     value={maxScore}
                     onChange={(e) => setMaxScore(e.target.value)}

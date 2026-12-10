@@ -145,6 +145,7 @@ export const forgeApi = {
     min_match_score?: number;
     q?: string;
     job_posting_id?: number;
+    include_summary?: boolean;
   }): Promise<RunListItem[]> => {
     const res = await forgeApi.listRunsWithSummary(params);
     return res.runs;
@@ -157,6 +158,7 @@ export const forgeApi = {
     min_match_score?: number;
     q?: string;
     job_posting_id?: number;
+    include_summary?: boolean;
   }): Promise<{ runs: RunListItem[]; summary: RunListSummary }> => {
     const sp = new URLSearchParams();
     if (params?.status) sp.set("status", params.status);
@@ -168,6 +170,9 @@ export const forgeApi = {
     if (params?.q) sp.set("q", params.q);
     if (params?.job_posting_id !== undefined) {
       sp.set("job_posting_id", String(params.job_posting_id));
+    }
+    if (params?.include_summary === false) {
+      sp.set("include_summary", "false");
     }
     const qs = sp.toString();
     const data = await apiFetch<{ runs: RunListItem[] | null; summary?: RunListSummary }>(

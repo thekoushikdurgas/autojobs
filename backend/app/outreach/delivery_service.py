@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+import logging
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -10,6 +12,8 @@ from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings as env_settings
+from app.forge.latex import compile_to_pdf, render_latex
+from app.forge.schemas import TailoredResume
 from app.mail.adapters import MailProviderAdapter
 from app.mail.models import EmailMessage
 from app.mail.send_service import generate_rfc_message_id, send_and_record_email
@@ -38,6 +42,42 @@ def _resolve_tailored_pdf_path(run_id: str | None) -> tuple[str | None, str | No
     if pdf_path.is_file():
         return str(pdf_path), "resume.pdf"
     return None, None
+
+
+async def _ensure_tailored_pdf_path(
+    db: AsyncSession, run_id: str | None
+) -> tuple[str | None, str | None]:
+    """Return local resume.clean.pdf path, compiling it locally from TailoringRunModel if needed."""
+    existing_path, existing_name = _resolve_tailored_pdf_path(run_id)
+    if existing_path:
+        return existing_path, existing_name
+    if not run_id:
+        return None, None
+    run_row = await db.get(TailoringRunModel, run_id)
+    if run_row is None or not isinstance(run_row.result_json, dict):
+        return None, None
+    raw_tailored = run_row.result_json.get("tailored_resume")
+    if not raw_tailored:
+        return None, None
+    try:
+        tailored = TailoredResume.model_validate(raw_tailored)
+        rdir = Path(env_settings.FORGE_DATA_DIR) / "runs" / Path(run_row.id).name
+        rdir.mkdir(parents=True, exist_ok=True)
+        tex_path = rdir / "resume.clean.tex"
+        tex_src = tex_path.read_text(encoding="utf-8") if tex_path.is_file() else render_latex(tailored, mode="clean")
+        if not tex_path.is_file():
+            tex_path.write_text(tex_src, encoding="utf-8")
+        comp = await asyncio.to_thread(compile_to_pdf, tex_src, "resume.clean", rdir)
+        run_row.pdf_ready = True
+        run_row.pdf_page_count = comp.page_count
+        run_row.compile_error = None
+        await db.flush()
+        return _resolve_tailored_pdf_path(run_row.id)
+    except Exception as exc:
+        logging.getLogger(__name__).warning(
+            "Local PDF compilation failed for run_id=%s: %s", run_id, exc
+        )
+        return None, None
 
 
 async def deliver_outreach_message(
@@ -107,6 +147,48 @@ async def deliver_outreach_message(
         await db.flush()
         return {"status": "blocked", "code": decision.code, "reason": decision.reason}
 
+    # Optional tailored resume PDF attachment — resolve and verify BEFORE claiming send
+    attach_path: str | None = None
+    attach_name: str | None = None
+    if message.sequence_step == 0 and campaign.attach_tailored_pdf:
+        run_id = message.tailoring_run_id or recipient.tailoring_run_id
+        if not run_id and message.job_posting_id is not None:
+            run_id = (
+                await db.execute(
+                    select(TailoringRunModel.id)
+                    .where(
+                        TailoringRunModel.owner_id == campaign.owner_id,
+                        TailoringRunModel.job_posting_id == message.job_posting_id,
+                        TailoringRunModel.run_status == "completed",
+                    )
+                    .order_by(desc(TailoringRunModel.pdf_ready), desc(TailoringRunModel.started_at))
+                    .limit(1)
+                )
+            ).scalar_one_or_none()
+        attach_path, attach_name = await _ensure_tailored_pdf_path(db, run_id)
+        if not attach_path:
+            message.status = "blocked"
+            message.error_message = (
+                "TAILORED_PDF_NOT_READY: Tailored resume PDF is not ready yet for this job"
+            )
+            await record_audit(
+                db,
+                owner_id=campaign.owner_id,
+                campaign_id=campaign.id,
+                event_type="message.blocked",
+                entity_type="outreach_message",
+                entity_id=message.id,
+                summary=f"Blocked message #{message.id}: tailored resume PDF not ready",
+            )
+            await db.flush()
+            return {
+                "status": "blocked",
+                "code": "TAILORED_PDF_NOT_READY",
+                "reason": message.error_message,
+            }
+        if run_id and message.tailoring_run_id is None:
+            message.tailoring_run_id = run_id
+
     sender_acct = decision.email_account
     message.email_account_id = sender_acct.id
     message.status = "sending"
@@ -135,26 +217,6 @@ async def deliver_outreach_message(
         if ref_ids:
             in_reply_to = ref_ids[-1]
             references = ref_ids[-5:]
-
-    # Optional tailored resume PDF attachment
-    attach_path: str | None = None
-    attach_name: str | None = None
-    if message.sequence_step == 0 and campaign.attach_tailored_pdf:
-        run_id = message.tailoring_run_id or recipient.tailoring_run_id
-        if not run_id and message.job_posting_id is not None:
-            run_id = (
-                await db.execute(
-                    select(TailoringRunModel.id)
-                    .where(
-                        TailoringRunModel.owner_id == campaign.owner_id,
-                        TailoringRunModel.job_posting_id == message.job_posting_id,
-                        TailoringRunModel.pdf_ready.is_(True),
-                    )
-                    .order_by(desc(TailoringRunModel.started_at))
-                    .limit(1)
-                )
-            ).scalar_one_or_none()
-        attach_path, attach_name = _resolve_tailored_pdf_path(run_id)
 
     send_outcome = await send_and_record_email(
         db,

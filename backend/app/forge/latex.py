@@ -315,6 +315,17 @@ def detect_compiler(preferred: str = "") -> CompilerInfo:
     candidates = [preferred] if preferred else ["tectonic", "pdflatex", "xelatex"]
     for name in candidates:
         path = shutil.which(name)
+        if not path and os.name == "nt":
+            # Fallback for processes started before MiKTeX was added to PATH
+            win_dirs = [
+                Path(os.environ.get("LOCALAPPDATA", "")) / "Programs" / "MiKTeX" / "miktex" / "bin" / "x64",
+                Path("C:/Program Files/MiKTeX/miktex/bin/x64"),
+            ]
+            for d in win_dirs:
+                cand = d / f"{name}.exe"
+                if cand.is_file():
+                    path = str(cand)
+                    break
         if path:
             return CompilerInfo(name=name, binary_path=path)
     raise NoLatexCompilerError(
@@ -363,6 +374,11 @@ def compile_to_pdf(
             "TMPDIR": str(tmp_path),
             "TEMP": str(tmp_path),
         }
+        if os.name == "nt":
+            for win_key in ("LOCALAPPDATA", "APPDATA", "USERPROFILE", "SystemRoot"):
+                val = os.environ.get(win_key)
+                if val:
+                    safe_env[win_key] = val
         proc = subprocess.run(
             args,
             cwd=str(tmp_path),
