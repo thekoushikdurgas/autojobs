@@ -736,7 +736,8 @@ async def bulk_decide_contacts_endpoint(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
-    from sqlalchemy import func as sa_func, update
+    from sqlalchemy import func as sa_func
+    from sqlalchemy import update
 
     if payload.company_id is not None:
         comp = await db.get(Company, payload.company_id)

@@ -599,6 +599,7 @@ async def get_autojobs_company_opensearch_counts(
 ) -> dict[str, Any]:
     """Return AutoJobs tracked companies with their live contact counts from OpenSearch."""
     import json
+
     from sqlalchemy import func as sa_func
 
     base_q = select(Company)
