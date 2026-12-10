@@ -547,27 +547,37 @@ async def sync_tracked_company_contacts(
                         .limit(1)
                     )
                 ).scalar_one_or_none()
-                res = await search_opensearch_contacts(
-                    company_domain=dom,
-                    company_name=None if dom else comp.name,
-                    verified_only=verified_email_only,
-                    only_with_email=True,
-                    limit=max_per_company,
-                    client=active_client,
-                )
-                if not res["items"] and dom:
+                target_cap = max(1, min(10000, int(max_per_company)))
+                collected: list[dict[str, Any]] = []
+                use_name_fallback = False
+                offset = 0
+                while len(collected) < target_cap and offset < 10000:
+                    page_limit = min(100, target_cap - len(collected))
                     res = await search_opensearch_contacts(
-                        company_name=comp.name,
+                        company_domain=None if use_name_fallback else dom,
+                        company_name=comp.name if (use_name_fallback or not dom) else None,
                         verified_only=verified_email_only,
                         only_with_email=True,
-                        limit=max_per_company,
+                        limit=page_limit,
+                        offset=offset,
                         client=active_client,
                     )
+                    batch = res["items"]
+                    if not batch and offset == 0 and dom and not use_name_fallback:
+                        use_name_fallback = True
+                        continue
+                    if not batch:
+                        break
+                    collected.extend(batch)
+                    if len(batch) < page_limit:
+                        break
+                    offset += len(batch)
+
                 async with db.begin_nested():
                     imp = await import_opensearch_contacts_for_user(
                         db,
                         owner_id=owner_id,
-                        items=res["items"],
+                        items=collected,
                         target_company_id=comp.id,
                         eligibility_status="verified",
                     )
