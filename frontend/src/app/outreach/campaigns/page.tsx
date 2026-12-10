@@ -81,24 +81,7 @@ export default function CampaignsListPage() {
   const visibleCampaigns = search.trim()
     ? campaigns.filter((c) => {
         const q = search.trim().toLowerCase();
-        const handleDelete = async (c: OutreachCampaign) => {
-    if (!window.confirm(`Delete campaign "${c.name}"?`)) return;
-    try {
-      await outreachApi.deleteCampaign(c.id);
-      setBanner({
-        tone: "success",
-        text: `Deleted campaign "${c.name}".`,
-      });
-      await load();
-    } catch (e) {
-      setBanner({
-        tone: "error",
-        text: e instanceof ApiError ? e.message : "Failed to delete campaign",
-      });
-    }
-  };
-
-  return (
+        return (
           c.name.toLowerCase().includes(q) ||
           c.company_names.some((cn) => cn.toLowerCase().includes(q))
         );
@@ -128,13 +111,13 @@ export default function CampaignsListPage() {
     try {
       await outreachApi.deleteCampaign(c.id);
       setBanner({
-        tone: "success",
+        tone: "ok",
         text: `Deleted campaign "${c.name}".`,
       });
       await load();
     } catch (e) {
       setBanner({
-        tone: "error",
+        tone: "danger",
         text: e instanceof ApiError ? e.message : "Failed to delete campaign",
       });
     }

@@ -202,7 +202,7 @@ export default function PeoplePage() {
     try {
       const raw = window.sessionStorage.getItem("autojobs_people_counts_v1");
       if (raw) {
-        const parsed = JSON.parse(raw) as ContactCountsResponse;
+        const parsed = JSON.parse(raw) as OutreachContactCounts;
         if (parsed && typeof parsed.total === "number") setCounts(parsed);
       }
     } catch {
