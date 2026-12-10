@@ -61,7 +61,7 @@ async def api_list_companies(
         companies = await list_companies(db)
         return [_company_to_response(c, global_interval) for c in companies]
 
-    return await api_cache.get_or_load("companies:list", 30.0, _load)
+    return await api_cache.get_or_load("companies:list", 300.0, _load)
 
 
 @router.post("", response_model=CompanyResponse, status_code=status.HTTP_201_CREATED)

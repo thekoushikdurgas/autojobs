@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { Suspense, useEffect, useMemo, useState } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import {
   flexRender,
   getCoreRowModel,
@@ -49,7 +49,6 @@ import type { Company, JobListItem } from "@/lib/types";
 const PAGE_SIZE = 50;
 
 function JobsPageInner() {
-  const router = useRouter();
   const searchParams = useSearchParams();
 
   const [jobs, setJobs] = useState<JobListItem[]>([]);
@@ -87,10 +86,36 @@ function JobsPageInner() {
   const [reloadTick, setReloadTick] = useState(0);
 
   useEffect(() => {
+    try {
+      const cachedCo = window.sessionStorage.getItem("autojobs_companies_swr_v1");
+      if (cachedCo) {
+        setCompanies(JSON.parse(cachedCo) as Company[]);
+      }
+      if (!searchParams.toString()) {
+        const cachedJobs = window.sessionStorage.getItem("autojobs_jobs_swr_v1");
+        if (cachedJobs) {
+          const parsed = JSON.parse(cachedJobs) as { total: number; items: JobListItem[] };
+          if (Array.isArray(parsed.items)) {
+            setJobs(parsed.items);
+            setTotal(parsed.total ?? parsed.items.length);
+            setLoading(false);
+          }
+        }
+      }
+    } catch {
+      /* ignore storage errors */
+    }
     apiFetch<Company[]>("/api/v1/companies")
-      .then(setCompanies)
-      .catch(() => { });
-  }, []);
+      .then((list) => {
+        setCompanies(list);
+        try {
+          window.sessionStorage.setItem("autojobs_companies_swr_v1", JSON.stringify(list));
+        } catch {
+          /* ignore storage errors */
+        }
+      })
+      .catch(() => {});
+  }, [searchParams]);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -117,8 +142,11 @@ function JobsPageInner() {
     if (page > 0) sp.set("page", String(page));
 
     const qs = sp.toString();
-    router.replace(`/jobs${qs ? `?${qs}` : ""}`, { scroll: false });
-  }, [q, companyId, status, eligibility, workMode, minScore, repostedOnly, sortBy, sorting, page, router]);
+    const targetUrl = `/jobs${qs ? `?${qs}` : ""}`;
+    if (typeof window !== "undefined" && window.location.pathname + window.location.search !== targetUrl) {
+      window.history.replaceState(null, "", targetUrl);
+    }
+  }, [q, companyId, status, eligibility, workMode, minScore, repostedOnly, sortBy, sorting, page]);
 
   useEffect(() => {
     const params = new URLSearchParams();
@@ -149,6 +177,24 @@ function JobsPageInner() {
       .then((res) => {
         setJobs(res.items);
         setTotal(res.total);
+        if (
+          !q.trim() &&
+          !companyId &&
+          !status &&
+          !eligibility &&
+          !workMode &&
+          !minScore &&
+          !repostedOnly &&
+          effectiveSortBy === "first_seen_at" &&
+          effectiveSortDir === "desc" &&
+          page === 0
+        ) {
+          try {
+            window.sessionStorage.setItem("autojobs_jobs_swr_v1", JSON.stringify(res));
+          } catch {
+            /* ignore storage errors */
+          }
+        }
       })
       .catch((err) => {
         setFetchErr(err instanceof ApiError ? err.message : "Could not load discovered jobs.");
@@ -162,7 +208,7 @@ function JobsPageInner() {
       if (next.length > 0) {
         const id = next[0].id;
         if (id === "latest_score") setSortBy("score");
-        else if (id === "first_seen_at") setSortBy("first_seen_at");
+        else setSortBy(id);
       } else {
         setSortBy("first_seen_at");
       }
@@ -293,7 +339,7 @@ function JobsPageInner() {
         header: "Role",
         accessorFn: (row) => `${row.title} ${row.company_name}`,
         cell: ({ row }) => (
-          <div className="min-w-[200px] max-w-[360px]">
+          <div className="min-w-[160px] max-w-[240px]">
             <Link
               href={`/jobs/${row.original.id}`}
               title={row.original.title}
@@ -321,7 +367,7 @@ function JobsPageInner() {
         cell: ({ row }) => {
           const locText = row.original.locations.join(", ") || "Unknown";
           return (
-            <div className="text-xs max-w-[220px]">
+            <div className="text-xs max-w-[140px]">
               <div className="text-[var(--ink)] truncate" title={locText}>
                 {locText}
               </div>
@@ -595,7 +641,11 @@ function JobsPageInner() {
   return (
     <AppShell
       title="Discovered jobs"
-      subtitle={`Showing ${jobs.length} of ${total} stored roles across monitored companies`}
+      subtitle={
+        loading
+          ? "Loading discovered roles..."
+          : `Showing ${jobs.length} of ${total} stored roles across monitored companies`
+      }
       actions={
         activeChips.length > 0 ? (
           <Button variant="ghost" size="sm" onClick={resetFilters}>
@@ -714,8 +764,10 @@ function JobsPageInner() {
                 setSorting([{ id: "latest_score", desc: true }]);
               } else if (next === "first_seen_at") {
                 setSorting([{ id: "first_seen_at", desc: true }]);
-              } else {
+              } else if (next === "last_seen_at") {
                 setSorting([]);
+              } else {
+                setSorting([{ id: next, desc: false }]);
               }
               setPage(0);
             }}
@@ -723,6 +775,10 @@ function JobsPageInner() {
             <option value="first_seen_at">Sort: Newest first</option>
             <option value="score">Sort: Highest match score</option>
             <option value="last_seen_at">Sort: Recently seen</option>
+            <option value="title">Sort: Role (A–Z)</option>
+            <option value="location">Sort: Location</option>
+            <option value="location_eligibility">Sort: Eligibility</option>
+            <option value="status">Sort: Status</option>
           </Select>
 
           <label className="inline-flex items-center gap-2 text-sm text-[var(--ink-secondary)] px-1 cursor-pointer select-none">
@@ -866,7 +922,7 @@ function JobsPageInner() {
                         key={header.id}
                         scope="col"
                         aria-sort={ariaSort}
-                        className={`px-3 py-2.5 font-medium whitespace-nowrap ${header.id === "select" ? "w-10 min-w-[40px] max-w-[40px]" : ""
+                        className={`px-2.5 py-2.5 font-medium whitespace-nowrap ${header.id === "select" ? "w-9 min-w-[36px] max-w-[36px]" : ""
                           }`}
                       >
                         {canSort ? (
@@ -921,7 +977,7 @@ function JobsPageInner() {
                       }`}
                   >
                     {row.getVisibleCells().map((cell) => (
-                      <td key={cell.id} className="px-4 py-3.5 align-middle">
+                      <td key={cell.id} className="px-2.5 py-3 align-middle">
                         {flexRender(cell.column.columnDef.cell, cell.getContext())}
                       </td>
                     ))}
@@ -936,7 +992,7 @@ function JobsPageInner() {
       <Pagination
         page={page}
         totalPages={totalPages}
-        summary={`Page ${page + 1} of ${totalPages} (${total} total)`}
+        summary={loading ? "Loading..." : `Page ${page + 1} of ${totalPages} (${total} total)`}
         onPageChange={setPage}
       />
     </AppShell>

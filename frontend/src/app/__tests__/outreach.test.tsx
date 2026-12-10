@@ -683,12 +683,10 @@ describe("Outreach UI workflows", () => {
 
     render(<PeoplePage />);
     await user.click(await screen.findByRole("button", { name: /OpenSearch Directory/i }));
-    expect(await screen.findByText("ananya.sharma@nutanix.com")).toBeInTheDocument();
-
-    await user.click(screen.getByRole("button", { name: /^Import$/i }));
     expect(
-      await screen.findByText(/Imported 1 OpenSearch contact\(s\) into Verified Contacts/i)
+      await screen.findByText(/OpenSearch Contacts & Companies Directory/i)
     ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Import$/i })).not.toBeInTheDocument();
   });
 
   it("CampaignsListPage filters by search, renders Sender Gmails, and clears filters", async () => {

@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, Field
 from sqlalchemy import String, asc, cast, desc, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload
+from sqlalchemy.orm import load_only, selectinload
 
 from app.adapters.base import clean_html_text
 from app.api.deps import get_current_user
@@ -112,20 +112,27 @@ async def list_jobs(
         .subquery("latest_run")
     )
 
-    filters = []
+    order_fn = asc if sort_dir == "asc" else desc
+    sort_key = (sort_by or "first_seen_at").strip().lower()
+    needs_match_join = sort_key in ("score", "latest_score") or min_score is not None or unscored_only
+    needs_run_join = tailored != "all"
+
+    base_filters = []
     if q and q.strip():
         like = f"%{q.strip()}%"
-        filters.append(or_(JobPosting.title.ilike(like), JobPosting.description.ilike(like)))
+        base_filters.append(or_(JobPosting.title.ilike(like), JobPosting.description.ilike(like)))
     if company_id is not None:
-        filters.append(JobPosting.company_id == company_id)
+        base_filters.append(JobPosting.company_id == company_id)
     if job_status:
-        filters.append(JobPosting.status == job_status)
+        base_filters.append(JobPosting.status == job_status)
     if location_eligibility:
-        filters.append(JobPosting.location_eligibility == location_eligibility)
+        base_filters.append(JobPosting.location_eligibility == location_eligibility)
     if work_mode:
-        filters.append(JobPosting.work_mode == work_mode)
+        base_filters.append(JobPosting.work_mode == work_mode)
     if reposted_only:
-        filters.append(JobPosting.repost_of_job_id.is_not(None))
+        base_filters.append(JobPosting.repost_of_job_id.is_not(None))
+
+    filters = list(base_filters)
     if unscored_only:
         filters.append(latest_match_sq.c.total_score.is_(None))
     elif min_score is not None:
@@ -140,6 +147,147 @@ async def list_jobs(
             )
         )
 
+    cache_key = (
+        f"jobs:list:{user.id}:{q or ''}:{company_id}:{job_status or ''}:"
+        f"{location_eligibility or ''}:{work_mode or ''}:{min_score}:"
+        f"{unscored_only}:{reposted_only}:{tailored}:{sort_by}:{sort_dir}:{limit}:{offset}:{include_total}"
+    )
+
+    if not needs_match_join and not needs_run_join:
+        fast_count_stmt = select(func.count(JobPosting.id)).select_from(JobPosting)
+        if base_filters:
+            fast_count_stmt = fast_count_stmt.where(*base_filters)
+
+        fast_stmt = (
+            select(JobPosting)
+            .options(
+                load_only(
+                    JobPosting.id,
+                    JobPosting.company_id,
+                    JobPosting.source_job_id,
+                    JobPosting.title,
+                    JobPosting.locations_json,
+                    JobPosting.work_mode,
+                    JobPosting.employment_type,
+                    JobPosting.experience_text,
+                    JobPosting.job_url,
+                    JobPosting.apply_url,
+                    JobPosting.status,
+                    JobPosting.repost_of_job_id,
+                    JobPosting.location_eligibility,
+                    JobPosting.location_reason,
+                    JobPosting.first_seen_at,
+                    JobPosting.last_seen_at,
+                ),
+                selectinload(JobPosting.company),
+            )
+        )
+        if base_filters:
+            fast_stmt = fast_stmt.where(*base_filters)
+        if sort_key == "title":
+            fast_stmt = fast_stmt.order_by(order_fn(func.lower(JobPosting.title)).nullslast(), desc(JobPosting.id))
+        elif sort_key == "location":
+            fast_stmt = fast_stmt.order_by(
+                order_fn(func.lower(cast(JobPosting.locations_json, String))).nullslast(),
+                order_fn(func.lower(JobPosting.work_mode)).nullslast(),
+                desc(JobPosting.id),
+            )
+        elif sort_key == "location_eligibility":
+            fast_stmt = fast_stmt.order_by(
+                order_fn(func.lower(JobPosting.location_eligibility)).nullslast(),
+                desc(JobPosting.first_seen_at),
+                desc(JobPosting.id),
+            )
+        elif sort_key == "status":
+            fast_stmt = fast_stmt.order_by(
+                order_fn(func.lower(JobPosting.status)).nullslast(),
+                desc(JobPosting.first_seen_at),
+                desc(JobPosting.id),
+            )
+        elif sort_key == "last_seen_at":
+            fast_stmt = fast_stmt.order_by(order_fn(JobPosting.last_seen_at).nullslast(), desc(JobPosting.id))
+        else:
+            fast_stmt = fast_stmt.order_by(order_fn(JobPosting.first_seen_at).nullslast(), desc(JobPosting.id))
+
+        fast_stmt = fast_stmt.offset(offset).limit(limit)
+
+        async def _load_fast() -> dict[str, object]:
+            jobs_list = list((await db.execute(fast_stmt)).scalars().all())
+            total = int((await db.execute(fast_count_stmt)).scalar() or 0) if include_total else len(jobs_list)
+            page_ids = [j.id for j in jobs_list]
+            match_map: dict[int, tuple[float | None, bool]] = {}
+            run_map: dict[int, LatestTailoringRunSummary] = {}
+            if page_ids:
+                m_rows = (
+                    await db.execute(
+                        select(JobMatch.job_posting_id, JobMatch.total_score, JobMatch.is_eligible_for_alert)
+                        .join(ResumeProfile, JobMatch.resume_profile_id == ResumeProfile.id)
+                        .where(ResumeProfile.owner_id == user.id, JobMatch.job_posting_id.in_(page_ids))
+                        .order_by(desc(JobMatch.scored_at), desc(JobMatch.id))
+                    )
+                ).all()
+                for jid, sc, elig in m_rows:
+                    if jid not in match_map:
+                        match_map[jid] = (float(sc) if sc is not None else None, bool(elig))
+
+                r_rows = (
+                    await db.execute(
+                        select(
+                            TailoringRunModel.job_posting_id,
+                            TailoringRunModel.id,
+                            TailoringRunModel.run_status,
+                            TailoringRunModel.coverage_score,
+                            TailoringRunModel.quality_score,
+                            TailoringRunModel.factual_status,
+                            TailoringRunModel.pdf_ready,
+                        )
+                        .where(
+                            TailoringRunModel.owner_id == user.id,
+                            TailoringRunModel.job_posting_id.in_(page_ids),
+                        )
+                        .order_by(desc(TailoringRunModel.started_at), desc(TailoringRunModel.id))
+                    )
+                ).all()
+                for jid, rid, rstat, cov, qual, fact, pdf in r_rows:
+                    if jid is not None and jid not in run_map:
+                        run_map[jid] = LatestTailoringRunSummary(
+                            run_id=str(rid),
+                            run_status=str(rstat or "completed"),
+                            coverage_score=float(cov or 0.0),
+                            quality_score=float(qual or 0.0),
+                            factual_status=str(fact or "PASS"),
+                            pdf_ready=bool(pdf),
+                        )
+
+            items = [
+                JobListItem(
+                    id=job.id,
+                    company_id=job.company_id,
+                    company_name=job.company.name if job.company else f"Company #{job.company_id}",
+                    source_job_id=job.source_job_id,
+                    title=job.title,
+                    locations=job.locations_json,
+                    work_mode=job.work_mode,
+                    employment_type=job.employment_type,
+                    experience_text=job.experience_text,
+                    job_url=job.job_url,
+                    apply_url=job.apply_url,
+                    status=job.status,
+                    repost_of_job_id=job.repost_of_job_id,
+                    location_eligibility=job.location_eligibility,
+                    location_reason=job.location_reason,
+                    first_seen_at=job.first_seen_at,
+                    last_seen_at=job.last_seen_at,
+                    latest_score=match_map[job.id][0] if job.id in match_map else None,
+                    is_eligible_for_alert=match_map[job.id][1] if job.id in match_map else False,
+                    latest_tailoring_run=run_map.get(job.id),
+                )
+                for job in jobs_list
+            ]
+            return {"total": total, "items": [i.model_dump() for i in items]}
+
+        return await api_cache.get_or_load(cache_key, 30.0, _load_fast)
+
     count_stmt = (
         select(func.count(JobPosting.id))
         .select_from(JobPosting)
@@ -148,11 +296,6 @@ async def list_jobs(
     )
     if filters:
         count_stmt = count_stmt.where(*filters)
-    cache_key = (
-        f"jobs:list:{user.id}:{q or ''}:{company_id}:{job_status or ''}:"
-        f"{location_eligibility or ''}:{work_mode or ''}:{min_score}:"
-        f"{unscored_only}:{reposted_only}:{tailored}:{sort_by}:{sort_dir}:{limit}:{offset}:{include_total}"
-    )
 
     data_stmt = (
         select(

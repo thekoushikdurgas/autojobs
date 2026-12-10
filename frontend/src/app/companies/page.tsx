@@ -67,21 +67,42 @@ export default function CompaniesPage() {
   const [savingNew, setSavingNew] = useState(false);
   const [importReport, setImportReport] = useState<ImportReport | null>(null);
 
-  async function load() {
-    setLoading(true);
+  async function load(silent = false) {
+    if (!silent) setLoading(true);
     setFetchErr(null);
     try {
       const data = await apiFetch<Company[]>("/api/v1/companies");
       setCompanies(data);
+      try {
+        window.sessionStorage.setItem("autojobs_companies_swr_v1", JSON.stringify(data));
+      } catch {
+        /* ignore storage errors */
+      }
     } catch (err) {
-      setFetchErr(err instanceof ApiError ? err.message : "Failed to load monitored companies.");
+      if (!silent) {
+        setFetchErr(err instanceof ApiError ? err.message : "Failed to load monitored companies.");
+      }
     } finally {
       setLoading(false);
     }
   }
 
   useEffect(() => {
-    void load();
+    let hasCached = false;
+    try {
+      const cached = window.sessionStorage.getItem("autojobs_companies_swr_v1");
+      if (cached) {
+        const parsed = JSON.parse(cached) as Company[];
+        if (Array.isArray(parsed)) {
+          setCompanies(parsed);
+          setLoading(false);
+          hasCached = true;
+        }
+      }
+    } catch {
+      /* ignore storage errors */
+    }
+    void load(hasCached);
   }, []);
 
   const activeCount = useMemo(() => companies.filter((c) => c.is_enabled).length, [companies]);
@@ -486,7 +507,7 @@ export default function CompaniesPage() {
           <table className="w-full text-sm text-left">
             <thead className="bg-[var(--surface-subtle)] border-b border-[var(--border)] text-xs font-medium text-[var(--ink-secondary)]">
               <tr>
-                <th scope="col" className="px-4 py-3 w-10">
+                <th scope="col" className="px-2.5 py-2.5 w-9 min-w-[36px] max-w-[36px]">
                   <IndeterminateCheckbox
                     checked={selectionState.allSelected}
                     indeterminate={selectionState.someSelected}
@@ -522,7 +543,7 @@ export default function CompaniesPage() {
                   direction={sort?.key === "last_error" ? sort.direction : null}
                   onSort={() => setSort((s) => toggleSort(s, "last_error"))}
                 />
-                <th scope="col" className="px-4 py-3 font-medium text-right">
+                <th scope="col" className="px-2.5 py-2.5 font-medium text-right whitespace-nowrap">
                   Actions
                 </th>
               </tr>
@@ -558,14 +579,14 @@ export default function CompaniesPage() {
                           : "hover:bg-[var(--surface-subtle)]/60"
                         }`}
                     >
-                      <td className="px-4 py-3.5">
+                      <td className="px-2.5 py-3 w-9 min-w-[36px] max-w-[36px]">
                         <IndeterminateCheckbox
                           checked={isSelected}
                           onChange={() => setSelectedIds((prev) => toggleRowSelection(prev, c.id))}
                           ariaLabel={`Select ${c.name}`}
                         />
                       </td>
-                      <td className="px-4 py-3.5 max-w-[280px]">
+                      <td className="px-2.5 py-3 max-w-[200px]">
                         <Link
                           href={`/companies/${c.id}`}
                           className="font-medium text-[var(--ink)] hover:text-[var(--signal)] hover:underline block truncate"
@@ -580,22 +601,22 @@ export default function CompaniesPage() {
                           {c.careers_url}
                         </div>
                       </td>
-                      <td className="px-4 py-3.5 font-mono text-xs text-[var(--ink-secondary)]">
+                      <td className="px-2.5 py-3 font-mono text-xs text-[var(--ink-secondary)]">
                         {src?.source_type || "—"}
                       </td>
-                      <td className="px-4 py-3.5">
+                      <td className="px-2.5 py-3">
                         <StatusPill status={c.is_enabled ? "active" : "paused"} />
                       </td>
-                      <td className="px-4 py-3.5 font-mono text-xs text-[var(--ink-muted)] tabular-nums whitespace-nowrap">
+                      <td className="px-2.5 py-3 font-mono text-xs text-[var(--ink-muted)] tabular-nums whitespace-nowrap">
                         {formatIST(src?.last_success_at)}
                       </td>
-                      <td className="px-4 py-3.5">
+                      <td className="px-2.5 py-3">
                         <ErrorDetailButton
                           error={src?.last_error}
                           title={`Last error — ${c.name}`}
                         />
                       </td>
-                      <td className="px-4 py-3.5 text-right">
+                      <td className="px-2.5 py-3 text-right">
                         {isAdmin ? (
                           <div className="inline-flex items-center gap-1.5">
                             <Button
