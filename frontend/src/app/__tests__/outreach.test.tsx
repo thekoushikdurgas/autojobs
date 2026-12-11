@@ -337,6 +337,130 @@ describe("Outreach UI workflows", () => {
     });
   });
 
+  it("CampaignDetailPage Approve all and Send all operate on eligible queue statuses", async () => {
+    const user = userEvent.setup();
+    let messages: Array<Record<string, unknown>> = [
+      {
+        id: 101,
+        campaign_id: 7,
+        recipient_id: 12,
+        recipient_email: "a@nvidia.com",
+        recipient_name: "Alice",
+        company_name: "Nvidia",
+        email_account_id: 1,
+        email_thread_id: null,
+        email_message_id: null,
+        job_posting_id: 40,
+        job_title_snapshot: "Staff Systems Engineer",
+        sequence_step: 0,
+        message_kind: "initial",
+        execution_mode: "manual_approval",
+        status: "needs_approval",
+        subject: "Draft A",
+        body_text: "Hello A",
+        body_html: null,
+        fact_refs_json: [],
+        warnings_json: [],
+        approved_by_id: null,
+        approved_at: null,
+        sent_at: null,
+        error_message: null,
+        attempt_count: 0,
+        created_at: "2026-12-09T10:00:00Z",
+      },
+      {
+        id: 102,
+        campaign_id: 7,
+        recipient_id: 13,
+        recipient_email: "b@nvidia.com",
+        recipient_name: "Bob",
+        company_name: "Nvidia",
+        email_account_id: 1,
+        email_thread_id: null,
+        email_message_id: null,
+        job_posting_id: 41,
+        job_title_snapshot: "Senior Engineer",
+        sequence_step: 0,
+        message_kind: "initial",
+        execution_mode: "manual_approval",
+        status: "approved",
+        subject: "Draft B",
+        body_text: "Hello B",
+        body_html: null,
+        fact_refs_json: [],
+        warnings_json: [],
+        approved_by_id: 1,
+        approved_at: "2026-12-09T11:00:00Z",
+        sent_at: null,
+        error_message: null,
+        attempt_count: 0,
+        created_at: "2026-12-09T10:00:00Z",
+      },
+    ];
+    let lastApproveBody: unknown = null;
+    let lastSendBody: unknown = null;
+
+    mockedApiFetch.mockImplementation(async (path: string, init?: RequestInit) => {
+      if (path === "/api/v1/auth/me") return MOCK_USER;
+      if (path === "/api/v1/outreach/campaigns/7") return MOCK_CAMPAIGN;
+      if (path === "/api/v1/outreach/campaigns/7/matches") return [];
+      if (path === "/api/v1/outreach/campaigns/7/recipients") return [];
+      if (path.startsWith("/api/v1/outreach/messages?") || path === "/api/v1/outreach/messages") {
+        return messages;
+      }
+      if (path === "/api/v1/outreach/messages/approve-batch" && init?.method === "POST") {
+        lastApproveBody = JSON.parse(String(init.body));
+        messages = messages.map((m) =>
+          m.status === "needs_approval"
+            ? { ...m, status: "approved", approved_by_id: 1 }
+            : m
+        );
+        return { approved_count: 1, approved_ids: [101] };
+      }
+      if (path === "/api/v1/outreach/messages/send-batch" && init?.method === "POST") {
+        lastSendBody = JSON.parse(String(init.body));
+        messages = messages.map((m) =>
+          ["approved", "queued", "retry_pending"].includes(String(m.status))
+            ? { ...m, status: "sent", sent_at: "2026-12-09T12:00:00Z" }
+            : m
+        );
+        return {
+          attempted_count: 2,
+          sent_count: 2,
+          failed_count: 0,
+          sent_ids: [101, 102],
+          failed_ids: [],
+          results: [],
+        };
+      }
+      if (path.startsWith("/api/v1/outreach/runs")) return [];
+      if (path.startsWith("/api/v1/outreach/audit")) return [];
+      if (path.startsWith("/api/v1/outreach/campaigns/7/outcomes")) return [];
+      return {};
+    });
+
+    render(<CampaignDetailPage />);
+    expect(await screen.findByRole("button", { name: /Approve all \(1\)/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Send all \(1\)/i })).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /Approve all \(1\)/i }));
+    await waitFor(() => {
+      expect(screen.getByText(/Approved 1 draft/i)).toBeInTheDocument();
+    });
+    expect(lastApproveBody).toEqual({ message_ids: [101] });
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: /Send all \(2\)/i })).toBeInTheDocument();
+    });
+    await user.click(screen.getByRole("button", { name: /Send all \(2\)/i }));
+    const confirm = await screen.findByRole("dialog");
+    await user.click(within(confirm).getByRole("button", { name: /Send all now/i }));
+    await waitFor(() => {
+      expect(screen.getByText(/Sent 2 messages via Gmail SMTP/i)).toBeInTheDocument();
+    });
+    expect(lastSendBody).toEqual({ message_ids: [101, 102] });
+  });
+
   it("FollowupsAnalyticsPage displays reply rate analytics and evaluates due followups", async () => {
     const user = userEvent.setup();
     mockedApiFetch.mockImplementation(async (path: string, init?: RequestInit) => {

@@ -73,6 +73,7 @@ export default function CampaignDetailPage() {
 
   const [banner, setBanner] = useState<{ tone: "ok" | "danger" | "info"; text: string } | null>(null);
   const [confirmCancel, setConfirmCancel] = useState(false);
+  const [confirmSendAll, setConfirmSendAll] = useState(false);
   const [busy, setBusy] = useState(false);
   const [jobsSort, setJobsSort] = useState<SortState<"company" | "role" | "score" | "status" | "reason"> | null>(null);
   const [jobsPage, setJobsPage] = useState(0);
@@ -153,8 +154,12 @@ export default function CampaignDetailPage() {
     }
   }
 
-  const pendingMessages = messages.filter(
-    (m) => m.status === "needs_approval" || m.status === "draft"
+  // Match backend approve-batch / send-batch eligible statuses.
+  const approvableMessages = messages.filter((m) =>
+    ["draft", "needs_approval", "blocked"].includes(m.status)
+  );
+  const sendableMessages = messages.filter((m) =>
+    ["approved", "queued", "retry_pending"].includes(m.status)
   );
 
   const lifetimeDays = campaign?.campaign_lifetime_days || 30;
@@ -381,22 +386,39 @@ export default function CampaignDetailPage() {
                 title="Message Approval & Delivery Queue"
                 description="Review, edit, approve, or deliver each draft through the pre-send policy & suppression gate"
                 action={
-                  pendingMessages.length > 0 && (
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="primary"
-                      disabled={busy}
-                      onClick={() =>
-                        void runAction(
-                          () => outreachApi.approveBatch(pendingMessages.map((m) => m.id)),
-                          `Approved ${pendingMessages.length} pending drafts.`
-                        )
-                      }
-                    >
-                      <CheckCheck className="w-3.5 h-3.5" aria-hidden="true" />
-                      Approve all pending ({pendingMessages.length})
-                    </Button>
+                  (approvableMessages.length > 0 || sendableMessages.length > 0) && (
+                    <div className="flex flex-wrap items-center gap-2">
+                      {approvableMessages.length > 0 && (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="secondary"
+                          disabled={busy}
+                          onClick={() =>
+                            void runAction(
+                              () =>
+                                outreachApi.approveBatch(approvableMessages.map((m) => m.id)),
+                              `Approved ${approvableMessages.length} draft${approvableMessages.length === 1 ? "" : "s"}.`
+                            )
+                          }
+                        >
+                          <CheckCheck className="w-3.5 h-3.5" aria-hidden="true" />
+                          Approve all ({approvableMessages.length})
+                        </Button>
+                      )}
+                      {sendableMessages.length > 0 && (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="primary"
+                          disabled={busy}
+                          onClick={() => setConfirmSendAll(true)}
+                        >
+                          <Send className="w-3.5 h-3.5" aria-hidden="true" />
+                          Send all ({sendableMessages.length})
+                        </Button>
+                      )}
+                    </div>
                   )
                 }
               />
@@ -1016,6 +1038,46 @@ export default function CampaignDetailPage() {
         title="Cancel this campaign?"
         description="Cancels all pending drafts and scheduled follow-ups while keeping sent history and outcomes intact."
         confirmLabel="Cancel campaign"
+        tone="danger"
+        busy={busy}
+      />
+
+      <ConfirmDialog
+        open={confirmSendAll}
+        onClose={() => setConfirmSendAll(false)}
+        onConfirm={() => {
+          const ids = sendableMessages.map((m) => m.id);
+          setConfirmSendAll(false);
+          void (async () => {
+            setBusy(true);
+            setBanner(null);
+            try {
+              const result = await outreachApi.sendBatch(ids);
+              if (result.failed_count > 0) {
+                setBanner({
+                  tone: result.sent_count > 0 ? "info" : "danger",
+                  text: `Sent ${result.sent_count} of ${result.attempted_count}; ${result.failed_count} blocked or failed policy checks.`,
+                });
+              } else {
+                setBanner({
+                  tone: "ok",
+                  text: `Sent ${result.sent_count} message${result.sent_count === 1 ? "" : "s"} via Gmail SMTP.`,
+                });
+              }
+              await load();
+            } catch (err) {
+              setBanner({
+                tone: "danger",
+                text: err instanceof ApiError ? err.message : "Send all failed.",
+              });
+            } finally {
+              setBusy(false);
+            }
+          })();
+        }}
+        title={`Send ${sendableMessages.length} approved message${sendableMessages.length === 1 ? "" : "s"} now?`}
+        description="Each message still passes the pre-send policy, suppression, and quota gate. Transient holds stay in retry_pending."
+        confirmLabel="Send all now"
         tone="danger"
         busy={busy}
       />

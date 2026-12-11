@@ -267,6 +267,10 @@ class ApproveBatchRequest(BaseModel):
     reason: str = Field(default="Batch approved", max_length=500)
 
 
+class SendBatchRequest(BaseModel):
+    message_ids: list[int] | None = None
+
+
 class OutreachRecipientResponse(BaseModel):
     id: int
     campaign_id: int

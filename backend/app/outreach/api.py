@@ -103,6 +103,7 @@ from app.outreach.schemas import (
     OutreachOutcomeResponse,
     OutreachRecipientResponse,
     ReferralJobMatchResponse,
+    SendBatchRequest,
     SuppressionCreate,
     SuppressionResponse,
 )
@@ -1657,6 +1658,45 @@ async def approve_messages_batch(
         await approve_message(db, msg, actor_user_id=user.id, reason=payload.reason)
         approved_ids.append(msg.id)
     return {"approved_count": len(approved_ids), "approved_ids": approved_ids}
+
+
+@router.post("/messages/send-batch")
+async def send_messages_batch(
+    payload: SendBatchRequest,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+    adapter: MailProviderAdapter = Depends(get_mail_adapter),
+) -> dict[str, Any]:
+    """Deliver approved/queued/retry_pending messages through the normal policy gate."""
+    stmt = select(OutreachMessage).where(
+        OutreachMessage.owner_id == user.id,
+        OutreachMessage.status.in_(("approved", "queued", "retry_pending")),
+    )
+    if payload.message_ids:
+        stmt = stmt.where(OutreachMessage.id.in_(payload.message_ids))
+    rows = (await db.execute(stmt.order_by(OutreachMessage.id.asc()))).scalars().all()
+
+    results: list[dict[str, Any]] = []
+    sent_ids: list[int] = []
+    failed_ids: list[int] = []
+    for msg in rows:
+        outcome = await deliver_outreach_message(db, msg.id, adapter=adapter)
+        status = str(outcome.get("status") or "")
+        entry = {"message_id": msg.id, **outcome}
+        results.append(entry)
+        if status == "sent":
+            sent_ids.append(msg.id)
+        elif status not in ("already_sent", "locked", "missing"):
+            failed_ids.append(msg.id)
+
+    return {
+        "attempted_count": len(rows),
+        "sent_count": len(sent_ids),
+        "failed_count": len(failed_ids),
+        "sent_ids": sent_ids,
+        "failed_ids": failed_ids,
+        "results": results,
+    }
 
 
 @router.post("/messages/{message_id}/reject", response_model=OutreachMessageResponse)

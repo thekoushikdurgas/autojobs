@@ -338,6 +338,18 @@ export const outreachApi = {
     apiFetch<Record<string, unknown>>(`/api/v1/outreach/messages/${id}/send`, {
       method: "POST",
     }),
+  sendBatch: (messageIds?: number[]) =>
+    apiFetch<{
+      attempted_count: number;
+      sent_count: number;
+      failed_count: number;
+      sent_ids: number[];
+      failed_ids: number[];
+      results: Record<string, unknown>[];
+    }>("/api/v1/outreach/messages/send-batch", {
+      method: "POST",
+      body: JSON.stringify({ message_ids: messageIds ?? null }),
+    }),
   listFollowups: (
     params?: {
       campaign_id?: number;
