@@ -9,6 +9,7 @@ from datetime import timezone
 from typing import Any
 
 from sqlalchemy import desc, func, or_, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -166,6 +167,63 @@ async def record_relationship_event(
     return ev
 
 
+async def _find_contact_email(
+    db: AsyncSession, *, owner_id: int, normalized_email: str
+) -> ContactEmail | None:
+    return (
+        await db.execute(
+            select(ContactEmail)
+            .options(selectinload(ContactEmail.contact))
+            .where(
+                ContactEmail.owner_id == owner_id,
+                ContactEmail.normalized_email == normalized_email,
+            )
+        )
+    ).scalar_one_or_none()
+
+
+async def _merge_existing_contact(
+    db: AsyncSession,
+    *,
+    existing_ce: ContactEmail,
+    clean_name: str,
+    company_id: int | None,
+    job_title: str | None,
+    department: str | None,
+    linkedin_url: str | None,
+    source: str,
+    eligibility_status: str | None,
+    relationship_label: str | None,
+    notes: str | None,
+    norm: str,
+) -> Contact:
+    contact = existing_ce.contact
+    # Promote pending_review -> verified only when user explicitly supplies or confirms it.
+    if source in ("user_supplied", "csv_import") or eligibility_status == "verified":
+        if contact.eligibility_status == "pending_review":
+            contact.eligibility_status = "verified"
+            contact.source = source
+            existing_ce.verification_status = "verified"
+            existing_ce.verified_at = utcnow()
+    if clean_name and not contact.full_name:
+        contact.full_name = clean_name
+        contact.first_name = _split_first_name(clean_name, norm)
+    if company_id is not None and contact.company_id is None:
+        contact.company_id = company_id
+    if job_title and not contact.job_title:
+        contact.job_title = job_title.strip()
+    if department and not contact.department:
+        contact.department = department.strip()
+    if linkedin_url and not contact.linkedin_url:
+        contact.linkedin_url = linkedin_url.strip()
+    if notes and not contact.notes:
+        contact.notes = notes
+    if relationship_label and contact.relationship_label == "unknown":
+        contact.relationship_label = relationship_label
+    await db.flush()
+    return contact
+
+
 async def upsert_contact(
     db: AsyncSession,
     *,
@@ -190,20 +248,27 @@ async def upsert_contact(
 
     default_elig = "pending_review" if source == "imap_discovered" else "verified"
     target_elig = eligibility_status or default_elig
-
-    existing_ce = (
-        await db.execute(
-            select(ContactEmail)
-            .options(selectinload(ContactEmail.contact))
-            .where(
-                ContactEmail.owner_id == owner_id,
-                ContactEmail.normalized_email == norm,
-            )
-        )
-    ).scalar_one_or_none()
-
     clean_name = (full_name or "").strip()
-    if existing_ce is None:
+
+    existing_ce = await _find_contact_email(db, owner_id=owner_id, normalized_email=norm)
+    if existing_ce is not None:
+        contact = await _merge_existing_contact(
+            db,
+            existing_ce=existing_ce,
+            clean_name=clean_name,
+            company_id=company_id,
+            job_title=job_title,
+            department=department,
+            linkedin_url=linkedin_url,
+            source=source,
+            eligibility_status=eligibility_status,
+            relationship_label=relationship_label,
+            notes=notes,
+            norm=norm,
+        )
+        return contact, False
+
+    async def _create_new() -> Contact:
         contact = Contact(
             owner_id=owner_id,
             company_id=company_id,
@@ -243,33 +308,38 @@ async def upsert_contact(
                 )
             )
         await db.flush()
-        return contact, True
+        return contact
 
-    contact = existing_ce.contact
-    # Promote pending_review -> verified only when user explicitly supplies or confirms it.
-    if source in ("user_supplied", "csv_import") or eligibility_status == "verified":
-        if contact.eligibility_status == "pending_review":
-            contact.eligibility_status = "verified"
-            contact.source = source
-            existing_ce.verification_status = "verified"
-            existing_ce.verified_at = utcnow()
-    if clean_name and not contact.full_name:
-        contact.full_name = clean_name
-        contact.first_name = _split_first_name(clean_name, norm)
-    if company_id is not None and contact.company_id is None:
-        contact.company_id = company_id
-    if job_title and not contact.job_title:
-        contact.job_title = job_title.strip()
-    if department and not contact.department:
-        contact.department = department.strip()
-    if linkedin_url and not contact.linkedin_url:
-        contact.linkedin_url = linkedin_url.strip()
-    if notes and not contact.notes:
-        contact.notes = notes
-    if relationship_label and contact.relationship_label == "unknown":
-        contact.relationship_label = relationship_label
-    await db.flush()
-    return contact, False
+    used_nested = False
+    try:
+        # Savepoint isolates concurrent duplicate-email races (uq_owner_contact_email)
+        # without poisoning the caller's outer transaction.
+        if db.in_transaction():
+            used_nested = True
+            async with db.begin_nested():
+                return await _create_new(), True
+        return await _create_new(), True
+    except IntegrityError:
+        if not used_nested:
+            await db.rollback()
+        existing_ce = await _find_contact_email(db, owner_id=owner_id, normalized_email=norm)
+        if existing_ce is None:
+            raise
+        contact = await _merge_existing_contact(
+            db,
+            existing_ce=existing_ce,
+            clean_name=clean_name,
+            company_id=company_id,
+            job_title=job_title,
+            department=department,
+            linkedin_url=linkedin_url,
+            source=source,
+            eligibility_status=eligibility_status,
+            relationship_label=relationship_label,
+            notes=notes,
+            norm=norm,
+        )
+        return contact, False
 
 
 async def promote_contact(

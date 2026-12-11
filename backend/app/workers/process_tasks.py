@@ -179,18 +179,24 @@ def _score_job_batch(
     ],
 ) -> list[dict[str, object]]:
     """Score a batch of eligible jobs against a prepared resume (picklable for ProcessPoolExecutor)."""
-    from app.services.matching_service import calculate_match_score_prepared
+    from app.services.matching_service import (
+        calculate_match_score_prepared_job,
+        prepare_job,
+    )
 
     batch, prepared_resume, score_weights, threshold, resume_id, resume_version, now = args
     inserts: list[dict[str, object]] = []
     for job_id, title, description, req_skills, pref_skills, min_years, max_years in batch:
-        breakdown = calculate_match_score_prepared(
-            job_title=title,
-            job_description=description,
-            job_required_skills=req_skills,
-            job_preferred_skills=pref_skills,
-            job_min_years=min_years,
-            job_max_years=max_years,
+        prepared_job = prepare_job(
+            title=title,
+            description=description,
+            required_skills=req_skills,
+            preferred_skills=pref_skills,
+            min_years=min_years,
+            max_years=max_years,
+        )
+        breakdown = calculate_match_score_prepared_job(
+            prepared_job=prepared_job,
             prepared_resume=prepared_resume,
             weights=score_weights,
         )
@@ -218,12 +224,12 @@ def _score_job_batch(
 async def _rescore_all_open_jobs_async(owner_id: int | None = None) -> int:
     import os
     import time
-    from concurrent.futures import ProcessPoolExecutor
+    from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 
     from sqlalchemy import case, delete, func, insert, update
 
     from app.models.matching import JobMatch
-    from app.services.matching_service import prepare_resume
+    from app.services.matching_service import MATCH_DESC_MAX_CHARS, prepare_resume
 
     t0 = time.perf_counter()
     total_scored = 0
@@ -300,7 +306,8 @@ async def _rescore_all_open_jobs_async(owner_id: int | None = None) -> int:
                 select(
                     JobPosting.id,
                     JobPosting.title,
-                    JobPosting.description,
+                    # Clip in SQL to cut wire/CPU cost on multi-KB JDs (matcher clips again defensively).
+                    func.left(JobPosting.description, MATCH_DESC_MAX_CHARS).label("description"),
                     JobPosting.required_skills_json,
                     JobPosting.preferred_skills_json,
                     JobPosting.experience_min_years,
@@ -333,6 +340,16 @@ async def _rescore_all_open_jobs_async(owner_id: int | None = None) -> int:
             job_tuples[i : i + batch_size] for i in range(0, len(job_tuples), batch_size)
         ]
         max_workers = min(os.cpu_count() or 2, 4)
+        # ProcessPool spawn+import is expensive on Windows; prefer threads unless large Linux batch.
+        use_process_pool = (
+            os.name != "nt"
+            and len(job_tuples) >= 2000
+            and len(job_batches) > 1
+            and max_workers > 1
+        )
+        use_thread_pool = (
+            not use_process_pool and len(job_batches) > 1 and max_workers > 1
+        )
 
         # Score eligible jobs per active resume
         for resume in resumes:
@@ -356,17 +373,21 @@ async def _rescore_all_open_jobs_async(owner_id: int | None = None) -> int:
                 for batch in job_batches
             ]
             match_inserts: list[dict[str, object]] = []
-            if len(job_batches) > 1 and max_workers > 1:
+            if use_process_pool:
                 try:
                     with ProcessPoolExecutor(max_workers=max_workers) as pool:
                         for batch_result in pool.map(_score_job_batch, batch_args):
                             match_inserts.extend(batch_result)
                 except Exception as exc:
                     # Fallback for daemonic worker processes that cannot spawn children
-                    logger.debug("[Rescore] ProcessPoolExecutor unavailable (%s), using sequential", exc)
-                    match_inserts = []
-                    for args in batch_args:
-                        match_inserts.extend(_score_job_batch(args))
+                    logger.debug("[Rescore] ProcessPoolExecutor unavailable (%s), using threads", exc)
+                    with ThreadPoolExecutor(max_workers=max_workers) as pool:
+                        for batch_result in pool.map(_score_job_batch, batch_args):
+                            match_inserts.extend(batch_result)
+            elif use_thread_pool:
+                with ThreadPoolExecutor(max_workers=max_workers) as pool:
+                    for batch_result in pool.map(_score_job_batch, batch_args):
+                        match_inserts.extend(batch_result)
             else:
                 for args in batch_args:
                     match_inserts.extend(_score_job_batch(args))

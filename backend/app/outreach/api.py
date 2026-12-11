@@ -95,6 +95,7 @@ from app.outreach.schemas import (
     OpenSearchImportRequest,
     OutreachAuditLogResponse,
     OutreachCampaignRunResponse,
+    OutreachFollowupListResponse,
     OutreachFollowupResponse,
     OutreachMessagePatch,
     OutreachMessageResponse,
@@ -564,16 +565,24 @@ async def list_contacts(
         ).all():
             company_names[cid] = cname
 
-    sup_emails = {
-        r.normalized_email
-        for r in (
-            await db.execute(
-                select(OutreachSuppression).where(OutreachSuppression.owner_id == user.id)
-            )
-        )
-        .scalars()
-        .all()
+    # Only check suppressions for emails on this page (not the full DNC table).
+    page_emails = {
+        ce.normalized_email for c in contacts for ce in (c.emails or []) if ce.normalized_email
     }
+    sup_emails: set[str] = set()
+    if page_emails:
+        sup_emails = {
+            row[0]
+            for row in (
+                await db.execute(
+                    select(OutreachSuppression.normalized_email).where(
+                        OutreachSuppression.owner_id == user.id,
+                        OutreachSuppression.normalized_email.in_(page_emails),
+                    )
+                )
+            ).all()
+            if row[0]
+        }
     return [_contact_to_response(c, company_names, sup_emails) for c in contacts]
 
 
@@ -1681,20 +1690,40 @@ async def send_outreach_message_endpoint(
 # ---------------- Follow-ups & Outcomes ----------------
 
 
-@router.get("/followups", response_model=list[OutreachFollowupResponse])
+@router.get("/followups", response_model=OutreachFollowupListResponse)
 async def list_followups(
     campaign_id: int | None = None,
     status: str | None = None,
-    limit: int = Query(default=100, ge=1, le=300),
+    limit: int = Query(default=25, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
-) -> list[OutreachFollowupResponse]:
-    stmt = select(OutreachFollowup).where(OutreachFollowup.owner_id == user.id)
+) -> OutreachFollowupListResponse:
+    filters = [OutreachFollowup.owner_id == user.id]
     if campaign_id is not None:
-        stmt = stmt.where(OutreachFollowup.campaign_id == campaign_id)
+        filters.append(OutreachFollowup.campaign_id == campaign_id)
     if status:
-        stmt = stmt.where(OutreachFollowup.status == status)
-    stmt = stmt.order_by(OutreachFollowup.due_at.asc(), OutreachFollowup.id.asc()).limit(limit)
+        filters.append(OutreachFollowup.status == status)
+
+    total = int(
+        (await db.execute(select(func.count(OutreachFollowup.id)).where(*filters))).scalar() or 0
+    )
+    status_rows = (
+        await db.execute(
+            select(OutreachFollowup.status, func.count(OutreachFollowup.id))
+            .where(OutreachFollowup.owner_id == user.id)
+            .group_by(OutreachFollowup.status)
+        )
+    ).all()
+    status_counts = {str(st): int(n) for st, n in status_rows}
+
+    stmt = (
+        select(OutreachFollowup)
+        .where(*filters)
+        .order_by(OutreachFollowup.due_at.asc(), OutreachFollowup.id.asc())
+        .offset(offset)
+        .limit(limit)
+    )
     rows = (await db.execute(stmt)).scalars().all()
 
     camp_ids = {r.campaign_id for r in rows}
@@ -1737,7 +1766,7 @@ async def list_followups(
         else {}
     )
 
-    return [
+    items = [
         OutreachFollowupResponse(
             id=f.id,
             campaign_id=f.campaign_id,
@@ -1761,6 +1790,13 @@ async def list_followups(
         )
         for f in rows
     ]
+    return OutreachFollowupListResponse(
+        items=items,
+        total=total,
+        limit=limit,
+        offset=offset,
+        status_counts=status_counts,
+    )
 
 
 @router.post("/followups/process")

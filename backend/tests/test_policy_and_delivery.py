@@ -29,6 +29,7 @@ from app.outreach.policy_engine import (
     OUTREACH_DUPLICATE_PREVENTED,
     OUTREACH_JOB_TOO_OLD,
     OUTREACH_MATCH_BELOW_THRESHOLD,
+    OUTREACH_PROVIDER_QUOTA,
     OutreachPolicyEngine,
     compute_payload_hash,
 )
@@ -348,6 +349,154 @@ async def test_auto_send_revocation_downgrades_queued_and_prompt_injection_safe(
     # Suppression check helper
     await add_suppression(db_session, owner_id=user.id, email="eng@beta.com", reason="manual")
     assert camp.auto_send_authorized is False
+
+
+@pytest.mark.asyncio
+async def test_delivery_quota_hold_is_retry_pending_not_permanent_block(db_session):
+    """Daily quota exhaustion must schedule retry, not permanently block the draft."""
+    user, _ = await ensure_admin_user(db_session, "quotauser", "StrongPass123!")
+    resume = await ensure_default_resume(db_session, owner_id=user.id)
+    adapter = FakeMailAdapter()
+    acct, _ = await connect_email_account(
+        db_session,
+        owner_id=user.id,
+        email_address="quota-sender@gmail.com",
+        app_password="pass 1111 2222 3333",
+        adapter=adapter,
+    )
+    acct.daily_send_limit = 1
+    now = utcnow()
+    contact, _ = await upsert_contact(
+        db_session, owner_id=user.id, email="qprospect@example.com", full_name="Q Prospect"
+    )
+    camp = await create_campaign(
+        db_session,
+        owner_id=user.id,
+        name="QuotaCamp",
+        sending_mode="manual_approval",
+        sender_email_account_id=acct.id,
+        resume_profile_id=resume.id,
+    )
+    await activate_campaign(db_session, camp, actor_user_id=user.id, now=now)
+    rec = OutreachRecipient(
+        owner_id=user.id,
+        campaign_id=camp.id,
+        contact_id=contact.id,
+        normalized_email="qprospect@example.com",
+    )
+    db_session.add(rec)
+    await db_session.flush()
+
+    prior = OutreachMessage(
+        owner_id=user.id,
+        campaign_id=camp.id,
+        recipient_id=rec.id,
+        email_account_id=acct.id,
+        execution_mode="manual_approval",
+        status="sent",
+        subject="Already sent",
+        body_text="Prior send filling quota.",
+        sent_at=now,
+        approved_by_id=user.id,
+        approved_at=now,
+        payload_hash=compute_payload_hash("Already sent", "Prior send filling quota."),
+        idempotency_key="quota-prior",
+    )
+    waiting = OutreachMessage(
+        owner_id=user.id,
+        campaign_id=camp.id,
+        recipient_id=rec.id,
+        email_account_id=acct.id,
+        execution_mode="manual_approval",
+        status="approved",
+        subject="Waiting",
+        body_text="Should retry when quota frees.",
+        approved_by_id=user.id,
+        approved_at=now,
+        payload_hash=compute_payload_hash("Waiting", "Should retry when quota frees."),
+        idempotency_key="quota-wait",
+    )
+    db_session.add_all([prior, waiting])
+    await db_session.flush()
+
+    res = await deliver_outreach_message(db_session, waiting.id, adapter=adapter, now=now)
+    await db_session.refresh(waiting)
+    assert res["status"] == "retry_pending"
+    assert res["code"] == OUTREACH_PROVIDER_QUOTA
+    assert waiting.status == "retry_pending"
+    assert waiting.next_retry_at is not None
+
+
+@pytest.mark.asyncio
+async def test_authorize_auto_send_promotes_eligible_needs_approval_backlog(db_session):
+    """Drafts created before authorization must become approved once auto-send is enabled."""
+    user, _ = await ensure_admin_user(db_session, "backfilluser", "StrongPass123!")
+    resume = await ensure_default_resume(db_session, owner_id=user.id)
+    camp = await create_campaign(
+        db_session,
+        owner_id=user.id,
+        name="BackfillCamp",
+        sending_mode="both",
+        resume_profile_id=resume.id,
+        attach_tailored_pdf=False,
+    )
+    await activate_campaign(db_session, camp, actor_user_id=user.id)
+
+    adapter = FakeMailAdapter()
+    acct, _ = await connect_email_account(
+        db_session,
+        owner_id=user.id,
+        email_address="backfill-sender@example.com",
+        app_password="pass 1111 2222 3333",
+        adapter=adapter,
+    )
+    contact, _ = await upsert_contact(
+        db_session, owner_id=user.id, email="prospect@example.com", full_name="Prospect"
+    )
+    rec = OutreachRecipient(
+        owner_id=user.id,
+        campaign_id=camp.id,
+        contact_id=contact.id,
+        normalized_email="prospect@example.com",
+    )
+    db_session.add(rec)
+    await db_session.flush()
+
+    stuck = OutreachMessage(
+        owner_id=user.id,
+        campaign_id=camp.id,
+        recipient_id=rec.id,
+        email_account_id=acct.id,
+        execution_mode="manual_approval",
+        status="needs_approval",
+        subject="Hello",
+        body_text="Referral ask without warnings.",
+        warnings_json=[],
+        idempotency_key="backfill-1",
+    )
+    blocked_warn = OutreachMessage(
+        owner_id=user.id,
+        campaign_id=camp.id,
+        recipient_id=rec.id,
+        email_account_id=acct.id,
+        execution_mode="manual_approval",
+        status="needs_approval",
+        subject="Hello warn",
+        body_text="Has a warning.",
+        warnings_json=["Tailored resume PDF not ready yet for this job"],
+        idempotency_key="backfill-2",
+    )
+    db_session.add_all([stuck, blocked_warn])
+    await db_session.flush()
+
+    await authorize_auto_send(db_session, camp, actor_user_id=user.id)
+    await db_session.refresh(stuck)
+    await db_session.refresh(blocked_warn)
+
+    assert stuck.status == "approved"
+    assert stuck.execution_mode == "authorized_automatic"
+    assert blocked_warn.status == "needs_approval"
+    assert blocked_warn.execution_mode == "manual_approval"
 
 
 @pytest.mark.asyncio

@@ -504,3 +504,103 @@ async def test_multi_gmail_bulk_actions_and_analytics(api_client, db_session):
             await client.aclose()
     finally:
         app.dependency_overrides.pop(get_mail_adapter, None)
+
+
+@pytest.mark.asyncio
+async def test_patch_email_account_imap_smtp_and_credential(api_client, db_session):
+    from sqlalchemy import select
+
+    from app.mail.models import EmailAccount
+    from app.services.settings_service import _decrypt_secret
+
+    adapter = FakeMailAdapter()
+    app.dependency_overrides[get_mail_adapter] = lambda: adapter
+    try:
+        alice_client, _alice_id = await _register_client("alice_patch", "alice.patch@example.com")
+        bob_client, _bob_id = await _register_client("bob_patch", "bob.patch@example.com")
+        try:
+            original_pwd = "abcd efgh ijkl mnop"
+            conn_res = await alice_client.post(
+                "/api/v1/email/accounts",
+                json={
+                    "email_address": "alice.patch@gmail.com",
+                    "app_password": original_pwd,
+                    "display_name": "Alice Patch",
+                    "verify_connection": False,
+                },
+            )
+            assert conn_res.status_code == 201, conn_res.text
+            acct_id = conn_res.json()["account"]["id"]
+
+            before = (
+                await db_session.execute(select(EmailAccount).where(EmailAccount.id == acct_id))
+            ).scalar_one()
+            enc_before = before.encrypted_credential
+
+            # Bob cannot patch Alice's account
+            bob_patch = await bob_client.patch(
+                f"/api/v1/email/accounts/{acct_id}",
+                json={"imap_host": "imap.evil.com"},
+            )
+            assert bob_patch.status_code == 404
+
+            # PATCH IMAP/SMTP/settings without app_password leaves credential unchanged
+            patch_res = await alice_client.patch(
+                f"/api/v1/email/accounts/{acct_id}",
+                json={
+                    "display_name": "Alice Edited",
+                    "sync_window_days": 30,
+                    "daily_send_limit": 25,
+                    "imap_host": "imap.custom.example",
+                    "imap_port": 994,
+                    "smtp_host": "smtp.custom.example",
+                    "smtp_port": 587,
+                    "use_tls": True,
+                },
+            )
+            assert patch_res.status_code == 200, patch_res.text
+            body = patch_res.json()
+            assert body["display_name"] == "Alice Edited"
+            assert body["sync_window_days"] == 30
+            assert body["daily_send_limit"] == 25
+            assert body["imap_host"] == "imap.custom.example"
+            assert body["imap_port"] == 994
+            assert body["smtp_host"] == "smtp.custom.example"
+            assert body["smtp_port"] == 587
+            assert body["use_tls"] is True
+            assert "encrypted_credential" not in patch_res.text
+            assert original_pwd not in patch_res.text
+
+            await db_session.refresh(before)
+            assert before.encrypted_credential == enc_before
+            assert _decrypt_secret(before.encrypted_credential) == original_pwd
+
+            # Rotating app_password updates credential and clears last_error
+            before.last_error = "stale error"
+            await db_session.commit()
+
+            new_pwd = "qrst uvwx yzab cdef"
+            rot_res = await alice_client.patch(
+                f"/api/v1/email/accounts/{acct_id}",
+                json={"app_password": new_pwd},
+            )
+            assert rot_res.status_code == 200, rot_res.text
+            assert rot_res.json()["last_error"] is None
+
+            await db_session.refresh(before)
+            assert before.encrypted_credential != enc_before
+            assert _decrypt_secret(before.encrypted_credential) == new_pwd
+
+            # Empty host strips back to Gmail defaults
+            host_res = await alice_client.patch(
+                f"/api/v1/email/accounts/{acct_id}",
+                json={"imap_host": "   ", "smtp_host": ""},
+            )
+            assert host_res.status_code == 200, host_res.text
+            assert host_res.json()["imap_host"] == "imap.gmail.com"
+            assert host_res.json()["smtp_host"] == "smtp.gmail.com"
+        finally:
+            await alice_client.aclose()
+            await bob_client.aclose()
+    finally:
+        app.dependency_overrides.pop(get_mail_adapter, None)

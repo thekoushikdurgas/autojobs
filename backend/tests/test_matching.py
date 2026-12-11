@@ -71,6 +71,57 @@ def test_missing_specialized_skill_and_seniority_blocker():
     assert any("10+ years" in b for b in result.mandatory_blockers)
 
 
+def test_long_jd_clip_preserves_score_and_prepare_job_path():
+    from app.services.matching_service import (
+        MATCH_DESC_MAX_CHARS,
+        calculate_match_score,
+        calculate_match_score_prepared_job,
+        prepare_job,
+        prepare_resume,
+    )
+
+    head = (
+        "Backend Software Engineer role requiring Python, Go, PostgreSQL, Kubernetes, and AWS. "
+        "Build microservices and REST APIs. Preferred qualifications: GraphQL, Redis."
+    )
+    long_jd = head + (" Extra boilerplate about benefits and culture. " * 400)
+    assert len(long_jd) > MATCH_DESC_MAX_CHARS
+    manual_clip = long_jd[:MATCH_DESC_MAX_CHARS]
+
+    kwargs = dict(
+        job_title="Backend Software Engineer",
+        job_required_skills=["Python", "Go", "Kubernetes"],
+        job_preferred_skills=["GraphQL"],
+        job_min_years=2.0,
+        job_max_years=5.0,
+        resume_skills=["Python", "Go", "Kubernetes", "AWS", "GraphQL"],
+        resume_responsibilities=["Built Python and Go microservices on Kubernetes"],
+        resume_target_titles=["Backend Software Engineer"],
+        resume_years_of_experience=3.0,
+    )
+    auto = calculate_match_score(job_description=long_jd, **kwargs)
+    manual = calculate_match_score(job_description=manual_clip, **kwargs)
+    assert auto.total_score == manual.total_score
+
+    prep = prepare_resume(
+        skills=["Python", "Go", "Kubernetes", "AWS", "GraphQL"],
+        responsibilities=["Built Python and Go microservices on Kubernetes"],
+        target_titles=["Backend Software Engineer"],
+        years_of_experience=3.0,
+    )
+    pj = prepare_job(
+        title="Backend Software Engineer",
+        description=long_jd,
+        required_skills=["Python", "Go", "Kubernetes"],
+        preferred_skills=["GraphQL"],
+        min_years=2.0,
+        max_years=5.0,
+    )
+    assert len(pj.description or "") <= MATCH_DESC_MAX_CHARS
+    via_job = calculate_match_score_prepared_job(prepared_job=pj, prepared_resume=prep)
+    assert via_job.total_score == manual.total_score
+
+
 def test_prepared_resume_matches_exact_score_and_is_sub_millisecond():
     import time
 

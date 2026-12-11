@@ -1,0 +1,20 @@
+{
+  "completed": {
+    "3": {
+      "name": "Salesforce",
+      "imported": 1,
+      "skipped": 0,
+      "contacts_count": 1,
+      "path": "export_single"
+    }
+  },
+  "failed": {},
+  "summary": {
+    "completed_companies": 1,
+    "failed_companies": 0,
+    "total_imported": 1,
+    "total_skipped": 0,
+    "total_contacts": 1
+  },
+  "updated_at": "2026-12-11T14:21:01.118658+00:00"
+}

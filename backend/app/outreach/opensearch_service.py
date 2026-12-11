@@ -494,6 +494,43 @@ async def import_opensearch_contacts_for_user(
     return {"imported": imported, "skipped": skipped}
 
 
+async def _collect_opensearch_contacts_for_company(
+    *,
+    company_name: str,
+    company_domain: str | None,
+    max_per_company: int,
+    verified_email_only: bool,
+    client: httpx.AsyncClient,
+) -> list[dict[str, Any]]:
+    """Paginate OpenSearch for one company. No DB session is held during HTTP I/O."""
+    target_cap = max(1, min(10000, int(max_per_company)))
+    collected: list[dict[str, Any]] = []
+    use_name_fallback = False
+    offset = 0
+    while len(collected) < target_cap and offset < 10000:
+        page_limit = min(100, target_cap - len(collected))
+        res = await search_opensearch_contacts(
+            company_domain=None if use_name_fallback else company_domain,
+            company_name=company_name if (use_name_fallback or not company_domain) else None,
+            verified_only=verified_email_only,
+            only_with_email=True,
+            limit=page_limit,
+            offset=offset,
+            client=client,
+        )
+        batch = res["items"]
+        if not batch and offset == 0 and company_domain and not use_name_fallback:
+            use_name_fallback = True
+            continue
+        if not batch:
+            break
+        collected.extend(batch)
+        if len(batch) < page_limit:
+            break
+        offset += len(batch)
+    return collected
+
+
 async def sync_tracked_company_contacts(
     db: AsyncSession,
     *,
@@ -504,7 +541,11 @@ async def sync_tracked_company_contacts(
     verified_email_only: bool = True,
     client: httpx.AsyncClient | None = None,
 ) -> dict[str, Any]:
-    """Pull top contacts from OpenSearch for tracked Autojobs companies (or >=65% job companies)."""
+    """Pull top contacts from OpenSearch for tracked Autojobs companies (or >=65% job companies).
+
+    DB work and OpenSearch HTTP are intentionally separated so connections are not held
+    idle during long network pagination (avoids idle-in-transaction kills + pool exhaustion).
+    """
     if include_all_companies:
         rows = (await db.execute(select(Company.id).order_by(Company.name.asc()))).scalars().all()
         target_ids = [int(x) for x in rows]
@@ -532,70 +573,80 @@ async def sync_tracked_company_contacts(
     companies = (
         (await db.execute(select(Company).where(Company.id.in_(target_ids)))).scalars().all()
     )
-    owns_client = client is None
-    active_client = client or _build_client(timeout_s=10.0)
-    total_imported = 0
-    total_skipped = 0
-    checked_count = 0
-    try:
-        for comp in companies:
-            try:
-                dom = (
-                    await db.execute(
-                        select(CompanyDomain.domain)
-                        .where(CompanyDomain.company_id == comp.id, CompanyDomain.is_active.is_(True))
-                        .limit(1)
-                    )
-                ).scalar_one_or_none()
-                target_cap = max(1, min(10000, int(max_per_company)))
-                collected: list[dict[str, Any]] = []
-                use_name_fallback = False
-                offset = 0
-                while len(collected) < target_cap and offset < 10000:
-                    page_limit = min(100, target_cap - len(collected))
-                    res = await search_opensearch_contacts(
-                        company_domain=None if use_name_fallback else dom,
-                        company_name=comp.name if (use_name_fallback or not dom) else None,
-                        verified_only=verified_email_only,
-                        only_with_email=True,
-                        limit=page_limit,
-                        offset=offset,
-                        client=active_client,
-                    )
-                    batch = res["items"]
-                    if not batch and offset == 0 and dom and not use_name_fallback:
-                        use_name_fallback = True
-                        continue
-                    if not batch:
-                        break
-                    collected.extend(batch)
-                    if len(batch) < page_limit:
-                        break
-                    offset += len(batch)
+    domain_rows = (
+        await db.execute(
+            select(CompanyDomain.company_id, CompanyDomain.domain).where(
+                CompanyDomain.company_id.in_(target_ids),
+                CompanyDomain.is_active.is_(True),
+            )
+        )
+    ).all()
+    domain_by_comp: dict[int, str] = {}
+    for cid, dom in domain_rows:
+        if int(cid) not in domain_by_comp and dom:
+            domain_by_comp[int(cid)] = str(dom)
 
-                async with db.begin_nested():
-                    imp = await import_opensearch_contacts_for_user(
-                        db,
-                        owner_id=owner_id,
-                        items=collected,
-                        target_company_id=comp.id,
-                        eligibility_status="verified",
-                    )
-                total_imported += imp["imported"]
-                total_skipped += imp["skipped"]
-                checked_count += 1
+    company_meta = [(int(c.id), str(c.name), domain_by_comp.get(int(c.id))) for c in companies]
+
+    # Release the checked-out connection before OpenSearch HTTP (can take minutes).
+    await db.commit()
+
+    owns_client = client is None
+    active_client = client or _build_client(timeout_s=45.0)
+    collected_by_company: list[tuple[int, list[dict[str, Any]]]] = []
+    try:
+        for cid, cname, dom in company_meta:
+            try:
+                collected = await _collect_opensearch_contacts_for_company(
+                    company_name=cname,
+                    company_domain=dom,
+                    max_per_company=max_per_company,
+                    verified_email_only=verified_email_only,
+                    client=active_client,
+                )
+                collected_by_company.append((cid, collected))
             except Exception as exc:
-                logger.warning("OpenSearch company sync skipped company_id=%s: %s", comp.id, exc)
+                logger.warning(
+                    "OpenSearch company fetch skipped company_id=%s: %s", cid, exc
+                )
                 continue
     finally:
         if owns_client:
             await active_client.aclose()
+
+    total_imported = 0
+    total_skipped = 0
+    checked_count = 0
+    for cid, collected in collected_by_company:
+        try:
+            # Fresh short transaction per company (connection not held during HTTP above).
+            imp = await import_opensearch_contacts_for_user(
+                db,
+                owner_id=owner_id,
+                items=collected,
+                target_company_id=cid,
+                eligibility_status="verified",
+            )
+            await db.commit()
+            total_imported += imp["imported"]
+            total_skipped += imp["skipped"]
+            checked_count += 1
+        except Exception as exc:
+            logger.warning("OpenSearch company sync skipped company_id=%s: %s", cid, exc)
+            try:
+                await db.rollback()
+            except Exception:
+                logger.exception(
+                    "OpenSearch company sync rollback failed company_id=%s", cid
+                )
+            continue
 
     return {
         "companies_checked": checked_count,
         "imported": total_imported,
         "skipped": total_skipped,
     }
+
 
 
 async def get_autojobs_company_opensearch_counts(

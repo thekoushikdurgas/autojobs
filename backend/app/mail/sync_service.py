@@ -25,7 +25,12 @@ from app.mail.models import (
     EmailSyncState,
     EmailThread,
 )
-from app.mail.parser import ParsedEmail, normalize_email, parse_rfc_email_message
+from app.mail.parser import (
+    ParsedEmail,
+    _strip_header_newlines,
+    normalize_email,
+    parse_rfc_email_message,
+)
 from app.models.base import ensure_utc, utcnow
 from app.services.settings_service import _decrypt_secret, _encrypt_secret
 
@@ -146,7 +151,7 @@ async def connect_email_account(
             owner_id=owner_id,
             provider=provider,
             email_address=norm_email,
-            display_name=(display_name or "").strip() or None,
+            display_name=_strip_header_newlines(display_name) or None,
             imap_host=imap_host.strip() or "imap.gmail.com",
             imap_port=int(imap_port),
             smtp_host=smtp_host.strip() or "smtp.gmail.com",
@@ -163,7 +168,7 @@ async def connect_email_account(
     else:
         existing.provider = provider
         if display_name is not None:
-            existing.display_name = display_name.strip() or None
+            existing.display_name = _strip_header_newlines(display_name) or None
         existing.imap_host = imap_host.strip() or "imap.gmail.com"
         existing.imap_port = int(imap_port)
         existing.smtp_host = smtp_host.strip() or "smtp.gmail.com"
@@ -497,7 +502,21 @@ async def sync_email_account(
         folder_synced = 0
         folder_skipped = 0
         for raw_item in res.messages:
-            parsed = parse_rfc_email_message(raw_item.raw_bytes)
+            try:
+                parsed = parse_rfc_email_message(raw_item.raw_bytes)
+            except Exception as exc:
+                # One corrupt/spam message must not abort the whole account sync
+                # or stamp a misleading last_error (e.g. CR/LF in From display-name).
+                logger.warning(
+                    "Skipping unreadable IMAP message account_id=%s folder=%s uid=%s: %s",
+                    account.id,
+                    folder,
+                    raw_item.uid,
+                    redact_secrets(str(exc), extra_secrets=(cfg.secret,)),
+                )
+                total_skipped += 1
+                folder_skipped += 1
+                continue
             is_sent_folder = folder == sent_folder or "sent" in folder.lower()
             direction = (
                 "outbound"

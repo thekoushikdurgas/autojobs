@@ -1,8 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react";
-import { CheckCircle2, Eye, EyeOff, Mail, Plus, RefreshCw, ShieldCheck, Trash2 } from "lucide-react";
-import { ConfirmDialog } from "@/components/ui/overlays";
+import { CheckCircle2, Eye, EyeOff, Mail, Pencil, Plus, RefreshCw, ShieldCheck, Trash2 } from "lucide-react";
+import { ConfirmDialog, Drawer } from "@/components/ui/overlays";
 import {
   Button,
   Card,
@@ -37,8 +37,23 @@ export function GmailAccountsCard() {
   const [deleteTarget, setDeleteTarget] = useState<EmailAccount | null>(null);
   const syncPollRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
+  const [editTarget, setEditTarget] = useState<EmailAccount | null>(null);
+  const [editDisplayName, setEditDisplayName] = useState("");
+  const [editAppPassword, setEditAppPassword] = useState("");
+  const [showEditSecret, setShowEditSecret] = useState(false);
+  const [editImapHost, setEditImapHost] = useState("imap.gmail.com");
+  const [editImapPort, setEditImapPort] = useState(993);
+  const [editSmtpHost, setEditSmtpHost] = useState("smtp.gmail.com");
+  const [editSmtpPort, setEditSmtpPort] = useState(465);
+  const [editUseTls, setEditUseTls] = useState(true);
+  const [editSyncWindowDays, setEditSyncWindowDays] = useState(90);
+  const [editDailySendLimit, setEditDailySendLimit] = useState(50);
+  const [editSaving, setEditSaving] = useState(false);
+  const [editError, setEditError] = useState<string | null>(null);
+
   const hintEmailId = useId();
   const hintPassId = useId();
+  const editPassHintId = useId();
 
   useEffect(() => {
     return () => {
@@ -213,6 +228,66 @@ export function GmailAccountsCard() {
     }
   }
 
+  function openEdit(acct: EmailAccount) {
+    setEditTarget(acct);
+    setEditDisplayName(acct.display_name || "");
+    setEditAppPassword("");
+    setShowEditSecret(false);
+    setEditImapHost(acct.imap_host || "imap.gmail.com");
+    setEditImapPort(acct.imap_port || 993);
+    setEditSmtpHost(acct.smtp_host || "smtp.gmail.com");
+    setEditSmtpPort(acct.smtp_port || 465);
+    setEditUseTls(acct.use_tls);
+    setEditSyncWindowDays(acct.sync_window_days);
+    setEditDailySendLimit(acct.daily_send_limit);
+    setEditError(null);
+  }
+
+  function closeEdit() {
+    if (editSaving) return;
+    setEditTarget(null);
+    setEditError(null);
+    setEditAppPassword("");
+    setShowEditSecret(false);
+  }
+
+  async function handleEditSave(e: FormEvent) {
+    e.preventDefault();
+    if (!editTarget) return;
+    setEditSaving(true);
+    setEditError(null);
+    setBanner(null);
+    try {
+      const body: Parameters<typeof mailApi.patchAccount>[1] = {
+        display_name: editDisplayName.trim() || null,
+        sync_window_days: editSyncWindowDays,
+        daily_send_limit: editDailySendLimit,
+        imap_host: editImapHost.trim() || "imap.gmail.com",
+        imap_port: editImapPort,
+        smtp_host: editSmtpHost.trim() || "smtp.gmail.com",
+        smtp_port: editSmtpPort,
+        use_tls: editUseTls,
+      };
+      const trimmedPassword = editAppPassword.trim();
+      if (trimmedPassword) {
+        body.app_password = trimmedPassword;
+      }
+      const updated = await mailApi.patchAccount(editTarget.id, body);
+      setEditTarget(null);
+      setEditAppPassword("");
+      setShowEditSecret(false);
+      setBanner({
+        tone: "ok",
+        text: `Updated ${updated.email_address} (IMAP/SMTP settings saved).`,
+      });
+      await loadAccounts();
+    } catch (err) {
+      setEditError(err instanceof ApiError ? err.message : "Failed to update email account.");
+    } finally {
+      setEditSaving(false);
+    }
+  }
+
   const activeAccounts = accounts.filter((a) => a.status === "active");
   const totalDailyPool = activeAccounts.reduce((acc, a) => acc + a.daily_send_limit, 0);
 
@@ -304,6 +379,17 @@ export function GmailAccountsCard() {
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="secondary"
+                    disabled={busyId === acct.id}
+                    onClick={() => openEdit(acct)}
+                    aria-label={`Edit ${acct.email_address}`}
+                  >
+                    <Pencil className="w-3.5 h-3.5" />
+                    Edit
+                  </Button>
                   <Button
                     type="button"
                     size="sm"
@@ -474,6 +560,172 @@ export function GmailAccountsCard() {
         tone="danger"
         busy={busyId !== null}
       />
+
+      <Drawer
+        open={editTarget !== null}
+        onClose={closeEdit}
+        title="Edit Gmail account"
+        description={editTarget?.email_address}
+        maxWidth="max-w-lg"
+      >
+        {editTarget && (
+          <form onSubmit={handleEditSave} className="p-5 space-y-4">
+            <div>
+              <FieldLabel htmlFor="edit-gmail-addr">Gmail address</FieldLabel>
+              <Input
+                id="edit-gmail-addr"
+                value={editTarget.email_address}
+                readOnly
+                disabled
+                className="opacity-80"
+              />
+            </div>
+
+            <div>
+              <FieldLabel htmlFor="edit-gmail-display-name">Sender display name</FieldLabel>
+              <Input
+                id="edit-gmail-display-name"
+                name="display_name"
+                value={editDisplayName}
+                onChange={(e) => setEditDisplayName(e.target.value)}
+                placeholder="e.g. Koushik"
+              />
+            </div>
+
+            <div className="mwg-field">
+              <FieldLabel htmlFor="edit-gmail-app-pass">App password</FieldLabel>
+              <span id={editPassHintId} className="block text-xs text-[var(--ink-muted)] mb-1">
+                Leave blank to keep existing app password
+              </span>
+              <div className="relative flex items-center">
+                <Input
+                  id="edit-gmail-app-pass"
+                  name="app_password"
+                  type={showEditSecret ? "text" : "password"}
+                  minLength={6}
+                  autoComplete="new-password"
+                  autoCorrect="off"
+                  autoCapitalize="none"
+                  spellCheck={false}
+                  aria-describedby={editPassHintId}
+                  value={editAppPassword}
+                  onChange={(e) => setEditAppPassword(e.target.value)}
+                  placeholder="Leave blank to keep existing"
+                  className="pr-10 font-mono text-xs"
+                />
+                <button
+                  type="button"
+                  aria-pressed={showEditSecret}
+                  aria-label={showEditSecret ? "Hide app password" : "Show app password"}
+                  onClick={() => setShowEditSecret((v) => !v)}
+                  className="absolute right-2 p-1 rounded text-[var(--ink-muted)] hover:text-[var(--ink)]"
+                >
+                  {showEditSecret ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-[1fr_7rem] gap-3">
+              <div>
+                <FieldLabel htmlFor="edit-imap-host">IMAP host</FieldLabel>
+                <Input
+                  id="edit-imap-host"
+                  value={editImapHost}
+                  onChange={(e) => setEditImapHost(e.target.value)}
+                  placeholder="imap.gmail.com"
+                  className="font-mono text-xs"
+                />
+              </div>
+              <div>
+                <FieldLabel htmlFor="edit-imap-port">IMAP port</FieldLabel>
+                <Input
+                  id="edit-imap-port"
+                  type="number"
+                  min={1}
+                  max={65535}
+                  value={editImapPort}
+                  onChange={(e) => setEditImapPort(Number(e.target.value))}
+                  className="tabular-nums"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-[1fr_7rem] gap-3">
+              <div>
+                <FieldLabel htmlFor="edit-smtp-host">SMTP host</FieldLabel>
+                <Input
+                  id="edit-smtp-host"
+                  value={editSmtpHost}
+                  onChange={(e) => setEditSmtpHost(e.target.value)}
+                  placeholder="smtp.gmail.com"
+                  className="font-mono text-xs"
+                />
+              </div>
+              <div>
+                <FieldLabel htmlFor="edit-smtp-port">SMTP port</FieldLabel>
+                <Input
+                  id="edit-smtp-port"
+                  type="number"
+                  min={1}
+                  max={65535}
+                  value={editSmtpPort}
+                  onChange={(e) => setEditSmtpPort(Number(e.target.value))}
+                  className="tabular-nums"
+                />
+              </div>
+            </div>
+
+            <label className="flex items-center gap-2 text-xs font-medium text-[var(--ink)] cursor-pointer">
+              <input
+                type="checkbox"
+                checked={editUseTls}
+                onChange={(e) => setEditUseTls(e.target.checked)}
+                className="accent-[var(--signal)]"
+              />
+              Use TLS
+            </label>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <FieldLabel htmlFor="edit-gmail-sync-window">Sync window</FieldLabel>
+                <Select
+                  id="edit-gmail-sync-window"
+                  value={editSyncWindowDays}
+                  onChange={(e) => setEditSyncWindowDays(Number(e.target.value))}
+                >
+                  <option value={30}>Last 30 days</option>
+                  <option value={90}>Last 90 days (Recommended)</option>
+                  <option value={365}>Last 1 year</option>
+                  <option value={0}>All history</option>
+                </Select>
+              </div>
+              <div>
+                <FieldLabel htmlFor="edit-gmail-daily-cap">Daily limit</FieldLabel>
+                <Input
+                  id="edit-gmail-daily-cap"
+                  type="number"
+                  min={1}
+                  max={200}
+                  value={editDailySendLimit}
+                  onChange={(e) => setEditDailySendLimit(Number(e.target.value))}
+                  className="tabular-nums"
+                />
+              </div>
+            </div>
+
+            {editError && <StatusBanner tone="danger">{editError}</StatusBanner>}
+
+            <div className="flex justify-end gap-2 pt-2 border-t border-[var(--border)]">
+              <Button type="button" variant="secondary" size="sm" onClick={closeEdit} disabled={editSaving}>
+                Cancel
+              </Button>
+              <Button type="submit" variant="primary" size="sm" disabled={editSaving}>
+                {editSaving ? "Saving…" : "Save changes"}
+              </Button>
+            </div>
+          </form>
+        )}
+      </Drawer>
     </Card>
   );
 }

@@ -9,31 +9,48 @@ from __future__ import annotations
 
 import argparse
 import asyncio
-import json
+import os
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
-from sqlalchemy import asc, select
+# Prefer NullPool for this long-running CLI so each task owns a short-lived connection
+# and does not starve the shared QueuePool used by the API.
+os.environ.setdefault("DB_USE_NULL_POOL", "true")
 
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
 if str(BACKEND_ROOT) not in sys.path:
     sys.path.insert(0, str(BACKEND_ROOT))
 
+from sqlalchemy import asc, select  # noqa: E402
+
 from app.config import settings  # noqa: E402
-from app.database import AsyncSessionLocal, _use_null_pool  # noqa: E402
+from app.database import AsyncSessionLocal  # noqa: E402
 from app.models.auth import User  # noqa: E402
 from app.models.company import Company  # noqa: E402
 from app.outreach.opensearch_service import sync_tracked_company_contacts  # noqa: E402
 
-
 DEFAULT_STATE_FILE = Path(__file__).with_suffix(".state.json")
+
+_TRANSIENT_MARKERS = (
+    "timeout",
+    "queuepool",
+    "connection is closed",
+    "connection was closed",
+    "not yet accepting connections",
+    "idle-in-transaction",
+    "pendingrollback",
+    "server closed the connection",
+    "cannot switch to state",
+)
 
 
 def _load_state(path: Path) -> dict:
     if not path.exists():
         return {"completed": {}, "failed": {}}
     try:
+        import json
+
         data = json.loads(path.read_text(encoding="utf-8"))
         if isinstance(data, dict):
             data.setdefault("completed", {})
@@ -45,6 +62,8 @@ def _load_state(path: Path) -> dict:
 
 
 def _save_state(path: Path, state: dict) -> None:
+    import json
+
     completed = state.get("completed", {})
     failed = state.get("failed", {})
     sorted_completed = dict(
@@ -73,6 +92,61 @@ def _save_state(path: Path, state: dict) -> None:
     tmp_path = path.with_suffix(path.suffix + ".tmp")
     tmp_path.write_text(json.dumps(state, indent=2), encoding="utf-8")
     tmp_path.replace(path)
+
+
+def _is_transient(exc: BaseException) -> bool:
+    msg = f"{type(exc).__name__}: {exc}".lower()
+    return any(marker in msg for marker in _TRANSIENT_MARKERS)
+
+
+def _cap_concurrency(requested: int) -> int:
+    """Keep CLI concurrency modest even with NullPool to avoid hammering Postgres/OpenSearch."""
+    requested = max(1, requested)
+    hard_cap = max(2, min(8, int(settings.DB_POOL_SIZE or 10)))
+    if requested > hard_cap:
+        sys.stdout.write(
+            f"[OpenSearch Pull] Capping concurrency from {requested} to {hard_cap} "
+            f"(safe CLI limit; DB_POOL_SIZE={settings.DB_POOL_SIZE})\n"
+        )
+        return hard_cap
+    return requested
+
+
+async def _sync_with_retries(
+    *,
+    owner_id: int,
+    company_id: int,
+    max_per_company: int,
+    verified_email_only: bool,
+    max_attempts: int = 3,
+) -> dict:
+    last_exc: BaseException | None = None
+    for attempt in range(1, max_attempts + 1):
+        try:
+            async with AsyncSessionLocal() as db:
+                res = await sync_tracked_company_contacts(
+                    db,
+                    owner_id=owner_id,
+                    company_ids=[company_id],
+                    include_all_companies=False,
+                    max_per_company=max_per_company,
+                    verified_email_only=verified_email_only,
+                )
+                await db.commit()
+                return res
+        except Exception as exc:
+            last_exc = exc
+            # Ensure a broken session does not linger; next attempt opens a fresh one.
+            if not _is_transient(exc) or attempt >= max_attempts:
+                raise
+            delay = min(30.0, 1.5 ** attempt)
+            sys.stderr.write(
+                f"[OpenSearch Pull] retry {attempt}/{max_attempts} company_id={company_id} "
+                f"after {type(exc).__name__}: {exc} (sleep {delay:.1f}s)\n"
+            )
+            await asyncio.sleep(delay)
+    assert last_exc is not None
+    raise last_exc
 
 
 async def _run(args: argparse.Namespace) -> int:
@@ -105,15 +179,7 @@ async def _run(args: argparse.Namespace) -> int:
 
     total = len(companies)
     max_per_company = args.max_per_company if args.max_per_company > 0 else 10000
-    concurrency = max(1, args.concurrency)
-    if not _use_null_pool():
-        max_db_conns = max(1, settings.DB_POOL_SIZE + settings.DB_MAX_OVERFLOW - 2)
-        if concurrency > max_db_conns:
-            sys.stdout.write(
-                f"[OpenSearch Pull] Capping concurrency from {concurrency} to {max_db_conns} "
-                f"(DB pool limit: size={settings.DB_POOL_SIZE} overflow={settings.DB_MAX_OVERFLOW})\n"
-            )
-            concurrency = max_db_conns
+    concurrency = _cap_concurrency(args.concurrency)
     batch_size = max(1, args.batch_size)
     sys.stdout.write(
         f"[OpenSearch Pull] owner_id={owner_id} companies={total} skipped_from_state={skipped_from_state} "
@@ -132,20 +198,12 @@ async def _run(args: argparse.Namespace) -> int:
             return cid, cname, 0, 0, 0, None
         async with sem:
             try:
-                async with AsyncSessionLocal() as db:
-                    try:
-                        res = await sync_tracked_company_contacts(
-                            db,
-                            owner_id=owner_id,
-                            company_ids=[cid],
-                            include_all_companies=False,
-                            max_per_company=max_per_company,
-                            verified_email_only=not args.all_emails,
-                        )
-                        await db.commit()
-                    except Exception:
-                        await db.rollback()
-                        raise
+                res = await _sync_with_retries(
+                    owner_id=owner_id,
+                    company_id=cid,
+                    max_per_company=max_per_company,
+                    verified_email_only=not args.all_emails,
+                )
                 imported = int(res.get("imported", 0))
                 skipped = int(res.get("skipped", 0))
                 sys.stdout.write(
@@ -193,7 +251,7 @@ def main() -> int:
     parser.add_argument("--start-id", type=int, default=1, help="Resume from this company ID (inclusive).")
     parser.add_argument("--limit", type=int, default=None, help="Maximum number of companies to process.")
     parser.add_argument("--max-per-company", type=int, default=0, help="Max contacts to import per company (0 = all found, up to 10000).")
-    parser.add_argument("--concurrency", type=int, default=6, help="Number of companies to sync concurrently.")
+    parser.add_argument("--concurrency", type=int, default=4, help="Number of companies to sync concurrently (capped for DB safety).")
     parser.add_argument("--batch-size", type=int, default=25, help="Batch size for parallel execution.")
     parser.add_argument("--all-emails", action="store_true", help="Include unverified emails as well.")
     parser.add_argument("--dry-run", action="store_true", help="List companies without calling OpenSearch.")

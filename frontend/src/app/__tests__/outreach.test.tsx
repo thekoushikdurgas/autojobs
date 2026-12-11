@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { GmailAccountsCard } from "@/components/outreach/GmailAccountsCard";
@@ -316,9 +316,21 @@ describe("Outreach UI workflows", () => {
 
     render(<CampaignDetailPage />);
 
+    expect(await screen.findByText(/To: Arjun/i)).toBeInTheDocument();
     expect(
-      await screen.findByText("Referral inquiry: Staff Systems Engineer at Nvidia")
+      screen.queryByText("Referral inquiry: Staff Systems Engineer at Nvidia")
+    ).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /Preview email to Arjun/i }));
+    const drawer = await screen.findByRole("dialog");
+    expect(within(drawer).getByRole("heading", { name: "Email template preview" })).toBeInTheDocument();
+    expect(
+      within(drawer).getByText("Referral inquiry: Staff Systems Engineer at Nvidia")
     ).toBeInTheDocument();
+    expect(
+      within(drawer).getByText("Hi Arjun, would appreciate your referral consideration.")
+    ).toBeInTheDocument();
+
     await user.click(screen.getByRole("button", { name: /^Approve$/i }));
     await waitFor(() => {
       expect(screen.getByText(/Approved draft #99/i)).toBeInTheDocument();
@@ -332,7 +344,36 @@ describe("Outreach UI workflows", () => {
       if (path.startsWith("/api/v1/outreach/followups/process") && init?.method === "POST") {
         return { evaluated: 1, prepared_message_ids: [101], cancelled: 0, blocked: 0 };
       }
-      if (path.startsWith("/api/v1/outreach/followups")) return [];
+      if (path.startsWith("/api/v1/outreach/followups")) {
+        if (path.includes("status=sent")) {
+          return { items: [], total: 0, limit: 25, offset: 0, status_counts: { planned: 544, sent: 0 } };
+        }
+        return {
+          items: [
+            {
+              id: 1,
+              campaign_id: 9,
+              campaign_name: "Referrals 91-100%",
+              recipient_id: 1,
+              recipient_email: "prospect@example.com",
+              recipient_name: "Prospect",
+              sequence_step: 1,
+              due_at: "2026-12-17T02:00:00Z",
+              status: "planned",
+              stop_reason: null,
+              approval_required: false,
+              outreach_message_id: null,
+              email_thread_id: null,
+              sent_at: null,
+              cancelled_at: null,
+            },
+          ],
+          total: 544,
+          limit: 25,
+          offset: 0,
+          status_counts: { planned: 544, cancelled: 174, sent: 0 },
+        };
+      }
       if (path === "/api/v1/outreach/analytics") {
         return {
           messages_by_status: { sent: 10 },
@@ -365,6 +406,16 @@ describe("Outreach UI workflows", () => {
     render(<FollowupsAnalyticsPage />);
     expect(await screen.findByText("40%")).toBeInTheDocument();
     expect(screen.getByText("sender1@gmail.com")).toBeInTheDocument();
+    expect(await screen.findByText("Referrals 91-100%")).toBeInTheDocument();
+    expect(screen.getByText(/Scheduled & Historical Follow-ups \(544/i)).toBeInTheDocument();
+    expect(screen.getByText(/of 544 follow-ups/i)).toBeInTheDocument();
+
+    await user.selectOptions(screen.getByLabelText(/Filter follow-up status/i), "sent");
+    expect(await screen.findByText(/No “sent” follow-ups/i)).toBeInTheDocument();
+    expect(
+      screen.getByText(/Day 7\/14\/21 follow-up email was delivered/i)
+    ).toBeInTheDocument();
+
     await user.click(screen.getByRole("button", { name: /Evaluate Due Follow-ups/i }));
     expect(await screen.findByText(/1 prepared, 0 stopped automatically/i)).toBeInTheDocument();
   });
@@ -432,6 +483,101 @@ describe("Outreach UI workflows", () => {
     expect(
       await screen.findByText(/Queued background IMAP sync for 2 active Gmail account/i)
     ).toBeInTheDocument();
+  });
+
+  it("GmailAccountsCard Edit drawer hydrates IMAP/SMTP and patches without empty password", async () => {
+    const user = userEvent.setup();
+    let accounts = [
+      {
+        id: 42,
+        owner_id: 1,
+        provider: "gmail_app_password",
+        email_address: "editme@gmail.com",
+        display_name: "Edit Me",
+        imap_host: "imap.gmail.com",
+        imap_port: 993,
+        smtp_host: "smtp.gmail.com",
+        smtp_port: 465,
+        use_tls: true,
+        sync_window_days: 90,
+        daily_send_limit: 50,
+        status: "active",
+        last_sync_at: null,
+        last_error: null,
+        created_at: "2026-12-09T10:00:00Z",
+        updated_at: "2026-12-09T10:00:00Z",
+      },
+    ];
+    let patchedBody: Record<string, unknown> | null = null;
+
+    mockedApiFetch.mockImplementation(async (path: string, init?: RequestInit) => {
+      if (path === "/api/v1/email/accounts" && (!init || !init.method || init.method === "GET")) {
+        return accounts;
+      }
+      if (path === "/api/v1/email/accounts/42" && init?.method === "PATCH") {
+        patchedBody = JSON.parse(String(init.body));
+        const updated = {
+          ...accounts[0],
+          ...patchedBody,
+          display_name:
+            patchedBody.display_name === undefined
+              ? accounts[0].display_name
+              : patchedBody.display_name,
+          updated_at: "2026-12-11T10:00:00Z",
+        };
+        delete (updated as { app_password?: string }).app_password;
+        accounts = [updated as (typeof accounts)[0]];
+        return updated;
+      }
+      return {};
+    });
+
+    render(<GmailAccountsCard />);
+    expect(await screen.findByText("editme@gmail.com")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /Edit editme@gmail.com/i }));
+    const drawer = await screen.findByRole("dialog");
+    expect(within(drawer).getByRole("heading", { name: "Edit Gmail account" })).toBeInTheDocument();
+
+    const imapHost = within(drawer).getByRole("textbox", { name: "IMAP host" });
+    const smtpHost = within(drawer).getByRole("textbox", { name: "SMTP host" });
+    expect(imapHost).toHaveValue("imap.gmail.com");
+    expect(within(drawer).getByRole("spinbutton", { name: "IMAP port" })).toHaveValue(993);
+    expect(smtpHost).toHaveValue("smtp.gmail.com");
+    expect(within(drawer).getByRole("spinbutton", { name: "SMTP port" })).toHaveValue(465);
+
+    fireEvent.change(within(drawer).getByRole("textbox", { name: "Sender display name" }), {
+      target: { value: "Updated Name" },
+    });
+    fireEvent.change(imapHost, { target: { value: "imap.custom.example" } });
+    fireEvent.change(within(drawer).getByRole("spinbutton", { name: "IMAP port" }), {
+      target: { value: "994" },
+    });
+    fireEvent.change(smtpHost, { target: { value: "smtp.custom.example" } });
+    fireEvent.change(within(drawer).getByRole("spinbutton", { name: "SMTP port" }), {
+      target: { value: "587" },
+    });
+    fireEvent.change(within(drawer).getByRole("spinbutton", { name: "Daily limit" }), {
+      target: { value: "25" },
+    });
+
+    await user.click(within(drawer).getByRole("button", { name: /Save changes/i }));
+
+    await waitFor(() => {
+      expect(patchedBody).not.toBeNull();
+    });
+    expect(patchedBody).toMatchObject({
+      display_name: "Updated Name",
+      imap_host: "imap.custom.example",
+      imap_port: 994,
+      smtp_host: "smtp.custom.example",
+      smtp_port: 587,
+      use_tls: true,
+      daily_send_limit: 25,
+      sync_window_days: 90,
+    });
+    expect(patchedBody).not.toHaveProperty("app_password");
+    expect(await screen.findByText(/Updated editme@gmail.com/i)).toBeInTheDocument();
   });
 
   it("NewCampaignPage supports multi-Gmail selection and company search", async () => {

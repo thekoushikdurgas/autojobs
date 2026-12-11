@@ -53,6 +53,7 @@ export default function PeoplePage() {
   const [companies, setCompanies] = useState<Company[]>([]);
   const [tab, setTab] = useState<"verified" | "pending_review" | "import" | "opensearch" | "suppressed">("verified");
   const [search, setSearch] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
   const [contactsPage, setContactsPage] = useState(0);
   const [contactsPageSize, setContactsPageSize] = useState(25);
@@ -108,65 +109,91 @@ export default function PeoplePage() {
   const timelineTitleId = useId();
   const tableTitleId = useId();
 
-  const loadStatic = useCallback(async () => {
-    const [cntRes, sRes, compRes] = await Promise.allSettled([
-      outreachApi.contactCounts(),
-      outreachApi.listSuppressions(),
-      apiFetch<Company[]>("/api/v1/companies"),
-    ]);
-    if (cntRes.status === "fulfilled" && cntRes.value && typeof cntRes.value.total === "number") {
-      setCounts(cntRes.value);
-      try {
-        window.sessionStorage.setItem("autojobs_people_counts_v1", JSON.stringify(cntRes.value));
-      } catch {
-        /* ignore storage errors */
+  const loadSeq = useRef(0);
+
+  const loadCounts = useCallback(async () => {
+    try {
+      const cnt = await outreachApi.contactCounts();
+      if (cnt && typeof cnt.total === "number") {
+        setCounts(cnt);
+        try {
+          window.sessionStorage.setItem("autojobs_people_counts_v1", JSON.stringify(cnt));
+        } catch {
+          /* ignore storage errors */
+        }
       }
-    }
-    if (sRes.status === "fulfilled") {
-      setSuppressions(Array.isArray(sRes.value) ? sRes.value : []);
-    }
-    if (compRes.status === "fulfilled") {
-      setCompanies(Array.isArray(compRes.value) ? compRes.value : []);
+    } catch {
+      /* banner handled by list load when needed */
     }
   }, []);
 
-  const load = useCallback(async (includeStatic = true) => {
-    if (tab !== "verified" && tab !== "pending_review") {
-      if (includeStatic) {
-        setLoading(true);
-        await loadStatic();
-        setLoading(false);
-      } else {
-        setLoading(false);
-      }
-      return;
-    }
-    setLoading(true);
-    const eligibilityParam = tab === "pending_review" ? "pending_review" : "verified";
-    const promises: Promise<unknown>[] = [
-      outreachApi.listContacts({
-        eligibility_status: eligibilityParam,
-        q: search || undefined,
-        limit: contactsPageSize,
-        offset: contactsPage * contactsPageSize,
-      }),
-    ];
-    if (includeStatic) {
-      promises.push(loadStatic());
-    }
-    const [cRes] = await Promise.allSettled(promises);
-
-    if (cRes.status === "fulfilled") {
-      setContacts(Array.isArray(cRes.value) ? (cRes.value as OutreachContact[]) : []);
-    } else {
+  const loadSuppressions = useCallback(async () => {
+    try {
+      const rows = await outreachApi.listSuppressions();
+      setSuppressions(Array.isArray(rows) ? rows : []);
+    } catch (err) {
       setBanner({
         tone: "danger",
-        text: cRes.reason instanceof ApiError ? cRes.reason.message : "contacts",
+        text: err instanceof ApiError ? err.message : "Failed to load suppressions.",
       });
     }
-    setSelectedIds([]);
-    setLoading(false);
-  }, [contactsPage, contactsPageSize, loadStatic, search, tab]);
+  }, []);
+
+  const loadCompanies = useCallback(async () => {
+    if (companies.length > 0) return;
+    try {
+      const cached = window.sessionStorage.getItem("autojobs_companies_swr_v1");
+      if (cached) {
+        const parsed = JSON.parse(cached) as Company[];
+        if (Array.isArray(parsed) && parsed.length) {
+          setCompanies(parsed);
+        }
+      }
+    } catch {
+      /* ignore */
+    }
+    try {
+      const list = await apiFetch<Company[]>("/api/v1/companies");
+      setCompanies(Array.isArray(list) ? list : []);
+      try {
+        window.sessionStorage.setItem("autojobs_companies_swr_v1", JSON.stringify(list));
+      } catch {
+        /* ignore */
+      }
+    } catch {
+      /* import/OS tabs show empty company selects */
+    }
+  }, [companies.length]);
+
+  const load = useCallback(async () => {
+    if (tab !== "verified" && tab !== "pending_review") {
+      setLoading(false);
+      return;
+    }
+    const seq = ++loadSeq.current;
+    setLoading(true);
+    const eligibilityParam = tab === "pending_review" ? "pending_review" : "verified";
+    try {
+      const rows = await outreachApi.listContacts({
+        eligibility_status: eligibilityParam,
+        q: debouncedSearch || undefined,
+        limit: contactsPageSize,
+        offset: contactsPage * contactsPageSize,
+      });
+      if (seq !== loadSeq.current) return;
+      setContacts(Array.isArray(rows) ? rows : []);
+      setSelectedIds([]);
+    } catch (err) {
+      if (seq !== loadSeq.current) return;
+      setContacts([]);
+      setBanner({
+        tone: "danger",
+        text: err instanceof ApiError ? err.message : "contacts",
+      });
+    } finally {
+      if (seq === loadSeq.current) setLoading(false);
+    }
+  }, [contactsPage, contactsPageSize, debouncedSearch, tab]);
 
   async function handleBulkDecision(action: "promote" | "reject") {
     if (selectedIds.length === 0) return;
@@ -208,12 +235,22 @@ export default function PeoplePage() {
     } catch {
       /* ignore storage errors */
     }
-    void loadStatic();
-  }, [loadStatic]);
+    void loadCounts();
+  }, [loadCounts]);
 
   useEffect(() => {
-    void load(false);
+    const t = setTimeout(() => setDebouncedSearch(search), 300);
+    return () => clearTimeout(t);
+  }, [search]);
+
+  useEffect(() => {
+    void load();
   }, [load]);
+
+  useEffect(() => {
+    if (tab === "suppressed") void loadSuppressions();
+    if (tab === "import" || tab === "opensearch") void loadCompanies();
+  }, [tab, loadSuppressions, loadCompanies]);
 
   useEffect(() => {
     const dialog = timelineDialogRef.current;
@@ -310,18 +347,18 @@ export default function PeoplePage() {
         osStatus ? Promise.resolve(osStatus) : outreachApi.opensearchStatus().catch(() => null),
         activeMode === "companies"
           ? outreachApi.searchOpenSearchCompanies({
-              q: osQuery.trim() || activeCompany.trim() || undefined,
-              limit: targetLimit,
-              offset: targetPage * targetLimit,
-            })
+            q: osQuery.trim() || activeCompany.trim() || undefined,
+            limit: targetLimit,
+            offset: targetPage * targetLimit,
+          })
           : outreachApi.searchOpenSearchContacts({
-              mode: activeMode,
-              q: osQuery.trim() || undefined,
-              company_name: activeCompany.trim() || undefined,
-              verified_only: osVerifiedOnly,
-              limit: targetLimit,
-              offset: targetPage * targetLimit,
-            }),
+            mode: activeMode,
+            q: osQuery.trim() || undefined,
+            company_name: activeCompany.trim() || undefined,
+            verified_only: osVerifiedOnly,
+            limit: targetLimit,
+            offset: targetPage * targetLimit,
+          }),
         outreachApi
           .getOpenSearchCompanyCounts({
             q: activeCompany.trim() || undefined,
@@ -430,10 +467,10 @@ export default function PeoplePage() {
     typeof counts?.suppressed === "number" ? counts.suppressed : suppressions.length;
   const filteredSuppressions = search.trim()
     ? suppressions.filter(
-        (s) =>
-          s.normalized_email.toLowerCase().includes(search.trim().toLowerCase()) ||
-          (s.reason || "").toLowerCase().includes(search.trim().toLowerCase())
-      )
+      (s) =>
+        s.normalized_email.toLowerCase().includes(search.trim().toLowerCase()) ||
+        (s.reason || "").toLowerCase().includes(search.trim().toLowerCase())
+    )
     : suppressions;
 
   const sortedActiveRows = sortRows(activeRows, contactsSort, {
@@ -462,7 +499,18 @@ export default function PeoplePage() {
       title="Contacts & Eligibility"
       subtitle="Verified employees, IMAP Pending Review queue, OpenSearch 47.8M directory, CSV import, and DNC registry"
       actions={
-        <Button type="button" variant="secondary" size="sm" onClick={() => void load()} disabled={loading}>
+        <Button
+          type="button"
+          variant="secondary"
+          size="sm"
+          onClick={() => {
+            void loadCounts();
+            void load();
+            if (tab === "suppressed") void loadSuppressions();
+            if (tab === "import" || tab === "opensearch") void loadCompanies();
+          }}
+          disabled={loading}
+        >
           <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} aria-hidden="true" />
           Refresh
         </Button>
@@ -577,8 +625,8 @@ export default function PeoplePage() {
                     {selectAllBusy
                       ? "Selecting…"
                       : selectedIds.length >=
-                            (tab === "pending_review" ? pendingTotal : verifiedTotal) &&
-                          (tab === "pending_review" ? pendingTotal : verifiedTotal) > 0
+                        (tab === "pending_review" ? pendingTotal : verifiedTotal) &&
+                        (tab === "pending_review" ? pendingTotal : verifiedTotal) > 0
                         ? "Clear selection"
                         : `Select all (${tab === "pending_review" ? pendingTotal : verifiedTotal})`}
                   </Button>
@@ -678,7 +726,7 @@ export default function PeoplePage() {
                       const primaryEmail = c.emails[0]?.normalized_email || "";
                       const hasDistinctName = Boolean(
                         c.full_name &&
-                          c.full_name.trim().toLowerCase() !== primaryEmail.toLowerCase()
+                        c.full_name.trim().toLowerCase() !== primaryEmail.toLowerCase()
                       );
                       const displayName =
                         (hasDistinctName ? c.full_name : primaryEmail.split("@")[0]) ||
@@ -809,13 +857,11 @@ export default function PeoplePage() {
                   setContactsPage(0);
                 }}
                 onPageChange={setContactsPage}
-                summary={`Showing ${contactsPage * contactsPageSize + 1}–${
-                  contactsPage * contactsPageSize + sortedActiveRows.length
-                }${
-                  search.trim()
+                summary={`Showing ${contactsPage * contactsPageSize + 1}–${contactsPage * contactsPageSize + sortedActiveRows.length
+                  }${search.trim()
                     ? ""
                     : ` of ${tab === "pending_review" ? pendingTotal : verifiedTotal}`
-                } contacts`}
+                  } contacts`}
                 className="px-4 py-3 border-t border-[var(--border)] bg-[var(--surface-subtle)]/30"
               />
             </>
@@ -1158,156 +1204,156 @@ export default function PeoplePage() {
                 const visibleCompanyIds = sortedCompanyCounts.map((r) => r.company_id);
                 const companySelection = computeSelectionState(visibleCompanyIds, new Set(osSelectedCompanyIds));
                 return (
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="border-b border-[var(--border)] bg-[var(--surface-subtle)]/40 text-left text-xs font-medium text-[var(--ink-secondary)]">
-                    <th scope="col" className="w-9 min-w-[36px] max-w-[36px] px-2.5 py-2.5">
-                      <IndeterminateCheckbox
-                        ariaLabel="Select all visible companies"
-                        checked={companySelection.allSelected}
-                        indeterminate={companySelection.someSelected}
-                        disabled={visibleCompanyIds.length === 0}
-                        onChange={() =>
-                          setOsSelectedCompanyIds(
-                            companySelection.allSelected ? [] : visibleCompanyIds
-                          )
-                        }
-                      />
-                    </th>
-                    <SortableTh
-                      label="AutoJobs Company"
-                      direction={osCompanyCountSort?.key === "company_name" ? osCompanyCountSort.direction : null}
-                      onSort={() => setOsCompanyCountSort((s) => toggleSort(s, "company_name"))}
-                    />
-                    <SortableTh
-                      label="Domain"
-                      direction={osCompanyCountSort?.key === "domain" ? osCompanyCountSort.direction : null}
-                      onSort={() => setOsCompanyCountSort((s) => toggleSort(s, "domain"))}
-                    />
-                    <SortableTh
-                      label="OpenSearch Contacts"
-                      align="right"
-                      direction={osCompanyCountSort?.key === "opensearch_contacts_count" ? osCompanyCountSort.direction : null}
-                      onSort={() => setOsCompanyCountSort((s) => toggleSort(s, "opensearch_contacts_count"))}
-                    />
-                    <th scope="col" className="px-4 py-2.5 font-medium text-right">Action</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[var(--border)]">
-                  {sortedCompanyCounts.map((row) => {
-                    const isChecked = osSelectedCompanyIds.includes(row.company_id);
-                    return (
-                    <tr key={row.company_id} className="hover:bg-[var(--surface-subtle)]/30">
-                      <td className="px-2.5 py-2.5 w-9 min-w-[36px] max-w-[36px]">
-                        <input
-                          type="checkbox"
-                          aria-label={`Select ${row.company_name}`}
-                          checked={isChecked}
-                          onChange={(e) =>
-                            setOsSelectedCompanyIds((prev) =>
-                              e.target.checked
-                                ? [...prev, row.company_id]
-                                : prev.filter((id) => id !== row.company_id)
-                            )
-                          }
-                          className="accent-[var(--signal)]"
+                  <table className="w-full text-sm">
+                    <thead>
+                      <tr className="border-b border-[var(--border)] bg-[var(--surface-subtle)]/40 text-left text-xs font-medium text-[var(--ink-secondary)]">
+                        <th scope="col" className="w-9 min-w-[36px] max-w-[36px] px-2.5 py-2.5">
+                          <IndeterminateCheckbox
+                            ariaLabel="Select all visible companies"
+                            checked={companySelection.allSelected}
+                            indeterminate={companySelection.someSelected}
+                            disabled={visibleCompanyIds.length === 0}
+                            onChange={() =>
+                              setOsSelectedCompanyIds(
+                                companySelection.allSelected ? [] : visibleCompanyIds
+                              )
+                            }
+                          />
+                        </th>
+                        <SortableTh
+                          label="AutoJobs Company"
+                          direction={osCompanyCountSort?.key === "company_name" ? osCompanyCountSort.direction : null}
+                          onSort={() => setOsCompanyCountSort((s) => toggleSort(s, "company_name"))}
                         />
-                      </td>
-                      <td className="px-4 py-2.5 font-medium text-[var(--ink)]">{row.company_name}</td>
-                      <td className="px-4 py-2.5 font-mono text-xs text-[var(--ink-muted)]">
-                        {row.domain || "—"}
-                      </td>
-                      <td className="px-4 py-2.5 text-right font-mono tabular-nums text-[var(--ink)]">
-                        {row.opensearch_contacts_count.toLocaleString()}
-                      </td>
-                      <td className="px-4 py-2.5 text-right">
-                        {row.opensearch_contacts_count === 0 ? (
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="secondary"
-                            disabled={osLoading}
-                            onClick={async () => {
-                              setOsLoading(true);
-                              try {
-                                const res = await outreachApi.getOpenSearchCompanyCounts({
-                                  q: row.company_name,
-                                  verified_only: osVerifiedOnly,
-                                  limit: 25,
-                                  offset: 0,
-                                });
-                                const updated = (res.items || []).find(
-                                  (item) => item.company_id === row.company_id
-                                );
-                                if (updated) {
-                                  setOsCompanyCounts((prev) =>
-                                    prev.map((item) =>
-                                      item.company_id === row.company_id ? updated : item
-                                    )
-                                  );
+                        <SortableTh
+                          label="Domain"
+                          direction={osCompanyCountSort?.key === "domain" ? osCompanyCountSort.direction : null}
+                          onSort={() => setOsCompanyCountSort((s) => toggleSort(s, "domain"))}
+                        />
+                        <SortableTh
+                          label="OpenSearch Contacts"
+                          align="right"
+                          direction={osCompanyCountSort?.key === "opensearch_contacts_count" ? osCompanyCountSort.direction : null}
+                          onSort={() => setOsCompanyCountSort((s) => toggleSort(s, "opensearch_contacts_count"))}
+                        />
+                        <th scope="col" className="px-4 py-2.5 font-medium text-right">Action</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[var(--border)]">
+                      {sortedCompanyCounts.map((row) => {
+                        const isChecked = osSelectedCompanyIds.includes(row.company_id);
+                        return (
+                          <tr key={row.company_id} className="hover:bg-[var(--surface-subtle)]/30">
+                            <td className="px-2.5 py-2.5 w-9 min-w-[36px] max-w-[36px]">
+                              <input
+                                type="checkbox"
+                                aria-label={`Select ${row.company_name}`}
+                                checked={isChecked}
+                                onChange={(e) =>
+                                  setOsSelectedCompanyIds((prev) =>
+                                    e.target.checked
+                                      ? [...prev, row.company_id]
+                                      : prev.filter((id) => id !== row.company_id)
+                                  )
                                 }
-                                const nextCount = updated?.opensearch_contacts_count ?? 0;
-                                setBanner({
-                                  tone: nextCount > 0 ? "ok" : "info",
-                                  text: `Checked ${row.company_name}: ${nextCount.toLocaleString()} OpenSearch contact(s) found.`,
-                                });
-                              } catch (err) {
-                                setBanner({
-                                  tone: "danger",
-                                  text: err instanceof ApiError ? err.message : "Check again failed.",
-                                });
-                              } finally {
-                                setOsLoading(false);
-                              }
-                            }}
-                          >
-                            Check again
-                          </Button>
-                        ) : (
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="secondary"
-                            disabled={osLoading}
-                            onClick={async () => {
-                              setOsLoading(true);
-                              try {
-                                const res = await outreachApi.syncOpenSearchCompanyContacts({
-                                  company_ids: [row.company_id],
-                                  verified_email_only: osVerifiedOnly,
-                                  max_per_company: 15,
-                                });
-                                setBanner({
-                                  tone: "ok",
-                                  text: `Pulled ${res.imported} contact(s) for ${row.company_name} (skipped ${res.skipped}).`,
-                                });
-                                await load();
-                              } catch (err) {
-                                setBanner({
-                                  tone: "danger",
-                                  text: err instanceof ApiError ? err.message : "Pull failed.",
-                                });
-                              } finally {
-                                setOsLoading(false);
-                              }
-                            }}
-                          >
-                            Pull Contacts
-                          </Button>
-                        )}
-                      </td>
-                    </tr>
-                    );
-                  })}
-                  {sortedCompanyCounts.length === 0 && (
-                    <tr>
-                      <td colSpan={5} className="px-4 py-6 text-center text-xs text-[var(--ink-muted)]">
-                        No AutoJobs companies found.
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
+                                className="accent-[var(--signal)]"
+                              />
+                            </td>
+                            <td className="px-4 py-2.5 font-medium text-[var(--ink)]">{row.company_name}</td>
+                            <td className="px-4 py-2.5 font-mono text-xs text-[var(--ink-muted)]">
+                              {row.domain || "—"}
+                            </td>
+                            <td className="px-4 py-2.5 text-right font-mono tabular-nums text-[var(--ink)]">
+                              {row.opensearch_contacts_count.toLocaleString()}
+                            </td>
+                            <td className="px-4 py-2.5 text-right">
+                              {row.opensearch_contacts_count === 0 ? (
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="secondary"
+                                  disabled={osLoading}
+                                  onClick={async () => {
+                                    setOsLoading(true);
+                                    try {
+                                      const res = await outreachApi.getOpenSearchCompanyCounts({
+                                        q: row.company_name,
+                                        verified_only: osVerifiedOnly,
+                                        limit: 25,
+                                        offset: 0,
+                                      });
+                                      const updated = (res.items || []).find(
+                                        (item) => item.company_id === row.company_id
+                                      );
+                                      if (updated) {
+                                        setOsCompanyCounts((prev) =>
+                                          prev.map((item) =>
+                                            item.company_id === row.company_id ? updated : item
+                                          )
+                                        );
+                                      }
+                                      const nextCount = updated?.opensearch_contacts_count ?? 0;
+                                      setBanner({
+                                        tone: nextCount > 0 ? "ok" : "info",
+                                        text: `Checked ${row.company_name}: ${nextCount.toLocaleString()} OpenSearch contact(s) found.`,
+                                      });
+                                    } catch (err) {
+                                      setBanner({
+                                        tone: "danger",
+                                        text: err instanceof ApiError ? err.message : "Check again failed.",
+                                      });
+                                    } finally {
+                                      setOsLoading(false);
+                                    }
+                                  }}
+                                >
+                                  Check again
+                                </Button>
+                              ) : (
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="secondary"
+                                  disabled={osLoading}
+                                  onClick={async () => {
+                                    setOsLoading(true);
+                                    try {
+                                      const res = await outreachApi.syncOpenSearchCompanyContacts({
+                                        company_ids: [row.company_id],
+                                        verified_email_only: osVerifiedOnly,
+                                        max_per_company: 15,
+                                      });
+                                      setBanner({
+                                        tone: "ok",
+                                        text: `Pulled ${res.imported} contact(s) for ${row.company_name} (skipped ${res.skipped}).`,
+                                      });
+                                      await load();
+                                    } catch (err) {
+                                      setBanner({
+                                        tone: "danger",
+                                        text: err instanceof ApiError ? err.message : "Pull failed.",
+                                      });
+                                    } finally {
+                                      setOsLoading(false);
+                                    }
+                                  }}
+                                >
+                                  Pull Contacts
+                                </Button>
+                              )}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                      {sortedCompanyCounts.length === 0 && (
+                        <tr>
+                          <td colSpan={5} className="px-4 py-6 text-center text-xs text-[var(--ink-muted)]">
+                            No AutoJobs companies found.
+                          </td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
                 );
               })()}
             </div>
@@ -1325,78 +1371,78 @@ export default function PeoplePage() {
               });
               const osTotalPages = Math.max(1, Math.ceil(Math.max(osTotalCount, sortedOsCompanies.length) / osPageSize));
               return (
-              <>
-              <div tabIndex={0} role="region" aria-label="OpenSearch companies" className="responsive-table-wrap">
-                <table className="w-full text-sm">
-                  <thead>
-                    <tr className="border-b border-[var(--border)] bg-[var(--surface-subtle)] text-left text-xs font-medium text-[var(--ink-secondary)]">
-                      <SortableTh
-                        label="Company"
-                        direction={osCompSort?.key === "name" ? osCompSort.direction : null}
-                        onSort={() => setOsCompSort((s) => toggleSort(s, "name"))}
-                      />
-                      <SortableTh
-                        label="Domain"
-                        direction={osCompSort?.key === "domain" ? osCompSort.direction : null}
-                        onSort={() => setOsCompSort((s) => toggleSort(s, "domain"))}
-                      />
-                      <SortableTh
-                        label="Industries"
-                        direction={osCompSort?.key === "industries" ? osCompSort.direction : null}
-                        onSort={() => setOsCompSort((s) => toggleSort(s, "industries"))}
-                      />
-                      <SortableTh
-                        label="Employees"
-                        direction={osCompSort?.key === "employees" ? osCompSort.direction : null}
-                        onSort={() => setOsCompSort((s) => toggleSort(s, "employees"))}
-                      />
-                      <th scope="col" className="px-4 py-3 font-medium text-right">Find Contacts</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[var(--border)]">
-                    {sortedOsCompanies.map((comp, idx) => (
-                      <tr key={`${comp.uuid}-${idx}`} className="hover:bg-[var(--surface-subtle)]/40">
-                        <td className="px-4 py-3 font-medium text-[var(--ink)]">{comp.name}</td>
-                        <td className="px-4 py-3 font-mono text-xs text-[var(--ink-secondary)]">{comp.domain || "—"}</td>
-                        <td className="px-4 py-3 text-xs text-[var(--ink-muted)]">{comp.industries.slice(0, 3).join(", ") || "—"}</td>
-                        <td className="px-4 py-3 font-mono text-xs tabular-nums">{comp.employees_count ?? "—"}</td>
-                        <td className="px-4 py-3 text-right">
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="secondary"
-                            onClick={() => {
-                              setOsCompany(comp.name);
-                              setOsMode("contacts");
-                              setOsPage(0);
-                              void runOpenSearchQuery("contacts", comp.name, 0);
-                            }}
-                          >
-                            Find Employees
-                          </Button>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-              <Pagination
-                page={osPage}
-                totalPages={osTotalPages}
-                pageSize={osPageSize}
-                onPageSizeChange={(next) => {
-                  setOsPageSize(next);
-                  setOsPage(0);
-                  void runOpenSearchQuery(undefined, undefined, 0, next);
-                }}
-                onPageChange={(next) => {
-                  setOsPage(next);
-                  void runOpenSearchQuery(undefined, undefined, next);
-                }}
-                summary={`Showing ${osPage * osPageSize + 1}–${osPage * osPageSize + sortedOsCompanies.length} of ${Math.max(osTotalCount, sortedOsCompanies.length)} companies`}
-                className="px-4 py-3 border-t border-[var(--border)] bg-[var(--surface-subtle)]/30"
-              />
-              </>
+                <>
+                  <div tabIndex={0} role="region" aria-label="OpenSearch companies" className="responsive-table-wrap">
+                    <table className="w-full text-sm">
+                      <thead>
+                        <tr className="border-b border-[var(--border)] bg-[var(--surface-subtle)] text-left text-xs font-medium text-[var(--ink-secondary)]">
+                          <SortableTh
+                            label="Company"
+                            direction={osCompSort?.key === "name" ? osCompSort.direction : null}
+                            onSort={() => setOsCompSort((s) => toggleSort(s, "name"))}
+                          />
+                          <SortableTh
+                            label="Domain"
+                            direction={osCompSort?.key === "domain" ? osCompSort.direction : null}
+                            onSort={() => setOsCompSort((s) => toggleSort(s, "domain"))}
+                          />
+                          <SortableTh
+                            label="Industries"
+                            direction={osCompSort?.key === "industries" ? osCompSort.direction : null}
+                            onSort={() => setOsCompSort((s) => toggleSort(s, "industries"))}
+                          />
+                          <SortableTh
+                            label="Employees"
+                            direction={osCompSort?.key === "employees" ? osCompSort.direction : null}
+                            onSort={() => setOsCompSort((s) => toggleSort(s, "employees"))}
+                          />
+                          <th scope="col" className="px-4 py-3 font-medium text-right">Find Contacts</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[var(--border)]">
+                        {sortedOsCompanies.map((comp, idx) => (
+                          <tr key={`${comp.uuid}-${idx}`} className="hover:bg-[var(--surface-subtle)]/40">
+                            <td className="px-4 py-3 font-medium text-[var(--ink)]">{comp.name}</td>
+                            <td className="px-4 py-3 font-mono text-xs text-[var(--ink-secondary)]">{comp.domain || "—"}</td>
+                            <td className="px-4 py-3 text-xs text-[var(--ink-muted)]">{comp.industries.slice(0, 3).join(", ") || "—"}</td>
+                            <td className="px-4 py-3 font-mono text-xs tabular-nums">{comp.employees_count ?? "—"}</td>
+                            <td className="px-4 py-3 text-right">
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="secondary"
+                                onClick={() => {
+                                  setOsCompany(comp.name);
+                                  setOsMode("contacts");
+                                  setOsPage(0);
+                                  void runOpenSearchQuery("contacts", comp.name, 0);
+                                }}
+                              >
+                                Find Employees
+                              </Button>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                  <Pagination
+                    page={osPage}
+                    totalPages={osTotalPages}
+                    pageSize={osPageSize}
+                    onPageSizeChange={(next) => {
+                      setOsPageSize(next);
+                      setOsPage(0);
+                      void runOpenSearchQuery(undefined, undefined, 0, next);
+                    }}
+                    onPageChange={(next) => {
+                      setOsPage(next);
+                      void runOpenSearchQuery(undefined, undefined, next);
+                    }}
+                    summary={`Showing ${osPage * osPageSize + 1}–${osPage * osPageSize + sortedOsCompanies.length} of ${Math.max(osTotalCount, sortedOsCompanies.length)} companies`}
+                    className="px-4 py-3 border-t border-[var(--border)] bg-[var(--surface-subtle)]/30"
+                  />
+                </>
               );
             })()
           ) : null}
@@ -1687,156 +1733,156 @@ export default function PeoplePage() {
                 const visibleCompanyIds = sortedCompanyCounts.map((r) => r.company_id);
                 const companySelection = computeSelectionState(visibleCompanyIds, new Set(osSelectedCompanyIds));
                 return (
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="border-b border-[var(--border)] bg-[var(--surface-subtle)]/40 text-left text-xs font-medium text-[var(--ink-secondary)]">
-                    <th scope="col" className="w-9 min-w-[36px] max-w-[36px] px-2.5 py-2.5">
-                      <IndeterminateCheckbox
-                        ariaLabel="Select all visible companies"
-                        checked={companySelection.allSelected}
-                        indeterminate={companySelection.someSelected}
-                        disabled={visibleCompanyIds.length === 0}
-                        onChange={() =>
-                          setOsSelectedCompanyIds(
-                            companySelection.allSelected ? [] : visibleCompanyIds
-                          )
-                        }
-                      />
-                    </th>
-                    <SortableTh
-                      label="AutoJobs Company"
-                      direction={osCompanyCountSort?.key === "company_name" ? osCompanyCountSort.direction : null}
-                      onSort={() => setOsCompanyCountSort((s) => toggleSort(s, "company_name"))}
-                    />
-                    <SortableTh
-                      label="Domain"
-                      direction={osCompanyCountSort?.key === "domain" ? osCompanyCountSort.direction : null}
-                      onSort={() => setOsCompanyCountSort((s) => toggleSort(s, "domain"))}
-                    />
-                    <SortableTh
-                      label="OpenSearch Contacts"
-                      align="right"
-                      direction={osCompanyCountSort?.key === "opensearch_contacts_count" ? osCompanyCountSort.direction : null}
-                      onSort={() => setOsCompanyCountSort((s) => toggleSort(s, "opensearch_contacts_count"))}
-                    />
-                    <th scope="col" className="px-4 py-2.5 font-medium text-right">Action</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[var(--border)]">
-                  {sortedCompanyCounts.map((row) => {
-                    const isChecked = osSelectedCompanyIds.includes(row.company_id);
-                    return (
-                    <tr key={row.company_id} className="hover:bg-[var(--surface-subtle)]/30">
-                      <td className="px-2.5 py-2.5 w-9 min-w-[36px] max-w-[36px]">
-                        <input
-                          type="checkbox"
-                          aria-label={`Select ${row.company_name}`}
-                          checked={isChecked}
-                          onChange={(e) =>
-                            setOsSelectedCompanyIds((prev) =>
-                              e.target.checked
-                                ? [...prev, row.company_id]
-                                : prev.filter((id) => id !== row.company_id)
-                            )
-                          }
-                          className="accent-[var(--signal)]"
+                  <table className="w-full text-sm">
+                    <thead>
+                      <tr className="border-b border-[var(--border)] bg-[var(--surface-subtle)]/40 text-left text-xs font-medium text-[var(--ink-secondary)]">
+                        <th scope="col" className="w-9 min-w-[36px] max-w-[36px] px-2.5 py-2.5">
+                          <IndeterminateCheckbox
+                            ariaLabel="Select all visible companies"
+                            checked={companySelection.allSelected}
+                            indeterminate={companySelection.someSelected}
+                            disabled={visibleCompanyIds.length === 0}
+                            onChange={() =>
+                              setOsSelectedCompanyIds(
+                                companySelection.allSelected ? [] : visibleCompanyIds
+                              )
+                            }
+                          />
+                        </th>
+                        <SortableTh
+                          label="AutoJobs Company"
+                          direction={osCompanyCountSort?.key === "company_name" ? osCompanyCountSort.direction : null}
+                          onSort={() => setOsCompanyCountSort((s) => toggleSort(s, "company_name"))}
                         />
-                      </td>
-                      <td className="px-4 py-2.5 font-medium text-[var(--ink)]">{row.company_name}</td>
-                      <td className="px-4 py-2.5 font-mono text-xs text-[var(--ink-muted)]">
-                        {row.domain || "—"}
-                      </td>
-                      <td className="px-4 py-2.5 text-right font-mono tabular-nums text-[var(--ink)]">
-                        {row.opensearch_contacts_count.toLocaleString()}
-                      </td>
-                      <td className="px-4 py-2.5 text-right">
-                        {row.opensearch_contacts_count === 0 ? (
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="secondary"
-                            disabled={osLoading}
-                            onClick={async () => {
-                              setOsLoading(true);
-                              try {
-                                const res = await outreachApi.getOpenSearchCompanyCounts({
-                                  q: row.company_name,
-                                  verified_only: osVerifiedOnly,
-                                  limit: 25,
-                                  offset: 0,
-                                });
-                                const updated = (res.items || []).find(
-                                  (item) => item.company_id === row.company_id
-                                );
-                                if (updated) {
-                                  setOsCompanyCounts((prev) =>
-                                    prev.map((item) =>
-                                      item.company_id === row.company_id ? updated : item
-                                    )
-                                  );
+                        <SortableTh
+                          label="Domain"
+                          direction={osCompanyCountSort?.key === "domain" ? osCompanyCountSort.direction : null}
+                          onSort={() => setOsCompanyCountSort((s) => toggleSort(s, "domain"))}
+                        />
+                        <SortableTh
+                          label="OpenSearch Contacts"
+                          align="right"
+                          direction={osCompanyCountSort?.key === "opensearch_contacts_count" ? osCompanyCountSort.direction : null}
+                          onSort={() => setOsCompanyCountSort((s) => toggleSort(s, "opensearch_contacts_count"))}
+                        />
+                        <th scope="col" className="px-4 py-2.5 font-medium text-right">Action</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[var(--border)]">
+                      {sortedCompanyCounts.map((row) => {
+                        const isChecked = osSelectedCompanyIds.includes(row.company_id);
+                        return (
+                          <tr key={row.company_id} className="hover:bg-[var(--surface-subtle)]/30">
+                            <td className="px-2.5 py-2.5 w-9 min-w-[36px] max-w-[36px]">
+                              <input
+                                type="checkbox"
+                                aria-label={`Select ${row.company_name}`}
+                                checked={isChecked}
+                                onChange={(e) =>
+                                  setOsSelectedCompanyIds((prev) =>
+                                    e.target.checked
+                                      ? [...prev, row.company_id]
+                                      : prev.filter((id) => id !== row.company_id)
+                                  )
                                 }
-                                const nextCount = updated?.opensearch_contacts_count ?? 0;
-                                setBanner({
-                                  tone: nextCount > 0 ? "ok" : "info",
-                                  text: `Checked ${row.company_name}: ${nextCount.toLocaleString()} OpenSearch contact(s) found.`,
-                                });
-                              } catch (err) {
-                                setBanner({
-                                  tone: "danger",
-                                  text: err instanceof ApiError ? err.message : "Check again failed.",
-                                });
-                              } finally {
-                                setOsLoading(false);
-                              }
-                            }}
-                          >
-                            Check again
-                          </Button>
-                        ) : (
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="secondary"
-                            disabled={osLoading}
-                            onClick={async () => {
-                              setOsLoading(true);
-                              try {
-                                const res = await outreachApi.syncOpenSearchCompanyContacts({
-                                  company_ids: [row.company_id],
-                                  verified_email_only: osVerifiedOnly,
-                                  max_per_company: 15,
-                                });
-                                setBanner({
-                                  tone: "ok",
-                                  text: `Pulled ${res.imported} contact(s) for ${row.company_name} (skipped ${res.skipped}).`,
-                                });
-                                await load();
-                              } catch (err) {
-                                setBanner({
-                                  tone: "danger",
-                                  text: err instanceof ApiError ? err.message : "Pull failed.",
-                                });
-                              } finally {
-                                setOsLoading(false);
-                              }
-                            }}
-                          >
-                            Pull Contacts
-                          </Button>
-                        )}
-                      </td>
-                    </tr>
-                    );
-                  })}
-                  {sortedCompanyCounts.length === 0 && (
-                    <tr>
-                      <td colSpan={5} className="px-4 py-6 text-center text-xs text-[var(--ink-muted)]">
-                        No AutoJobs companies found.
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
+                                className="accent-[var(--signal)]"
+                              />
+                            </td>
+                            <td className="px-4 py-2.5 font-medium text-[var(--ink)]">{row.company_name}</td>
+                            <td className="px-4 py-2.5 font-mono text-xs text-[var(--ink-muted)]">
+                              {row.domain || "—"}
+                            </td>
+                            <td className="px-4 py-2.5 text-right font-mono tabular-nums text-[var(--ink)]">
+                              {row.opensearch_contacts_count.toLocaleString()}
+                            </td>
+                            <td className="px-4 py-2.5 text-right">
+                              {row.opensearch_contacts_count === 0 ? (
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="secondary"
+                                  disabled={osLoading}
+                                  onClick={async () => {
+                                    setOsLoading(true);
+                                    try {
+                                      const res = await outreachApi.getOpenSearchCompanyCounts({
+                                        q: row.company_name,
+                                        verified_only: osVerifiedOnly,
+                                        limit: 25,
+                                        offset: 0,
+                                      });
+                                      const updated = (res.items || []).find(
+                                        (item) => item.company_id === row.company_id
+                                      );
+                                      if (updated) {
+                                        setOsCompanyCounts((prev) =>
+                                          prev.map((item) =>
+                                            item.company_id === row.company_id ? updated : item
+                                          )
+                                        );
+                                      }
+                                      const nextCount = updated?.opensearch_contacts_count ?? 0;
+                                      setBanner({
+                                        tone: nextCount > 0 ? "ok" : "info",
+                                        text: `Checked ${row.company_name}: ${nextCount.toLocaleString()} OpenSearch contact(s) found.`,
+                                      });
+                                    } catch (err) {
+                                      setBanner({
+                                        tone: "danger",
+                                        text: err instanceof ApiError ? err.message : "Check again failed.",
+                                      });
+                                    } finally {
+                                      setOsLoading(false);
+                                    }
+                                  }}
+                                >
+                                  Check again
+                                </Button>
+                              ) : (
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="secondary"
+                                  disabled={osLoading}
+                                  onClick={async () => {
+                                    setOsLoading(true);
+                                    try {
+                                      const res = await outreachApi.syncOpenSearchCompanyContacts({
+                                        company_ids: [row.company_id],
+                                        verified_email_only: osVerifiedOnly,
+                                        max_per_company: 15,
+                                      });
+                                      setBanner({
+                                        tone: "ok",
+                                        text: `Pulled ${res.imported} contact(s) for ${row.company_name} (skipped ${res.skipped}).`,
+                                      });
+                                      await load();
+                                    } catch (err) {
+                                      setBanner({
+                                        tone: "danger",
+                                        text: err instanceof ApiError ? err.message : "Pull failed.",
+                                      });
+                                    } finally {
+                                      setOsLoading(false);
+                                    }
+                                  }}
+                                >
+                                  Pull Contacts
+                                </Button>
+                              )}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                      {sortedCompanyCounts.length === 0 && (
+                        <tr>
+                          <td colSpan={5} className="px-4 py-6 text-center text-xs text-[var(--ink-muted)]">
+                            No AutoJobs companies found.
+                          </td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
                 );
               })()}
             </div>

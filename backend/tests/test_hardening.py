@@ -656,6 +656,22 @@ async def test_http_response_cache_hit_and_mutation_invalidation(api_client):
     assert second.status_code == 200
     assert second.headers.get("X-Cache") == "HIT"
 
+    # Browser fetch cache:"no-store" sends Cache-Control: no-cache; that must NOT bypass.
+    cc_probe = await api_client.get(
+        "/api/v1/companies",
+        headers={"Cache-Control": "no-cache"},
+    )
+    assert cc_probe.status_code == 200
+    assert cc_probe.headers.get("X-Cache") == "HIT"
+
+    # Intentional refresh uses X-AutoJobs-Refresh (or ?refresh=1).
+    refreshed = await api_client.get(
+        "/api/v1/companies",
+        headers={"X-AutoJobs-Refresh": "1"},
+    )
+    assert refreshed.status_code == 200
+    assert refreshed.headers.get("X-Cache") == "BYPASS"
+
     created = await api_client.post(
         "/api/v1/companies",
         json={

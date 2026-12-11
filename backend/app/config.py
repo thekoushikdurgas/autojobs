@@ -45,8 +45,10 @@ class Settings(BaseSettings):
     SYNC_DATABASE_URL: str = "postgresql://postgres:autojobs_dev_pass@db:5432/autojobs"
     DB_POOL_SIZE: int = 10
     DB_MAX_OVERFLOW: int = 10
-    DB_POOL_TIMEOUT_SECONDS: int = 30
-    DB_POOL_RECYCLE_SECONDS: int = 240
+    # Local→EC2 WAN often needs >30s to open overflow sockets under load.
+    DB_POOL_TIMEOUT_SECONDS: int = 45
+    DB_POOL_RECYCLE_SECONDS: int = 180
+    # Must exceed slowest legitimate cold query (overview/jobs/email on WAN).
     DB_IDLE_SESSION_TIMEOUT_MS: int = 300000
 
     # Redis / Celery
@@ -80,6 +82,21 @@ class Settings(BaseSettings):
     OPEN_SEARCH_SSL: bool = True
     OPEN_SEARCH_AUTH: bool = True
     OPEN_SEARCH_SSL_SKIP_VERIFY: bool = True
+
+    # RevAuto contact directory (secrets via env only — never commit real keys)
+    REVAUTO_API_KEY: str = ""
+    REVAUTO_BASE_URL: str = "https://revauto.ai"
+
+    # AI Ark contact directory (secrets via env only — never commit real keys)
+    # Prefer AI_ARK_API_KEYS for multiple tokens (comma/newline). Also reads
+    # AI_ARK_API_KEY and AI_ARK_API_KEY_2..AI_ARK_API_KEY_5.
+    AI_ARK_API_KEY: str = ""
+    AI_ARK_API_KEYS: str = ""
+    AI_ARK_API_KEY_2: str = ""
+    AI_ARK_API_KEY_3: str = ""
+    AI_ARK_API_KEY_4: str = ""
+    AI_ARK_API_KEY_5: str = ""
+    AI_ARK_BASE_URL: str = "https://api.ai-ark.com/api/developer-portal"
 
     def model_post_init(self, __context: Any) -> None:
         super().model_post_init(__context)

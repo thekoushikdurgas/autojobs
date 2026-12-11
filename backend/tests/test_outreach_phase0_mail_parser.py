@@ -35,6 +35,9 @@ def test_redact_secrets_strips_auth_and_app_passwords():
 def test_domain_and_email_normalization_rules():
     assert normalize_email("  MailTo:Alice.Smith@GOOGLE.COM ") == "alice.smith@google.com"
     assert normalize_email("not-an-email") == ""
+    # Header-injection / CR-LF must not survive normalization.
+    assert normalize_email("alice@google.com\r\nBcc:evil@x.com") == "alice@google.com"
+    assert normalize_email("alice\r\n@google.com") == ""
     assert normalize_domain("https://www.NVIDIA.com/en-us/careers") == "nvidia.com"
     assert is_public_email_domain("gmail.com") is True
     assert is_public_email_domain("nvidia.com") is False
@@ -96,6 +99,30 @@ def test_parse_rfc_email_detects_bounce():
     parsed = parse_rfc_email_message(msg.as_bytes())
     assert parsed.is_bounce is True
     assert normalize_subject("Re: Re: Hello") == "Hello"
+
+
+def test_parse_rfc_email_tolerates_crlf_in_encoded_display_name():
+    """Real IMAP spam/broken clients embed =0D=0A in From display-names.
+
+    Python 3.12+ email.policy.default raises:
+      ValueError: invalid arguments; address parts cannot contain CR or LF
+    which previously aborted Gmail sync and stamped that text onto account.last_error.
+    """
+    raw = (
+        b"From: =?utf-8?q?Bad=0D=0AName?= <evil@x.com>\r\n"
+        b"To: you@y.com\r\n"
+        b"Subject: hi\r\n"
+        b"Message-ID: <crlf-probe@x.com>\r\n"
+        b"\r\n"
+        b"body\r\n"
+    )
+    parsed = parse_rfc_email_message(raw)
+    assert parsed.from_email == "evil@x.com"
+    assert parsed.rfc_message_id == "<crlf-probe@x.com>"
+    # Encoded display-name is decoded and CR/LF collapsed to spaces.
+    assert parsed.from_name == "Bad Name"
+    assert "\r" not in (parsed.from_name or "")
+    assert "\n" not in (parsed.from_name or "")
 
 
 @pytest.mark.asyncio

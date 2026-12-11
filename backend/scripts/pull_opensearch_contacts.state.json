@@ -1,5 +1,86 @@
 {
   "completed": {
+    "58": {
+      "name": "Bank of America Corp.",
+      "imported": 0,
+      "skipped": 0,
+      "contacts_count": 0
+    },
+    "84": {
+      "name": "Lowe's",
+      "imported": 0,
+      "skipped": 0
+    },
+    "87": {
+      "name": "Energy Transfer Equity",
+      "imported": 0,
+      "skipped": 0
+    },
+    "93": {
+      "name": "Enterprise Products Partners",
+      "imported": 0,
+      "skipped": 0
+    },
+    "101": {
+      "name": "Plains GP Holdings",
+      "imported": 0,
+      "skipped": 0
+    },
+    "109": {
+      "name": "HCA Holdings",
+      "imported": 0,
+      "skipped": 0
+    },
+    "112": {
+      "name": "Liberty Mutual Insurance Group",
+      "imported": 0,
+      "skipped": 0
+    },
+    "113": {
+      "name": "United Continental Holdings",
+      "imported": 0,
+      "skipped": 0
+    },
+    "128": {
+      "name": "Massachusetts Mutual Life Insurance",
+      "imported": 0,
+      "skipped": 0,
+      "contacts_count": 0
+    },
+    "131": {
+      "name": "Twenty-First Century Fox",
+      "imported": 0,
+      "skipped": 0
+    },
+    "146": {
+      "name": "Travelers Cos.",
+      "imported": 0,
+      "skipped": 0,
+      "contacts_count": 0
+    },
+    "149": {
+      "name": "Occidental Petroleum",
+      "imported": 0,
+      "skipped": 0,
+      "contacts_count": 0
+    },
+    "150": {
+      "name": "Duke Energy",
+      "imported": 0,
+      "skipped": 0
+    },
+    "160": {
+      "name": "Capital One Financial",
+      "imported": 0,
+      "skipped": 0,
+      "contacts_count": 0
+    },
+    "194": {
+      "name": "Hartford Financial Services Group",
+      "imported": 0,
+      "skipped": 0,
+      "contacts_count": 0
+    },
     "4": {
       "name": "Adobe",
       "imported": 1,
@@ -10,94 +91,9 @@
       "imported": 1,
       "skipped": 0
     },
-    "9": {
-      "name": "Stripe",
-      "imported": 1303,
-      "skipped": 0
-    },
-    "10": {
-      "name": "Databricks",
-      "imported": 1499,
-      "skipped": 0
-    },
-    "11": {
-      "name": "Anthropic",
-      "imported": 463,
-      "skipped": 0
-    },
-    "12": {
-      "name": "Cloudflare",
-      "imported": 1244,
-      "skipped": 0
-    },
-    "13": {
-      "name": "MongoDB",
-      "imported": 1435,
-      "skipped": 0
-    },
-    "14": {
-      "name": "Coinbase",
-      "imported": 1265,
-      "skipped": 0
-    },
-    "15": {
-      "name": "GitLab",
-      "imported": 838,
-      "skipped": 0
-    },
-    "16": {
-      "name": "Airbnb",
-      "imported": 1971,
-      "skipped": 0
-    },
     "17": {
       "name": "Pinterest",
       "imported": 1,
-      "skipped": 0
-    },
-    "19": {
-      "name": "Reddit",
-      "imported": 84,
-      "skipped": 0
-    },
-    "20": {
-      "name": "Lyft",
-      "imported": 2,
-      "skipped": 0
-    },
-    "21": {
-      "name": "Figma",
-      "imported": 472,
-      "skipped": 0
-    },
-    "22": {
-      "name": "Twilio",
-      "imported": 2476,
-      "skipped": 0
-    },
-    "23": {
-      "name": "Vercel",
-      "imported": 10,
-      "skipped": 0
-    },
-    "24": {
-      "name": "Dropbox",
-      "imported": 999,
-      "skipped": 0
-    },
-    "25": {
-      "name": "Discord",
-      "imported": 146,
-      "skipped": 0
-    },
-    "27": {
-      "name": "OpenAI",
-      "imported": 28,
-      "skipped": 0
-    },
-    "28": {
-      "name": "Ramp",
-      "imported": 8,
       "skipped": 0
     },
     "29": {
@@ -105,64 +101,9 @@
       "imported": 1,
       "skipped": 0
     },
-    "30": {
-      "name": "Perplexity",
-      "imported": 52,
-      "skipped": 0
-    },
-    "31": {
-      "name": "Linear",
-      "imported": 2,
-      "skipped": 0
-    },
-    "32": {
-      "name": "Palantir",
-      "imported": 731,
-      "skipped": 0
-    },
-    "33": {
-      "name": "Spotify",
-      "imported": 1991,
-      "skipped": 0
-    },
-    "34": {
-      "name": "ServiceNow",
-      "imported": 13,
-      "skipped": 0
-    },
-    "35": {
-      "name": "Bosch",
-      "imported": 1581,
-      "skipped": 0
-    },
     "38": {
       "name": "Chevron",
       "imported": 1,
-      "skipped": 0
-    },
-    "39": {
-      "name": "Berkshire Hathaway",
-      "imported": 250,
-      "skipped": 0
-    },
-    "40": {
-      "name": "Apple",
-      "imported": 27,
-      "skipped": 0
-    },
-    "42": {
-      "name": "Phillips 66",
-      "imported": 19,
-      "skipped": 0
-    },
-    "43": {
-      "name": "General Electric",
-      "imported": 123,
-      "skipped": 0
-    },
-    "44": {
-      "name": "Ford Motor",
-      "imported": 22,
       "skipped": 0
     },
     "47": {
@@ -170,34 +111,9 @@
       "imported": 1,
       "skipped": 0
     },
-    "48": {
-      "name": "Valero Energy",
-      "imported": 46,
-      "skipped": 0
-    },
-    "49": {
-      "name": "UnitedHealth Group",
-      "imported": 126,
-      "skipped": 0
-    },
-    "52": {
-      "name": "Fannie Mae",
-      "imported": 606,
-      "skipped": 0
-    },
-    "59": {
-      "name": "IBM",
-      "imported": 135,
-      "skipped": 0
-    },
-    "60": {
-      "name": "Marathon Petroleum",
-      "imported": 611,
-      "skipped": 0
-    },
-    "61": {
-      "name": "Cardinal Health",
-      "imported": 153,
+    "54": {
+      "name": "HP",
+      "imported": 1,
       "skipped": 0
     },
     "67": {
@@ -205,24 +121,107 @@
       "imported": 1,
       "skipped": 0
     },
-    "68": {
-      "name": "Home Depot",
-      "imported": 223,
-      "skipped": 0
-    },
     "72": {
       "name": "Johnson & Johnson",
       "imported": 1,
       "skipped": 0
     },
-    "73": {
-      "name": "Anthem",
-      "imported": 111,
+    "82": {
+      "name": "Dow Chemical",
+      "imported": 1,
       "skipped": 0
     },
-    "74": {
-      "name": "MetLife",
-      "imported": 44,
+    "86": {
+      "name": "Intel",
+      "imported": 1,
+      "skipped": 0
+    },
+    "92": {
+      "name": "Humana",
+      "imported": 1,
+      "skipped": 0
+    },
+    "97": {
+      "name": "Coca-Cola",
+      "imported": 1,
+      "skipped": 0
+    },
+    "102": {
+      "name": "World Fuel Services",
+      "imported": 1,
+      "skipped": 0
+    },
+    "115": {
+      "name": "Oracle",
+      "imported": 1,
+      "skipped": 0
+    },
+    "129": {
+      "name": "DirecTV",
+      "imported": 1,
+      "skipped": 0,
+      "contacts_count": 1
+    },
+    "133": {
+      "name": "Sears Holdings",
+      "imported": 1,
+      "skipped": 0
+    },
+    "134": {
+      "name": "General Dynamics",
+      "imported": 1,
+      "skipped": 0
+    },
+    "153": {
+      "name": "Baker Hughes",
+      "imported": 1,
+      "skipped": 0,
+      "contacts_count": 1
+    },
+    "155": {
+      "name": "EMC",
+      "imported": 1,
+      "skipped": 0,
+      "contacts_count": 1
+    },
+    "173": {
+      "name": "Nucor",
+      "imported": 1,
+      "skipped": 0,
+      "contacts_count": 1
+    },
+    "177": {
+      "name": "Xerox",
+      "imported": 1,
+      "skipped": 0,
+      "contacts_count": 1
+    },
+    "185": {
+      "name": "Eli Lilly",
+      "imported": 1,
+      "skipped": 0,
+      "contacts_count": 1
+    },
+    "189": {
+      "name": "Icahn Enterprises",
+      "imported": 1,
+      "skipped": 0,
+      "contacts_count": 1
+    },
+    "190": {
+      "name": "AutoNation",
+      "imported": 1,
+      "skipped": 0,
+      "contacts_count": 1
+    },
+    "20": {
+      "name": "Lyft",
+      "imported": 2,
+      "skipped": 0
+    },
+    "31": {
+      "name": "Linear",
+      "imported": 2,
       "skipped": 0
     },
     "75": {
@@ -240,119 +239,9 @@
       "imported": 2,
       "skipped": 0
     },
-    "82": {
-      "name": "Dow Chemical",
-      "imported": 1,
-      "skipped": 0
-    },
-    "84": {
-      "name": "Lowe's",
-      "imported": 0,
-      "skipped": 0
-    },
-    "85": {
-      "name": "ConocoPhillips",
-      "imported": 13,
-      "skipped": 0
-    },
-    "86": {
-      "name": "Intel",
-      "imported": 1,
-      "skipped": 0
-    },
-    "87": {
-      "name": "Energy Transfer Equity",
-      "imported": 0,
-      "skipped": 0
-    },
-    "89": {
-      "name": "Prudential Financial",
-      "imported": 798,
-      "skipped": 0
-    },
-    "91": {
-      "name": "Walt Disney",
-      "imported": 117,
-      "skipped": 0
-    },
-    "92": {
-      "name": "Humana",
-      "imported": 1,
-      "skipped": 0
-    },
-    "93": {
-      "name": "Enterprise Products Partners",
-      "imported": 0,
-      "skipped": 0
-    },
-    "94": {
-      "name": "Cisco Systems",
-      "imported": 7,
-      "skipped": 0
-    },
     "95": {
       "name": "Sysco",
       "imported": 2,
-      "skipped": 0
-    },
-    "96": {
-      "name": "Ingram Micro",
-      "imported": 505,
-      "skipped": 0
-    },
-    "97": {
-      "name": "Coca-Cola",
-      "imported": 1,
-      "skipped": 0
-    },
-    "99": {
-      "name": "FedEx",
-      "imported": 971,
-      "skipped": 0
-    },
-    "100": {
-      "name": "Johnson Controls",
-      "imported": 768,
-      "skipped": 0
-    },
-    "1": {
-      "name": "NVIDIA",
-      "imported": 5396,
-      "skipped": 0
-    },
-    "3": {
-      "name": "Salesforce",
-      "imported": 10000,
-      "skipped": 0
-    },
-    "5": {
-      "name": "MasterCard",
-      "imported": 6696,
-      "skipped": 0
-    },
-    "26": {
-      "name": "Razorpay",
-      "imported": 4,
-      "skipped": 0
-    },
-    "53": {
-      "name": "Costco",
-      "imported": 6073,
-      "skipped": 0
-    },
-    "54": {
-      "name": "HP",
-      "imported": 1,
-      "skipped": 0
-    },
-    "101": {
-      "name": "Plains GP Holdings",
-      "imported": 0,
-      "skipped": 0
-    },
-    "102": {
-      "name": "World Fuel Services",
-      "imported": 1,
       "skipped": 0
     },
     "103": {
@@ -360,84 +249,100 @@
       "imported": 2,
       "skipped": 0
     },
-    "106": {
-      "name": "Best Buy",
-      "imported": 9449,
-      "skipped": 0
-    },
-    "107": {
-      "name": "Delta Air Lines",
-      "imported": 18,
-      "skipped": 0
-    },
-    "108": {
-      "name": "Honeywell International",
-      "imported": 72,
-      "skipped": 0
-    },
-    "109": {
-      "name": "HCA Holdings",
-      "imported": 0,
-      "skipped": 0
-    },
     "110": {
       "name": "Goldman Sachs Group",
       "imported": 2,
       "skipped": 0
     },
-    "111": {
-      "name": "Tesoro",
-      "imported": 74,
+    "176": {
+      "name": "Chesapeake Energy",
+      "imported": 2,
+      "skipped": 0,
+      "contacts_count": 2
+    },
+    "182": {
+      "name": "Whirlpool",
+      "imported": 2,
+      "skipped": 0,
+      "contacts_count": 2
+    },
+    "186": {
+      "name": "Devon Energy",
+      "imported": 2,
+      "skipped": 0,
+      "contacts_count": 2
+    },
+    "171": {
+      "name": "Freeport-McMoRan",
+      "imported": 3,
+      "skipped": 0,
+      "contacts_count": 3
+    },
+    "187": {
+      "name": "Progressive",
+      "imported": 3,
+      "skipped": 0,
+      "contacts_count": 3
+    },
+    "26": {
+      "name": "Razorpay",
+      "imported": 4,
       "skipped": 0
     },
-    "112": {
-      "name": "Liberty Mutual Insurance Group",
-      "imported": 0,
+    "175": {
+      "name": "Hess",
+      "imported": 4,
+      "skipped": 0,
+      "contacts_count": 4
+    },
+    "130": {
+      "name": "Halliburton",
+      "imported": 5,
+      "skipped": 0,
+      "contacts_count": 5
+    },
+    "132": {
+      "name": "3M",
+      "imported": 5,
       "skipped": 0
     },
-    "113": {
-      "name": "United Continental Holdings",
-      "imported": 0,
+    "195": {
+      "name": "Southwest Airlines",
+      "imported": 5,
+      "skipped": 0,
+      "contacts_count": 5
+    },
+    "140": {
+      "name": "Nike",
+      "imported": 6,
+      "skipped": 0,
+      "contacts_count": 6
+    },
+    "147": {
+      "name": "Qualcomm",
+      "imported": 6,
+      "skipped": 0,
+      "contacts_count": 6
+    },
+    "94": {
+      "name": "Cisco Systems",
+      "imported": 7,
       "skipped": 0
     },
-    "114": {
-      "name": "New York Life Insurance",
-      "imported": 798,
+    "142": {
+      "name": "Avnet",
+      "imported": 7,
+      "skipped": 0,
+      "contacts_count": 7
+    },
+    "151": {
+      "name": "Rite Aid",
+      "imported": 7,
       "skipped": 0
     },
-    "115": {
-      "name": "Oracle",
-      "imported": 1,
-      "skipped": 0
-    },
-    "116": {
-      "name": "Morgan Stanley",
-      "imported": 21,
-      "skipped": 0
-    },
-    "117": {
-      "name": "Tyson Foods",
-      "imported": 58,
-      "skipped": 0
-    },
-    "118": {
-      "name": "Safeway",
-      "imported": 3482,
-      "skipped": 0
-    },
-    "119": {
-      "name": "Nationwide",
-      "imported": 3682,
-      "skipped": 0
-    },
-    "120": {
-      "name": "Deere",
-      "imported": 2775,
-      "skipped": 0
-    },
-    "121": {
-      "name": "DuPont",
-      "imported": 29,
+    "28": {
+      "name": "Ramp",
+      "imported": 8,
       "skipped": 0
     },
     "122": {
@@ -445,44 +350,78 @@
       "imported": 9,
       "skipped": 0
     },
-    "123": {
-      "name": "Allstate",
-      "imported": 10000,
+    "23": {
+      "name": "Vercel",
+      "imported": 10,
       "skipped": 0
     },
-    "124": {
-      "name": "Cigna",
-      "imported": 1569,
+    "166": {
+      "name": "Aflac",
+      "imported": 10,
+      "skipped": 0,
+      "contacts_count": 10
+    },
+    "105": {
+      "name": "Merck",
+      "imported": 11,
+      "skipped": 0,
+      "contacts_count": 11
+    },
+    "34": {
+      "name": "ServiceNow",
+      "imported": 13,
       "skipped": 0
     },
-    "131": {
-      "name": "Twenty-First Century Fox",
-      "imported": 0,
+    "85": {
+      "name": "ConocoPhillips",
+      "imported": 13,
       "skipped": 0
     },
-    "132": {
-      "name": "3M",
-      "imported": 5,
+    "107": {
+      "name": "Delta Air Lines",
+      "imported": 18,
       "skipped": 0
     },
-    "133": {
-      "name": "Sears Holdings",
-      "imported": 1,
+    "42": {
+      "name": "Phillips 66",
+      "imported": 19,
       "skipped": 0
     },
-    "134": {
-      "name": "General Dynamics",
-      "imported": 1,
+    "116": {
+      "name": "Morgan Stanley",
+      "imported": 21,
       "skipped": 0
     },
-    "135": {
-      "name": "Publix Super Markets",
-      "imported": 3582,
+    "44": {
+      "name": "Ford Motor",
+      "imported": 22,
       "skipped": 0
     },
-    "136": {
-      "name": "Philip Morris International",
-      "imported": 9528,
+    "188": {
+      "name": "Cummins",
+      "imported": 22,
+      "skipped": 0,
+      "contacts_count": 22
+    },
+    "178": {
+      "name": "ManpowerGroup",
+      "imported": 26,
+      "skipped": 0,
+      "contacts_count": 26
+    },
+    "40": {
+      "name": "Apple",
+      "imported": 27,
+      "skipped": 0
+    },
+    "27": {
+      "name": "OpenAI",
+      "imported": 28,
+      "skipped": 0
+    },
+    "121": {
+      "name": "DuPont",
+      "imported": 29,
       "skipped": 0
     },
     "137": {
@@ -490,34 +429,202 @@
       "imported": 34,
       "skipped": 0
     },
+    "162": {
+      "name": "US Foods",
+      "imported": 38,
+      "skipped": 0,
+      "contacts_count": 38
+    },
+    "74": {
+      "name": "MetLife",
+      "imported": 44,
+      "skipped": 0
+    },
+    "48": {
+      "name": "Valero Energy",
+      "imported": 46,
+      "skipped": 0
+    },
+    "156": {
+      "name": "USAA",
+      "imported": 48,
+      "skipped": 0,
+      "contacts_count": 48
+    },
+    "30": {
+      "name": "Perplexity",
+      "imported": 52,
+      "skipped": 0
+    },
+    "117": {
+      "name": "Tyson Foods",
+      "imported": 58,
+      "skipped": 0
+    },
+    "144": {
+      "name": "McDonald's",
+      "imported": 62,
+      "skipped": 0,
+      "contacts_count": 62
+    },
+    "108": {
+      "name": "Honeywell International",
+      "imported": 72,
+      "skipped": 0
+    },
+    "111": {
+      "name": "Tesoro",
+      "imported": 74,
+      "skipped": 0
+    },
+    "19": {
+      "name": "Reddit",
+      "imported": 84,
+      "skipped": 0
+    },
+    "73": {
+      "name": "Anthem",
+      "imported": 111,
+      "skipped": 0
+    },
+    "91": {
+      "name": "Walt Disney",
+      "imported": 117,
+      "skipped": 0
+    },
+    "43": {
+      "name": "General Electric",
+      "imported": 123,
+      "skipped": 0
+    },
+    "49": {
+      "name": "UnitedHealth Group",
+      "imported": 126,
+      "skipped": 0
+    },
+    "59": {
+      "name": "IBM",
+      "imported": 135,
+      "skipped": 0
+    },
+    "25": {
+      "name": "Discord",
+      "imported": 146,
+      "skipped": 0
+    },
+    "61": {
+      "name": "Cardinal Health",
+      "imported": 153,
+      "skipped": 0
+    },
     "138": {
       "name": "Time Warner",
       "imported": 210,
       "skipped": 0
     },
-    "139": {
-      "name": "Macy's",
-      "imported": 7270,
+    "164": {
+      "name": "Time Warner Cable",
+      "imported": 210,
+      "skipped": 0,
+      "contacts_count": 210
+    },
+    "68": {
+      "name": "Home Depot",
+      "imported": 223,
       "skipped": 0
     },
-    "143": {
-      "name": "Northwestern Mutual",
-      "imported": 10000,
+    "39": {
+      "name": "Berkshire Hathaway",
+      "imported": 250,
       "skipped": 0
     },
-    "150": {
-      "name": "Duke Energy",
-      "imported": 0,
+    "127": {
+      "name": "INTL FCStone",
+      "imported": 340,
+      "skipped": 0,
+      "contacts_count": 340
+    },
+    "148": {
+      "name": "International Paper",
+      "imported": 411,
+      "skipped": 0,
+      "contacts_count": 411
+    },
+    "11": {
+      "name": "Anthropic",
+      "imported": 463,
       "skipped": 0
     },
-    "151": {
-      "name": "Rite Aid",
-      "imported": 7,
+    "21": {
+      "name": "Figma",
+      "imported": 472,
       "skipped": 0
     },
-    "154": {
-      "name": "Emerson Electric",
-      "imported": 9259,
+    "96": {
+      "name": "Ingram Micro",
+      "imported": 505,
+      "skipped": 0
+    },
+    "159": {
+      "name": "Alcoa",
+      "imported": 553,
+      "skipped": 0
+    },
+    "55": {
+      "name": "Kroger",
+      "imported": 559,
+      "skipped": 0,
+      "contacts_count": 559
+    },
+    "52": {
+      "name": "Fannie Mae",
+      "imported": 606,
+      "skipped": 0
+    },
+    "60": {
+      "name": "Marathon Petroleum",
+      "imported": 611,
+      "skipped": 0
+    },
+    "32": {
+      "name": "Palantir",
+      "imported": 731,
+      "skipped": 0
+    },
+    "100": {
+      "name": "Johnson Controls",
+      "imported": 768,
+      "skipped": 0
+    },
+    "89": {
+      "name": "Prudential Financial",
+      "imported": 798,
+      "skipped": 0
+    },
+    "114": {
+      "name": "New York Life Insurance",
+      "imported": 798,
+      "skipped": 0
+    },
+    "15": {
+      "name": "GitLab",
+      "imported": 838,
+      "skipped": 0
+    },
+    "145": {
+      "name": "Exelon",
+      "imported": 925,
+      "skipped": 0,
+      "contacts_count": 925
+    },
+    "99": {
+      "name": "FedEx",
+      "imported": 971,
+      "skipped": 0
+    },
+    "24": {
+      "name": "Dropbox",
+      "imported": 999,
       "skipped": 0
     },
     "157": {
@@ -525,9 +632,310 @@
       "imported": 1096,
       "skipped": 0
     },
-    "159": {
-      "name": "Alcoa",
-      "imported": 553,
+    "141": {
+      "name": "Tech Data",
+      "imported": 1177,
+      "skipped": 0,
+      "contacts_count": 1177
+    },
+    "158": {
+      "name": "Northrop Grumman",
+      "imported": 1196,
+      "skipped": 0,
+      "contacts_count": 1196
+    },
+    "12": {
+      "name": "Cloudflare",
+      "imported": 1244,
+      "skipped": 0
+    },
+    "14": {
+      "name": "Coinbase",
+      "imported": 1265,
+      "skipped": 0
+    },
+    "9": {
+      "name": "Stripe",
+      "imported": 1303,
+      "skipped": 0
+    },
+    "163": {
+      "name": "Raytheon",
+      "imported": 1402,
+      "skipped": 0,
+      "contacts_count": 1402
+    },
+    "13": {
+      "name": "MongoDB",
+      "imported": 1435,
+      "skipped": 0
+    },
+    "10": {
+      "name": "Databricks",
+      "imported": 1499,
+      "skipped": 0
+    },
+    "124": {
+      "name": "Cigna",
+      "imported": 1569,
+      "skipped": 0
+    },
+    "35": {
+      "name": "Bosch",
+      "imported": 1581,
+      "skipped": 0
+    },
+    "51": {
+      "name": "AmerisourceBergen",
+      "imported": 1794,
+      "skipped": 0,
+      "contacts_count": 1794
+    },
+    "16": {
+      "name": "Airbnb",
+      "imported": 1971,
+      "skipped": 0
+    },
+    "33": {
+      "name": "Spotify",
+      "imported": 1991,
+      "skipped": 0
+    },
+    "57": {
+      "name": "Express Scripts Holding",
+      "imported": 2055,
+      "skipped": 0,
+      "contacts_count": 2055
+    },
+    "22": {
+      "name": "Twilio",
+      "imported": 2476,
+      "skipped": 0
+    },
+    "69": {
+      "name": "Archer Daniels Midland",
+      "imported": 2499,
+      "skipped": 0,
+      "contacts_count": 2499
+    },
+    "62": {
+      "name": "Boeing",
+      "imported": 2501,
+      "skipped": 0,
+      "contacts_count": 2501
+    },
+    "120": {
+      "name": "Deere",
+      "imported": 2775,
+      "skipped": 0
+    },
+    "45": {
+      "name": "CVS Health",
+      "imported": 2799,
+      "skipped": 0,
+      "contacts_count": 2799
+    },
+    "83": {
+      "name": "Aetna",
+      "imported": 2799,
+      "skipped": 0,
+      "contacts_count": 2799
+    },
+    "167": {
+      "name": "Staples",
+      "imported": 3008,
+      "skipped": 0,
+      "contacts_count": 3008
+    },
+    "18": {
+      "name": "Robinhood",
+      "imported": 3136,
+      "skipped": 0,
+      "contacts_count": 3136
+    },
+    "7": {
+      "name": "PayPal",
+      "imported": 3198,
+      "skipped": 0,
+      "contacts_count": 3198
+    },
+    "161": {
+      "name": "National Oilwell Varco",
+      "imported": 3205,
+      "skipped": 0,
+      "contacts_count": 3205
+    },
+    "41": {
+      "name": "General Motors",
+      "imported": 3441,
+      "skipped": 0,
+      "contacts_count": 3441
+    },
+    "118": {
+      "name": "Safeway",
+      "imported": 3482,
+      "skipped": 0
+    },
+    "126": {
+      "name": "TIAA-CREF",
+      "imported": 3582,
+      "skipped": 0,
+      "contacts_count": 3582
+    },
+    "135": {
+      "name": "Publix Super Markets",
+      "imported": 3582,
+      "skipped": 0
+    },
+    "119": {
+      "name": "Nationwide",
+      "imported": 3682,
+      "skipped": 0
+    },
+    "80": {
+      "name": "AIG",
+      "imported": 3830,
+      "skipped": 0,
+      "contacts_count": 3830
+    },
+    "125": {
+      "name": "Mondelez International",
+      "imported": 3868,
+      "skipped": 0,
+      "contacts_count": 3868
+    },
+    "104": {
+      "name": "American Airlines Group",
+      "imported": 4408,
+      "skipped": 0,
+      "contacts_count": 4408
+    },
+    "6": {
+      "name": "Autodesk",
+      "imported": 4537,
+      "skipped": 0,
+      "contacts_count": 4537
+    },
+    "50": {
+      "name": "Verizon",
+      "imported": 4752,
+      "skipped": 0,
+      "contacts_count": 4752
+    },
+    "88": {
+      "name": "Caterpillar",
+      "imported": 4909,
+      "skipped": 0,
+      "contacts_count": 4909
+    },
+    "98": {
+      "name": "Lockheed Martin",
+      "imported": 5311,
+      "skipped": 0,
+      "contacts_count": 5311
+    },
+    "1": {
+      "name": "NVIDIA",
+      "imported": 5396,
+      "skipped": 0
+    },
+    "56": {
+      "name": "JP Morgan Chase",
+      "imported": 5498,
+      "skipped": 0,
+      "contacts_count": 5498
+    },
+    "76": {
+      "name": "Freddie Mac",
+      "imported": 5698,
+      "skipped": 0,
+      "contacts_count": 5698
+    },
+    "53": {
+      "name": "Costco",
+      "imported": 6073,
+      "skipped": 0
+    },
+    "5": {
+      "name": "MasterCard",
+      "imported": 6696,
+      "skipped": 0
+    },
+    "46": {
+      "name": "McKesson",
+      "imported": 6998,
+      "skipped": 0,
+      "contacts_count": 6998
+    },
+    "139": {
+      "name": "Macy's",
+      "imported": 7270,
+      "skipped": 0
+    },
+    "37": {
+      "name": "Exxon Mobil",
+      "imported": 7343,
+      "skipped": 0,
+      "contacts_count": 7343
+    },
+    "154": {
+      "name": "Emerson Electric",
+      "imported": 9259,
+      "skipped": 0
+    },
+    "106": {
+      "name": "Best Buy",
+      "imported": 9449,
+      "skipped": 0
+    },
+    "136": {
+      "name": "Philip Morris International",
+      "imported": 9528,
+      "skipped": 0
+    },
+    "3": {
+      "name": "Salesforce",
+      "imported": 10000,
+      "skipped": 0
+    },
+    "63": {
+      "name": "Citigroup",
+      "imported": 10000,
+      "skipped": 0,
+      "contacts_count": 10000
+    },
+    "65": {
+      "name": "Wells Fargo",
+      "imported": 10000,
+      "skipped": 0,
+      "contacts_count": 10000
+    },
+    "66": {
+      "name": "Microsoft",
+      "imported": 10000,
+      "skipped": 0,
+      "contacts_count": 10000
+    },
+    "71": {
+      "name": "Target",
+      "imported": 10000,
+      "skipped": 0,
+      "contacts_count": 10000
+    },
+    "77": {
+      "name": "Comcast",
+      "imported": 10000,
+      "skipped": 0,
+      "contacts_count": 10000
+    },
+    "123": {
+      "name": "Allstate",
+      "imported": 10000,
+      "skipped": 0
+    },
+    "143": {
+      "name": "Northwestern Mutual",
+      "imported": 10000,
       "skipped": 0
     }
   },
@@ -536,230 +944,385 @@
       "name": "Google",
       "error": "PendingRollbackError: Can't reconnect until invalid transaction is rolled back.  Please rollback() fully before proceeding (Background on this error at: https://sqlalche.me/e/21/8s2b)"
     },
-    "6": {
-      "name": "Autodesk",
-      "error": "TimeoutError()"
-    },
-    "7": {
-      "name": "PayPal",
-      "error": "TimeoutError()"
-    },
-    "18": {
-      "name": "Robinhood",
-      "error": "TimeoutError()"
-    },
     "36": {
       "name": "Walmart",
       "error": "PendingRollbackError: Can't reconnect until invalid transaction is rolled back.  Please rollback() fully before proceeding (Background on this error at: https://sqlalche.me/e/21/8s2b)"
     },
-    "37": {
-      "name": "Exxon Mobil",
-      "error": "TimeoutError()"
-    },
-    "41": {
-      "name": "General Motors",
-      "error": "TimeoutError()"
-    },
-    "45": {
-      "name": "CVS Health",
-      "error": "TimeoutError()"
-    },
-    "46": {
-      "name": "McKesson",
-      "error": "TimeoutError()"
-    },
-    "50": {
-      "name": "Verizon",
-      "error": "TimeoutError()"
-    },
-    "51": {
-      "name": "AmerisourceBergen",
-      "error": "TimeoutError()"
-    },
-    "55": {
-      "name": "Kroger",
-      "error": "TimeoutError()"
-    },
-    "56": {
-      "name": "JP Morgan Chase",
-      "error": "TimeoutError()"
-    },
-    "57": {
-      "name": "Express Scripts Holding",
-      "error": "TimeoutError()"
-    },
-    "58": {
-      "name": "Bank of America Corp.",
-      "error": "TimeoutError: QueuePool limit of size 10 overflow 10 reached, connection timed out, timeout 30.00 (Background on this error at: https://sqlalche.me/e/21/3o7r)"
-    },
-    "62": {
-      "name": "Boeing",
-      "error": "TimeoutError: QueuePool limit of size 10 overflow 10 reached, connection timed out, timeout 30.00 (Background on this error at: https://sqlalche.me/e/21/3o7r)"
-    },
-    "63": {
-      "name": "Citigroup",
-      "error": "TimeoutError: QueuePool limit of size 10 overflow 10 reached, connection timed out, timeout 30.00 (Background on this error at: https://sqlalche.me/e/21/3o7r)"
-    },
     "64": {
       "name": "Amazon.com",
-      "error": "TimeoutError: QueuePool limit of size 10 overflow 10 reached, connection timed out, timeout 30.00 (Background on this error at: https://sqlalche.me/e/21/3o7r)"
-    },
-    "65": {
-      "name": "Wells Fargo",
-      "error": "TimeoutError: QueuePool limit of size 10 overflow 10 reached, connection timed out, timeout 30.00 (Background on this error at: https://sqlalche.me/e/21/3o7r)"
-    },
-    "66": {
-      "name": "Microsoft",
-      "error": "TimeoutError()"
-    },
-    "69": {
-      "name": "Archer Daniels Midland",
-      "error": "TimeoutError()"
+      "error": "PendingRollbackError: Can't reconnect until invalid transaction is rolled back.  Please rollback() fully before proceeding (Background on this error at: https://sqlalche.me/e/21/8s2b)"
     },
     "70": {
       "name": "Walgreens",
       "error": "TimeoutError()"
     },
-    "71": {
-      "name": "Target",
-      "error": "TimeoutError()"
-    },
-    "76": {
-      "name": "Freddie Mac",
-      "error": "TimeoutError()"
-    },
-    "77": {
-      "name": "Comcast",
-      "error": "TimeoutError()"
-    },
     "78": {
       "name": "PepsiCo",
-      "error": "TimeoutError()"
-    },
-    "80": {
-      "name": "AIG",
-      "error": "TimeoutError()"
-    },
-    "83": {
-      "name": "Aetna",
-      "error": "TimeoutError()"
-    },
-    "88": {
-      "name": "Caterpillar",
-      "error": "TimeoutError()"
+      "error": "PendingRollbackError: Can't reconnect until invalid transaction is rolled back.  Please rollback() fully before proceeding (Background on this error at: https://sqlalche.me/e/21/8s2b)"
     },
     "90": {
       "name": "Pfizer",
-      "error": "TimeoutError()"
-    },
-    "98": {
-      "name": "Lockheed Martin",
-      "error": "TimeoutError()"
-    },
-    "104": {
-      "name": "American Airlines Group",
-      "error": "TimeoutError: QueuePool limit of size 10 overflow 10 reached, connection timed out, timeout 30.00 (Background on this error at: https://sqlalche.me/e/21/3o7r)"
-    },
-    "105": {
-      "name": "Merck",
-      "error": "TimeoutError: QueuePool limit of size 10 overflow 10 reached, connection timed out, timeout 30.00 (Background on this error at: https://sqlalche.me/e/21/3o7r)"
-    },
-    "125": {
-      "name": "Mondelez International",
-      "error": "TimeoutError: QueuePool limit of size 10 overflow 10 reached, connection timed out, timeout 30.00 (Background on this error at: https://sqlalche.me/e/21/3o7r)"
-    },
-    "126": {
-      "name": "TIAA-CREF",
-      "error": "TimeoutError: QueuePool limit of size 10 overflow 10 reached, connection timed out, timeout 30.00 (Background on this error at: https://sqlalche.me/e/21/3o7r)"
-    },
-    "127": {
-      "name": "INTL FCStone",
-      "error": "TimeoutError: QueuePool limit of size 10 overflow 10 reached, connection timed out, timeout 30.00 (Background on this error at: https://sqlalche.me/e/21/3o7r)"
-    },
-    "128": {
-      "name": "Massachusetts Mutual Life Insurance",
-      "error": "TimeoutError: QueuePool limit of size 10 overflow 10 reached, connection timed out, timeout 30.00 (Background on this error at: https://sqlalche.me/e/21/3o7r)"
-    },
-    "129": {
-      "name": "DirecTV",
-      "error": "TimeoutError: QueuePool limit of size 10 overflow 10 reached, connection timed out, timeout 30.00 (Background on this error at: https://sqlalche.me/e/21/3o7r)"
-    },
-    "130": {
-      "name": "Halliburton",
-      "error": "TimeoutError: QueuePool limit of size 10 overflow 10 reached, connection timed out, timeout 30.00 (Background on this error at: https://sqlalche.me/e/21/3o7r)"
-    },
-    "140": {
-      "name": "Nike",
-      "error": "TimeoutError: QueuePool limit of size 10 overflow 10 reached, connection timed out, timeout 30.00 (Background on this error at: https://sqlalche.me/e/21/3o7r)"
-    },
-    "141": {
-      "name": "Tech Data",
-      "error": "TimeoutError: QueuePool limit of size 10 overflow 10 reached, connection timed out, timeout 30.00 (Background on this error at: https://sqlalche.me/e/21/3o7r)"
-    },
-    "142": {
-      "name": "Avnet",
-      "error": "TimeoutError: QueuePool limit of size 10 overflow 10 reached, connection timed out, timeout 30.00 (Background on this error at: https://sqlalche.me/e/21/3o7r)"
-    },
-    "144": {
-      "name": "McDonald's",
-      "error": "TimeoutError: QueuePool limit of size 10 overflow 10 reached, connection timed out, timeout 30.00 (Background on this error at: https://sqlalche.me/e/21/3o7r)"
-    },
-    "145": {
-      "name": "Exelon",
-      "error": "TimeoutError: QueuePool limit of size 10 overflow 10 reached, connection timed out, timeout 30.00 (Background on this error at: https://sqlalche.me/e/21/3o7r)"
-    },
-    "146": {
-      "name": "Travelers Cos.",
-      "error": "TimeoutError: QueuePool limit of size 10 overflow 10 reached, connection timed out, timeout 30.00 (Background on this error at: https://sqlalche.me/e/21/3o7r)"
-    },
-    "147": {
-      "name": "Qualcomm",
-      "error": "TimeoutError: QueuePool limit of size 10 overflow 10 reached, connection timed out, timeout 30.00 (Background on this error at: https://sqlalche.me/e/21/3o7r)"
-    },
-    "148": {
-      "name": "International Paper",
-      "error": "TimeoutError: QueuePool limit of size 10 overflow 10 reached, connection timed out, timeout 30.00 (Background on this error at: https://sqlalche.me/e/21/3o7r)"
-    },
-    "149": {
-      "name": "Occidental Petroleum",
-      "error": "TimeoutError: QueuePool limit of size 10 overflow 10 reached, connection timed out, timeout 30.00 (Background on this error at: https://sqlalche.me/e/21/3o7r)"
+      "error": "PendingRollbackError: Can't reconnect until invalid transaction is rolled back.  Please rollback() fully before proceeding (Background on this error at: https://sqlalche.me/e/21/8s2b)"
     },
     "152": {
       "name": "Gilead Sciences",
-      "error": "TimeoutError: QueuePool limit of size 10 overflow 10 reached, connection timed out, timeout 30.00 (Background on this error at: https://sqlalche.me/e/21/3o7r)"
+      "error": "PendingRollbackError: Can't reconnect until invalid transaction is rolled back.  Please rollback() fully before proceeding (Background on this error at: https://sqlalche.me/e/21/8s2b)"
     },
-    "153": {
-      "name": "Baker Hughes",
-      "error": "TimeoutError: QueuePool limit of size 10 overflow 10 reached, connection timed out, timeout 30.00 (Background on this error at: https://sqlalche.me/e/21/3o7r)"
+    "165": {
+      "name": "Arrow Electronics",
+      "error": "PendingRollbackError: Can't reconnect until invalid transaction is rolled back.  Please rollback() fully before proceeding (Background on this error at: https://sqlalche.me/e/21/8s2b)"
     },
-    "155": {
-      "name": "EMC",
-      "error": "TimeoutError: QueuePool limit of size 10 overflow 10 reached, connection timed out, timeout 30.00 (Background on this error at: https://sqlalche.me/e/21/3o7r)"
+    "168": {
+      "name": "Abbott Laboratories",
+      "error": "PendingRollbackError: Can't reconnect until invalid transaction is rolled back.  Please rollback() fully before proceeding (Background on this error at: https://sqlalche.me/e/21/8s2b)"
     },
-    "156": {
-      "name": "USAA",
-      "error": "TimeoutError: QueuePool limit of size 10 overflow 10 reached, connection timed out, timeout 30.00 (Background on this error at: https://sqlalche.me/e/21/3o7r)"
+    "169": {
+      "name": "Community Health Systems",
+      "error": "PendingRollbackError: Can't reconnect until invalid transaction is rolled back.  Please rollback() fully before proceeding (Background on this error at: https://sqlalche.me/e/21/8s2b)"
     },
-    "158": {
-      "name": "Northrop Grumman",
-      "error": "TimeoutError: QueuePool limit of size 10 overflow 10 reached, connection timed out, timeout 30.00 (Background on this error at: https://sqlalche.me/e/21/3o7r)"
+    "170": {
+      "name": "Fluor",
+      "error": "PendingRollbackError: Can't reconnect until invalid transaction is rolled back.  Please rollback() fully before proceeding (Background on this error at: https://sqlalche.me/e/21/8s2b)"
     },
-    "160": {
-      "name": "Capital One Financial",
-      "error": "TimeoutError: QueuePool limit of size 10 overflow 10 reached, connection timed out, timeout 30.00 (Background on this error at: https://sqlalche.me/e/21/3o7r)"
+    "172": {
+      "name": "U.S. Bancorp",
+      "error": "PendingRollbackError: Can't reconnect until invalid transaction is rolled back.  Please rollback() fully before proceeding (Background on this error at: https://sqlalche.me/e/21/8s2b)"
     },
-    "161": {
-      "name": "National Oilwell Varco",
-      "error": "TimeoutError: QueuePool limit of size 10 overflow 10 reached, connection timed out, timeout 30.00 (Background on this error at: https://sqlalche.me/e/21/3o7r)"
+    "174": {
+      "name": "Kimberly-Clark",
+      "error": "PendingRollbackError: Can't reconnect until invalid transaction is rolled back.  Please rollback() fully before proceeding (Background on this error at: https://sqlalche.me/e/21/8s2b)"
     },
-    "162": {
-      "name": "US Foods",
-      "error": "TimeoutError: QueuePool limit of size 10 overflow 10 reached, connection timed out, timeout 30.00 (Background on this error at: https://sqlalche.me/e/21/3o7r)"
+    "179": {
+      "name": "Amgen",
+      "error": "PendingRollbackError: Can't reconnect until invalid transaction is rolled back.  Please rollback() fully before proceeding (Background on this error at: https://sqlalche.me/e/21/8s2b)"
     },
-    "163": {
-      "name": "Raytheon",
-      "error": "TimeoutError: QueuePool limit of size 10 overflow 10 reached, connection timed out, timeout 30.00 (Background on this error at: https://sqlalche.me/e/21/3o7r)"
+    "180": {
+      "name": "AbbVie",
+      "error": "PendingRollbackError: Can't reconnect until invalid transaction is rolled back.  Please rollback() fully before proceeding (Background on this error at: https://sqlalche.me/e/21/8s2b)"
+    },
+    "181": {
+      "name": "Danaher",
+      "error": "PendingRollbackError: Can't reconnect until invalid transaction is rolled back.  Please rollback() fully before proceeding (Background on this error at: https://sqlalche.me/e/21/8s2b)"
+    },
+    "183": {
+      "name": "PBF Energy",
+      "error": "PendingRollbackError: Can't reconnect until invalid transaction is rolled back.  Please rollback() fully before proceeding (Background on this error at: https://sqlalche.me/e/21/8s2b)"
+    },
+    "184": {
+      "name": "HollyFrontier",
+      "error": "PendingRollbackError: Can't reconnect until invalid transaction is rolled back.  Please rollback() fully before proceeding (Background on this error at: https://sqlalche.me/e/21/8s2b)"
+    },
+    "191": {
+      "name": "Kohl's",
+      "error": "PendingRollbackError: Can't reconnect until invalid transaction is rolled back.  Please rollback() fully before proceeding (Background on this error at: https://sqlalche.me/e/21/8s2b)"
+    },
+    "192": {
+      "name": "Paccar",
+      "error": "PendingRollbackError: Can't reconnect until invalid transaction is rolled back.  Please rollback() fully before proceeding (Background on this error at: https://sqlalche.me/e/21/8s2b)"
+    },
+    "193": {
+      "name": "Dollar General",
+      "error": "PendingRollbackError: Can't reconnect until invalid transaction is rolled back.  Please rollback() fully before proceeding (Background on this error at: https://sqlalche.me/e/21/8s2b)"
+    },
+    "196": {
+      "name": "Anadarko Petroleum",
+      "error": "PendingRollbackError: Can't reconnect until invalid transaction is rolled back.  Please rollback() fully before proceeding (Background on this error at: https://sqlalche.me/e/21/8s2b)"
+    },
+    "197": {
+      "name": "Southern",
+      "error": "DBAPIError: (sqlalchemy.dialects.postgresql.asyncpg.Error) the database system is not yet accepting connections\n(Background on this error at: https://sqlalche.me/e/21/dbapi)"
+    },
+    "198": {
+      "name": "Supervalu",
+      "error": "DBAPIError: (sqlalchemy.dialects.postgresql.asyncpg.Error) the database system is not yet accepting connections\n(Background on this error at: https://sqlalche.me/e/21/dbapi)"
+    },
+    "199": {
+      "name": "Kraft Foods Group",
+      "error": "DBAPIError: (sqlalchemy.dialects.postgresql.asyncpg.Error) the database system is not yet accepting connections\n(Background on this error at: https://sqlalche.me/e/21/dbapi)"
+    },
+    "200": {
+      "name": "Goodyear Tire & Rubber",
+      "error": "DBAPIError: (sqlalchemy.dialects.postgresql.asyncpg.Error) the database system is not yet accepting connections\n(Background on this error at: https://sqlalche.me/e/21/dbapi)"
+    },
+    "201": {
+      "name": "EOG Resources",
+      "error": "DBAPIError: (sqlalchemy.dialects.postgresql.asyncpg.Error) the database system is not yet accepting connections\n(Background on this error at: https://sqlalche.me/e/21/dbapi)"
+    },
+    "202": {
+      "name": "CenturyLink",
+      "error": "DBAPIError: (sqlalchemy.dialects.postgresql.asyncpg.Error) the database system is not yet accepting connections\n(Background on this error at: https://sqlalche.me/e/21/dbapi)"
+    },
+    "203": {
+      "name": "Altria Group",
+      "error": "DBAPIError: (sqlalchemy.dialects.postgresql.asyncpg.Error) the database system is not yet accepting connections\n(Background on this error at: https://sqlalche.me/e/21/dbapi)"
+    },
+    "204": {
+      "name": "Tenet Healthcare",
+      "error": "DBAPIError: (sqlalchemy.dialects.postgresql.asyncpg.Error) the database system is not yet accepting connections\n(Background on this error at: https://sqlalche.me/e/21/dbapi)"
+    },
+    "205": {
+      "name": "General Mills",
+      "error": "DBAPIError: (sqlalchemy.dialects.postgresql.asyncpg.Error) the database system is not yet accepting connections\n(Background on this error at: https://sqlalche.me/e/21/dbapi)"
+    },
+    "206": {
+      "name": "eBay",
+      "error": "DBAPIError: (sqlalchemy.dialects.postgresql.asyncpg.Error) the database system is not yet accepting connections\n(Background on this error at: https://sqlalche.me/e/21/dbapi)"
+    },
+    "207": {
+      "name": "ConAgra Foods",
+      "error": "DBAPIError: (sqlalchemy.dialects.postgresql.asyncpg.Error) the database system is not yet accepting connections\n(Background on this error at: https://sqlalche.me/e/21/dbapi)"
+    },
+    "208": {
+      "name": "Lear",
+      "error": "DBAPIError: (sqlalchemy.dialects.postgresql.asyncpg.Error) the database system is not yet accepting connections\n(Background on this error at: https://sqlalche.me/e/21/dbapi)"
+    },
+    "209": {
+      "name": "TRW Automotive Holdings",
+      "error": "DBAPIError: (sqlalchemy.dialects.postgresql.asyncpg.Error) the database system is not yet accepting connections\n(Background on this error at: https://sqlalche.me/e/21/dbapi)"
+    },
+    "210": {
+      "name": "United States Steel",
+      "error": "DBAPIError: (sqlalchemy.dialects.postgresql.asyncpg.Error) the database system is not yet accepting connections\n(Background on this error at: https://sqlalche.me/e/21/dbapi)"
+    },
+    "211": {
+      "name": "Penske Automotive Group",
+      "error": "DBAPIError: (sqlalchemy.dialects.postgresql.asyncpg.Error) the database system is not yet accepting connections\n(Background on this error at: https://sqlalche.me/e/21/dbapi)"
+    },
+    "212": {
+      "name": "AES",
+      "error": "DBAPIError: (sqlalchemy.dialects.postgresql.asyncpg.Error) the database system is not yet accepting connections\n(Background on this error at: https://sqlalche.me/e/21/dbapi)"
+    },
+    "213": {
+      "name": "Colgate-Palmolive",
+      "error": "DBAPIError: (sqlalchemy.dialects.postgresql.asyncpg.Error) the database system is not yet accepting connections\n(Background on this error at: https://sqlalche.me/e/21/dbapi)"
+    },
+    "214": {
+      "name": "Global Partners",
+      "error": "DBAPIError: (sqlalchemy.dialects.postgresql.asyncpg.Error) the database system is not yet accepting connections\n(Background on this error at: https://sqlalche.me/e/21/dbapi)"
+    },
+    "215": {
+      "name": "Thermo Fisher Scientific",
+      "error": "DBAPIError: (sqlalchemy.dialects.postgresql.asyncpg.Error) the database system is not yet accepting connections\n(Background on this error at: https://sqlalche.me/e/21/dbapi)"
+    },
+    "216": {
+      "name": "PG&E Corp.",
+      "error": "DBAPIError: (sqlalchemy.dialects.postgresql.asyncpg.Error) the database system is not yet accepting connections\n(Background on this error at: https://sqlalche.me/e/21/dbapi)"
+    },
+    "217": {
+      "name": "NextEra Energy",
+      "error": "DBAPIError: (sqlalchemy.dialects.postgresql.asyncpg.Error) the database system is not yet accepting connections\n(Background on this error at: https://sqlalche.me/e/21/dbapi)"
+    },
+    "218": {
+      "name": "American Electric Power",
+      "error": "DBAPIError: (sqlalchemy.dialects.postgresql.asyncpg.Error) the database system is not yet accepting connections\n(Background on this error at: https://sqlalche.me/e/21/dbapi)"
+    },
+    "219": {
+      "name": "Baxter International",
+      "error": "DBAPIError: (sqlalchemy.dialects.postgresql.asyncpg.Error) the database system is not yet accepting connections\n(Background on this error at: https://sqlalche.me/e/21/dbapi)"
+    },
+    "220": {
+      "name": "Centene",
+      "error": "DBAPIError: (sqlalchemy.dialects.postgresql.asyncpg.Error) the database system is not yet accepting connections\n(Background on this error at: https://sqlalche.me/e/21/dbapi)"
+    },
+    "221": {
+      "name": "Starbucks",
+      "error": "DBAPIError: (sqlalchemy.dialects.postgresql.asyncpg.Error) the database system is not yet accepting connections\n(Background on this error at: https://sqlalche.me/e/21/dbapi)"
+    },
+    "222": {
+      "name": "Gap",
+      "error": "DBAPIError: (sqlalchemy.dialects.postgresql.asyncpg.Error) the database system is not yet accepting connections\n(Background on this error at: https://sqlalche.me/e/21/dbapi)"
+    },
+    "223": {
+      "name": "Bank of New York Mellon Corp.",
+      "error": "DBAPIError: (sqlalchemy.dialects.postgresql.asyncpg.Error) the database system is not yet accepting connections\n(Background on this error at: https://sqlalche.me/e/21/dbapi)"
+    },
+    "224": {
+      "name": "Micron Technology",
+      "error": "DBAPIError: (sqlalchemy.dialects.postgresql.asyncpg.Error) the database system is not yet accepting connections\n(Background on this error at: https://sqlalche.me/e/21/dbapi)"
+    },
+    "303": {
+      "name": "Ross Stores",
+      "error": "TimeoutError()"
+    },
+    "307": {
+      "name": "Reinsurance Group of America",
+      "error": "TimeoutError()"
+    },
+    "308": {
+      "name": "Public Service Enterprise Group",
+      "error": "TimeoutError()"
+    },
+    "309": {
+      "name": "Cameron International",
+      "error": "TimeoutError()"
+    },
+    "310": {
+      "name": "Navistar International",
+      "error": "TimeoutError()"
+    },
+    "311": {
+      "name": "CST Brands",
+      "error": "TimeoutError()"
+    },
+    "312": {
+      "name": "State Street Corp.",
+      "error": "TimeoutError()"
+    },
+    "313": {
+      "name": "Unum Group",
+      "error": "TimeoutError()"
+    },
+    "314": {
+      "name": "Hilton Worldwide Holdings",
+      "error": "TimeoutError()"
+    },
+    "315": {
+      "name": "Family Dollar Stores",
+      "error": "TimeoutError()"
+    },
+    "316": {
+      "name": "Principal Financial",
+      "error": "TimeoutError()"
+    },
+    "317": {
+      "name": "Reliance Steel & Aluminum",
+      "error": "TimeoutError()"
+    },
+    "318": {
+      "name": "Air Products & Chemicals",
+      "error": "TimeoutError()"
+    },
+    "319": {
+      "name": "Assurant",
+      "error": "TimeoutError()"
+    },
+    "320": {
+      "name": "Peter Kiewit Sons'",
+      "error": "TimeoutError()"
+    },
+    "321": {
+      "name": "Henry Schein",
+      "error": "TimeoutError()"
+    },
+    "322": {
+      "name": "Cognizant Technology Solutions",
+      "error": "TimeoutError()"
+    },
+    "323": {
+      "name": "MGM Resorts International",
+      "error": "TimeoutError()"
+    },
+    "324": {
+      "name": "W.W. Grainger",
+      "error": "TimeoutError()"
+    },
+    "325": {
+      "name": "Group 1 Automotive",
+      "error": "TimeoutError()"
+    },
+    "326": {
+      "name": "BB&T Corp.",
+      "error": "TimeoutError()"
+    },
+    "327": {
+      "name": "WestRock",
+      "error": "TimeoutError()"
+    },
+    "328": {
+      "name": "Advance Auto Parts",
+      "error": "TimeoutError()"
+    },
+    "329": {
+      "name": "Ally Financial",
+      "error": "TimeoutError()"
+    },
+    "330": {
+      "name": "AGCO",
+      "error": "TimeoutError()"
+    },
+    "331": {
+      "name": "Corning",
+      "error": "TimeoutError()"
+    },
+    "332": {
+      "name": "Biogen",
+      "error": "TimeoutError()"
+    },
+    "333": {
+      "name": "NGL Energy Partners",
+      "error": "TimeoutError()"
+    },
+    "334": {
+      "name": "Stryker",
+      "error": "TimeoutError()"
+    },
+    "335": {
+      "name": "Molina Healthcare",
+      "error": "TimeoutError()"
+    },
+    "336": {
+      "name": "Precision Castparts",
+      "error": "TimeoutError()"
+    },
+    "337": {
+      "name": "Discover Financial Services",
+      "error": "TimeoutError()"
+    },
+    "338": {
+      "name": "Genworth Financial",
+      "error": "TimeoutError()"
+    },
+    "339": {
+      "name": "Eastman Chemical",
+      "error": "TimeoutError()"
+    },
+    "340": {
+      "name": "Dean Foods",
+      "error": "TimeoutError()"
+    },
+    "341": {
+      "name": "AutoZone",
+      "error": "TimeoutError()"
+    },
+    "342": {
+      "name": "Owens & Minor",
+      "error": "TimeoutError()"
+    },
+    "368": {
+      "name": "Franklin Resources",
+      "error": "TimeoutError()"
+    },
+    "379": {
+      "name": "Dover",
+      "error": "TimeoutError()"
+    },
+    "380": {
+      "name": "BorgWarner",
+      "error": "TimeoutError()"
+    },
+    "393": {
+      "name": "WESCO International",
+      "error": "TimeoutError()"
+    },
+    "396": {
+      "name": "Motorola Solutions",
+      "error": "TimeoutError()"
+    },
+    "397": {
+      "name": "Lennar",
+      "error": "TimeoutError()"
+    },
+    "405": {
+      "name": "Interpublic Group",
+      "error": "TimeoutError()"
     }
   },
-  "updated_at": "2026-12-10T18:12:55.671286+00:00"
+  "updated_at": "2026-12-11T09:50:31.247379+00:00",
+  "summary": {
+    "completed_companies": 174,
+    "failed_companies": 94,
+    "total_imported": 273725,
+    "total_skipped": 0,
+    "total_contacts": 273725
+  }
 }

@@ -335,6 +335,14 @@ export interface OutreachFollowup {
   cancelled_at: string | null;
 }
 
+export interface OutreachFollowupList {
+  items: OutreachFollowup[];
+  total: number;
+  limit: number;
+  offset: number;
+  status_counts: Record<string, number>;
+}
+
 export interface OutreachOutcome {
   id: number;
   campaign_id: number;

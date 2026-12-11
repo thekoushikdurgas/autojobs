@@ -17,7 +17,7 @@ import type {
   OutreachCampaignRun,
   OutreachContact,
   OutreachContactCounts,
-  OutreachFollowup,
+  OutreachFollowupList,
   OutreachMessage,
   OutreachOutcome,
   OutreachOverview,
@@ -87,6 +87,11 @@ export const mailApi = {
       daily_send_limit?: number;
       status?: "active" | "paused";
       app_password?: string;
+      imap_host?: string;
+      imap_port?: number;
+      smtp_host?: string;
+      smtp_port?: number;
+      use_tls?: boolean;
     }
   ) =>
     apiFetch<EmailAccount>(`/api/v1/email/accounts/${id}`, {
@@ -162,7 +167,10 @@ export const mailApi = {
 
 export const outreachApi = {
   overview: () => apiFetch<OutreachOverview>("/api/v1/outreach/overview"),
-  analytics: () => apiFetch<OutreachAnalytics>("/api/v1/outreach/analytics"),
+  analytics: (opts?: { refresh?: boolean }) =>
+    apiFetch<OutreachAnalytics>("/api/v1/outreach/analytics", {
+      ...(opts?.refresh ? { cache: "reload" as RequestCache } : {}),
+    }),
   contactCounts: () => apiFetch<OutreachContactCounts>("/api/v1/outreach/contacts/counts"),
   listContacts: (params?: {
     company_id?: number;
@@ -330,8 +338,18 @@ export const outreachApi = {
     apiFetch<Record<string, unknown>>(`/api/v1/outreach/messages/${id}/send`, {
       method: "POST",
     }),
-  listFollowups: (params?: { campaign_id?: number; status?: string }) =>
-    apiFetch<OutreachFollowup[]>(`/api/v1/outreach/followups${qs(params || {})}`),
+  listFollowups: (
+    params?: {
+      campaign_id?: number;
+      status?: string;
+      limit?: number;
+      offset?: number;
+    },
+    opts?: { refresh?: boolean }
+  ) =>
+    apiFetch<OutreachFollowupList>(`/api/v1/outreach/followups${qs(params || {})}`, {
+      ...(opts?.refresh ? { cache: "reload" as RequestCache } : {}),
+    }),
   processFollowups: (campaignId?: number) =>
     apiFetch<Record<string, unknown>>(
       `/api/v1/outreach/followups/process${qs({ campaign_id: campaignId })}`,

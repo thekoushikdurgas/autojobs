@@ -41,6 +41,11 @@ class EmailAccountPatch(BaseModel):
     daily_send_limit: int | None = Field(default=None, ge=1, le=200)
     status: str | None = Field(default=None, pattern="^(active|paused)$")
     app_password: str | None = Field(default=None, min_length=6, max_length=256)
+    imap_host: str | None = Field(default=None, max_length=255)
+    imap_port: int | None = Field(default=None, ge=1, le=65535)
+    smtp_host: str | None = Field(default=None, max_length=255)
+    smtp_port: int | None = Field(default=None, ge=1, le=65535)
+    use_tls: bool | None = None
 
 
 class EmailAccountResponse(BaseModel):

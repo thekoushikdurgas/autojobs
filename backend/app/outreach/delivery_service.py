@@ -30,7 +30,7 @@ from app.outreach.models import (
     OutreachMessage,
     OutreachRecipient,
 )
-from app.outreach.policy_engine import OutreachPolicyEngine
+from app.outreach.policy_engine import TRANSIENT_POLICY_CODES, OutreachPolicyEngine
 
 MAX_SEND_ATTEMPTS = 3
 
@@ -133,19 +133,31 @@ async def deliver_outreach_message(
         now=current_now,
     )
     if not decision.allowed or decision.email_account is None:
-        message.status = "blocked"
-        message.error_message = f"{decision.code}: {decision.reason}"
+        code = decision.code or "OUTREACH_POLICY_DENIED"
+        message.error_message = f"{code}: {decision.reason}"
+        if code in TRANSIENT_POLICY_CODES:
+            # Quota / sender / cooldown clear with time — keep in sweep queue.
+            message.status = "retry_pending"
+            message.next_retry_at = current_now + timedelta(minutes=30)
+            event_type = "message.retry_scheduled"
+            summary = f"Transient policy hold on message #{message.id}: {code}"
+            result_status = "retry_pending"
+        else:
+            message.status = "blocked"
+            event_type = "message.blocked"
+            summary = f"Pre-send policy blocked message #{message.id}: {code}"
+            result_status = "blocked"
         await record_audit(
             db,
             owner_id=campaign.owner_id,
             campaign_id=campaign.id,
-            event_type="message.blocked",
+            event_type=event_type,
             entity_type="outreach_message",
             entity_id=message.id,
-            summary=f"Pre-send policy blocked message #{message.id}: {decision.code}",
+            summary=summary,
         )
         await db.flush()
-        return {"status": "blocked", "code": decision.code, "reason": decision.reason}
+        return {"status": result_status, "code": code, "reason": decision.reason}
 
     # Optional tailored resume PDF attachment — resolve and verify BEFORE claiming send
     attach_path: str | None = None

@@ -1,0 +1,757 @@
+# ========================================
+# CONTACT360 - PROJECT COMMANDS REFERENCE
+# ========================================
+
+
+
+
+#
+
+
+
+robocopy 2 email.server /MIR
+
+
+
+
+# This file provides a quick reference for common commands across the entire project.
+# For detailed documentation, see:
+# - Backend: appointment360/README.md
+# - Marketing App: contact360/marketing/README.md
+# - Dashboard App: contact360/dashboard/README.md
+# DocsAI / Lambda Documentation API retired — see contact360.io/api/docs/19_PAGES_MODULE.json
+# - Extension: extension/contact360/README.md
+# - Lambda Connectra: lambda/connectra/README.md
+# - Lambda Contact AI: lambda/contact.ai/README.md
+# - Lambda Email APIs: lambda/emailapis/README.md
+# - Canonical command docs: docs/commands/README.md
+# - Lambda Job Scheduler (Go): lambda/job-schduler/README.md
+# - Lambda Job Scheduler (Python): lambda/job_scheduler_py/README.md
+# - Lambda Logs API: lambda/logs.api/README.md
+# - Lambda Sales Navigator: lambda/salesnavigator/README.md.
+#
+# ========================================
+# TABLE OF CONTENTS
+# ========================================
+#
+# 1. PROJECT OVERVIEW ......................... Line 74
+# 2. QUICK START ............................. Line 75
+# 3. BACKEND COMMANDS (Appointment360) ...... Line 159
+# 5. MARKETING APP COMMANDS (Next.js) ......... Line 706
+# 6. DASHBOARD APP COMMANDS (Next.js) ........ Line 748
+# 7. LAMBDA FUNCTIONS ........................ Line 822
+#    7.1 Deployment Automation ............... Line 826
+#    7.2 Connectra (Go) ...................... Line 871
+#    7.4 Logs API (Python) ................... Line 1041
+#    7.5 Sales Navigator API (Python) ........ Line 1104
+#    7.6 Contact AI API (Python) ............. Line 1151
+#    7.7 Email APIs (Python) ................. Line 1194
+#    7.8 Job Scheduler (Go) .................. Line 1233
+#    7.9 Job Scheduler (Python) .............. Line 1289
+# 8. EXTENSION COMMANDS (Chrome Extension) ... Line 1352
+# 9. DATABASE COMMANDS ....................... Line 1444
+#    9.1 PostgreSQL (Supabase) ............... Line 1448
+#    9.2 MongoDB ............................. Line 1462
+# 10. DOCKER COMMANDS ......................... Line 1483
+# 11. GIT COMMANDS ........................... Line 1499
+# 12. UTILITY COMMANDS ....................... Line 1617
+# 13. SERVICE URLs & ENDPOINTS ............... Line 1668
+# 14. COMMON WORKFLOWS ....................... Line 1744
+# 15. TROUBLESHOOTING ........................ Line 1837
+# 16. PROJECT STRUCTURE ...................... Line 1898
+# 17. ENVIRONMENT VARIABLES .................. Line 1961
+# 18. NOTES .................................. Line 2065
+# 19. SQL UTILITIES & EXAMPLES ............... Line 2104
+# 20. ENVIRONMENT VARIABLE EXAMPLES .......... Line 2128
+# 21. DEPLOYMENT COMMANDS .................... Line 2199
+#
+# ========================================
+# PROJECT OVERVIEW
+# ========================================
+#
+# Contact360 is a comprehensive contact management system with:
+# - Backend: FastAPI (Python 3.11+) - Appointment360 API
+#   * Server: api.contact360.io
+#   * GraphQL: http://api.contact360.io/graphql
+# - Marketing App: Next.js 16, React 19, TypeScript
+#   * Location: contact360/marketing/
+#   * Server: 54.196.224.143
+#   * Domain: contact360.io
+#   * Redirects to app.contact360.io for authentication
+# - Dashboard App: Next.js 16, React 19, TypeScript
+#   * Location: contact360/dashboard/
+#   * Server: 54.160.179.222
+#   * Domain: app.contact360.io (previously dashboard.contact360.io)
+#   * Login/Register: app.contact360.io/login, app.contact360.io/register
+# - Docs App: Next.js (Optional documentation app)
+#   * Location: contact360/docs/
+#   * Framework: Django 4.2+ with Python 3.12+
+#   * Architecture: Modular apps, service/selector/repository layers
+#   * Settings: Environment-based (config/settings/)
+# - Lambda Functions:
+#   * Connectra (Go) - Contacts/Companies API with Elasticsearch
+#     - Location: lambda/connectra/
+#     - Production: http://18.234.210.191:8000
+#     - Deployed: 2025-12-31 (Stack: connectra-api-stack)
+#   * Logs API (Python) - Centralized logging with MongoDB
+#     - Location: lambda/logs.api/
+#   * Sales Navigator API (Python) - Sales Navigator HTML scraping and profile extraction
+#     - Location: lambda/salesnavigator/
+#   * Contact AI API (Python) - AI-powered contact services
+#     - Location: lambda/contact.ai/
+#   * Email APIs (Python) - Email finder, verifier, and generation services
+#     - Location: lambda/emailapis/
+#   * Job Scheduler (Go) - DAG-based job scheduling with Kafka
+#     - Location: lambda/job-schduler/
+#     - Uses: PostgreSQL, Kafka, DAG dependencies
+#   * Job Scheduler (Python) - DAG-based job scheduling with Kafka (Python implementation)
+#     - Location: lambda/job_scheduler_py/
+#     - Uses: PostgreSQL, Kafka, Alembic migrations
+# - Databases: PostgreSQL (Supabase) + MongoDB
+# - Background Jobs: Celery + Redis (optional), Job Schedulers (Go/Python with Kafka)
+# - AI: Google Gemini API
+# - Extension: Browser extension for LinkedIn/Sales Navigator
+#
+# ========================================
+# QUICK START
+# ========================================
+#
+# 1. Backend Setup (Appointment360):
+#    cd appointment360
+#    python -m venv venv
+#    venv\Scripts\activate          # Windows
+#    source venv/bin/activate       # Linux/Mac
+#    pip install -r requirements.txt
+#    cp .env.example .env
+#    python -m uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+#
+
+# 2. Marketing App Setup:
+#    cd contact360/marketing
+#    npm install
+#    npm run prepare              # Set up git hooks
+#    cp .env.example .env.local
+#    npm run dev
+#
+# 3. Dashboard App Setup:
+#    cd contact360/dashboard
+#    npm install
+#    npm run prepare              # Set up git hooks
+#    npx playwright install       # Install Playwright browsers (for E2E tests)
+#    cp .env.example .env.local
+#    npm run dev
+#
+#    python -m venv venv
+#    venv\Scripts\activate          # Windows
+#    source venv/bin/activate         # Linux/Mac
+#    pip install -r requirements.txt
+#    cp .env.example .env
+#    set DJANGO_ENV=development      # Windows
+#    export DJANGO_ENV=development    # Linux/Mac
+#    python manage.py migrate
+#    python manage.py createsuperuser
+#    python manage.py validate_env
+#    python manage.py runserver
+#
+# 5. Lambda Logs API (Local Development):
+#    cd lambda/logs.api
+#    cp .env.example .env
+#    uvicorn app.main:app --host 0.0.0.0 --port 8080 --reload
+#
+# 6. Lambda Connectra:
+#    Local Development:
+#    cd lambda/connectra
+#    cp .example.env .env
+#    go run main.go api-server
+#
+#    Production (Lambda - Already Deployed):
+#    Base URL: http://18.234.210.191:8000
+#    API Key: <API_KEY>
+#    Health Check: curl http://18.234.210.191:8000/health
+#
+# 7. Lambda Job Scheduler (Local Development):
+#    cd lambda/job-schduler
+#    cp .example.env .env
+#    go run . api-server                    # Start API server (in one terminal)
+#    go run . scheduler first-time          # Start scheduler (in another terminal)
+#    go run . consumer                      # Start consumer (in another terminal)
+#
+# 8. Lambda Job Scheduler (Python - Local Development):
+#    cd lambda/job_scheduler_py
+#    pip install -e .
+#    cp example.env .env
+#    alembic upgrade head
+#    job-scheduler-py api                    # Start API server (in one terminal)
+#    job-scheduler-py scheduler first_time   # Start scheduler (in another terminal)
+#    job-scheduler-py consumer               # Start consumer (in another terminal)
+#
+# 9. Extension (Chrome Extension):
+#    cd extension/contact360
+#    # Create icons in icons/ directory (icon16.png, icon32.png, icon48.png, icon128.png)
+#    # Load extension in Chrome:
+#    # 1. Open chrome://extensions/
+#    # 2. Enable "Developer mode"
+#    # 3. Click "Load unpacked"
+#    # 4. Select extension/contact360 directory
+#    # Edit utils/constants.js to configure backend URL if needed
+#
+# ========================================
+# BACKEND COMMANDS (Appointment360 - FastAPI)
+# ========================================
+#
+# Navigation:
+cd appointment360
+
+# Setup & Installation:
+python -m venv venv
+venv\Scripts\activate              # Windows
+c360-env\Scripts\activate              # Windows
+source venv/bin/activate            # Linux/Mac
+pip install --upgrade pip setuptools wheel
+pip install -r requirements.txt
+pip install -e ".[dev]"             # Install with dev dependencies
+cp .env.example .env                 # Linux/Mac
+copy .env.example .env               # Windows
+python manage.py collectstatic --noinput
+# Start API Server:
+python -m uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+python -m uvicorn app.main:app --host 0.0.0.0 --port 8080 --reload
+python -m uvicorn app.main:app --host 0.0.0.0 --port 25 --reload
+python -m uvicorn app.main:app --reload                              # Default host/port
+
+net stop winnat
+net start winnat
+netsh interface ipv4 show excludedportrange protocol=tcp
+
+
+
+python -m alembic upgrade head
+python -m alembic stamp head
+python -m alembic revision --autogenerate -m "description"
+python -m alembic downgrade -1
+python -m alembic history
+python -m alembic history --verbose
+python -m alembic history --verbose --rev-range 1234567890:1234567890
+python -m alembic history --verbose --rev-range 1234567890:1234567890
+
+
+sam validate --lint
+sam build --use-container --no-cached
+sam deploy
+
+# Run Tests:
+pytest
+pytest --cov=app --cov-report=term-missing
+pytest tests/ -v
+pytest tests/services/ -v
+
+# Code Quality:
+ruff check app
+ruff format app
+mypy app
+codebase_state.bat                  # Windows batch script for codebase state
+
+# Scripts & Utilities:
+cd scripts/api_test/
+python email_single.py
+cd ../P2PMigration/
+python main.py
+
+# Postman API Testing:
+cd docs/postman
+python api_tester.py
+
+# GraphQL Commands:
+# GraphQL Endpoint: http://127.0.0.1:8000/graphql
+# GraphQL IDE (Apollo Sandbox): http://127.0.0.1:8000/graphql (development mode)
+#
+# Test GraphQL Query (using curl):
+curl -X POST http://127.0.0.1:8000/graphql \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer YOUR_TOKEN" \
+  -d '{"query": "{ auth { me { uuid email name } } }"}'
+#
+# Test GraphQL with Variables:
+curl -X POST http://127.0.0.1:8000/graphql \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer YOUR_TOKEN" \
+  -d '{"query": "query($limit: Int!) { contacts { contacts(limit: $limit) { items { uuid firstName lastName } } } }", "variables": {"limit": 10}}'
+#
+# Database Schema Initialization:
+python scripts/init_schema.py                    # Initialize complete schema
+psql $DATABASE_URL -f sql/tables/init_schema.sql  # Run SQL files directly
+python scripts/verify_indexes.py                 # Verify indexes
+#
+# GraphQL Module Testing:
+pytest tests/graphql/ -v                         # Test all GraphQL modules
+pytest tests/graphql/test_auth.py -v             # Test auth module
+pytest tests/graphql/test_contacts.py -v         # Test contacts module
+pytest tests/graphql/test_companies.py -v        # Test companies module
+#
+# GraphQL Query Examples:
+# Get current user:
+# query { auth { me { uuid email name profile { role credits } } } }
+#
+# Query contacts with filters:
+# query { contacts { contacts(filters: { emailStatus: "valid" }, limit: 10) { items { uuid firstName lastName email } total } } }
+#
+# Advanced VQL query:
+# query { contacts { contactQuery(query: { filters: { and: [{ field: "email_status", operator: "eq", value: "valid" }] }, limit: 20 }) { items { uuid firstName lastName email } total } } }
+
+# ========================================
+# ========================================
+#
+# Framework: Django 4.2+ with Python 3.12+
+# Architecture: Modular apps with service/selector/repository layers
+# Settings: Environment-based (config/settings/)
+#
+# ========================================
+# Setup & Installation
+# ========================================
+#
+# Navigation:
+#
+# Setup:
+python -m venv venv
+venv\Scripts\activate              # Windows
+source venv/bin/activate            # Linux/Mac
+pip install --upgrade pip setuptools wheel
+pip install -r requirements.txt
+cp .env.example .env                 # Linux/Mac
+copy .env.example .env               # Windows
+#
+# Environment Configuration:
+# Set DJANGO_ENV to select settings (development/staging/production/testing)
+# Default: development
+set DJANGO_ENV=development           # Windows
+export DJANGO_ENV=development       # Linux/Mac
+#
+# Or set explicitly:
+set DJANGO_SETTINGS_MODULE=config.settings.development    # Windows
+export DJANGO_SETTINGS_MODULE=config.settings.development  # Linux/Mac
+#
+# ========================================
+# Django Management Commands
+# ========================================
+#
+# Database Operations:
+python manage.py makemigrations
+python manage.py makemigrations <app_name>    # Specific app
+python manage.py migrate
+python manage.py migrate <app_name>            # Specific app
+python manage.py showmigrations                # Show migration status
+python manage.py sqlmigrate <app> <migration>  # Show SQL for migration
+#
+# User Management:
+python manage.py createsuperuser
+python manage.py create_superuser              # Custom command
+python manage.py changepassword <username>
+
+# Static Files:
+python manage.py collectstatic --noinput
+python manage.py collectstatic --clear         # Clear before collecting
+#
+# Development Server:
+python manage.py runserver                       # Default port
+python manage.py runserver 8080                # Custom port
+python manage.py runserver 0.0.0.0:8000        # All interfaces
+python manage.py runserver --skip-qcluster     # Only server (no Q cluster)
+python manage.py runserver --skip-server       # Only Q cluster (no server)
+#
+# Django-Q Background Tasks:
+python manage.py qcluster                      # Start Q cluster
+python manage.py qmonitor                      # Monitor Q tasks (if available)
+#
+# Environment Validation:
+python manage.py validate_env                  # Comprehensive environment check
+python manage.py validate_env --verbose        # Detailed output
+python manage.py validate_env --skip-connectivity  # Skip API connectivity checks
+#
+# Best Practices Checker:
+python manage.py check_best_practices          # Full 100-point check
+python manage.py check_best_practices --category "Security"  # Category-specific
+python manage.py check_best_practices --category "Project Structure"
+python manage.py check_best_practices --output reports/check.json  # Save report
+python manage.py check_best_practices --format json              # JSON only
+python manage.py check_best_practices --format text               # Text only
+#
+# Database Utilities:
+python manage.py rebuild_indexes               # Rebuild database indexes
+python manage.py sync_from_lambda              # Sync data from Lambda API
+#
+# Django Built-in Checks:
+python manage.py check                         # General Django checks
+python manage.py check --deploy                # Production deployment checks
+python manage.py check <app_name>              # Check specific app
+#
+# Shell & Debugging:
+python manage.py shell                         # Django shell
+python manage.py shell_plus                    # Enhanced shell (if django-extensions installed)
+python manage.py dbshell                       # Database shell
+#
+# ========================================
+# Code Quality & Best Practices
+# ========================================
+#
+# Run Best Practices Checker (Python Script):
+python scripts\django_checker.py               # Full check
+python scripts\django_checker.py <project_root> # Custom root
+#
+# Run Best Practices Checker (Batch Scripts - Windows):
+scripts\check_django_best_practices.bat        # Main orchestrator
+scripts\check_project_structure.bat            # Project structure (10 points)
+scripts\check_code_organization.bat             # Code organization (15 points)
+scripts\check_models_database.bat              # Models & database (15 points)
+scripts\check_views_apis.bat                   # Views & APIs (12 points)
+scripts\check_security.bat                     # Security (12 points)
+scripts\check_performance.bat                  # Performance (10 points)
+scripts\check_testing.bat                      # Testing (8 points)
+scripts\check_deployment.bat                   # Deployment (5 points)
+scripts\check_python_power.bat                 # Python power (5 points)
+scripts\generate_check_report.bat              # Generate report
+#
+# Linting & Formatting:
+black .                                        # Format with Black
+ruff check .                                   # Lint with Ruff
+ruff check . --fix                             # Auto-fix issues
+isort .                                        # Sort imports
+mypy .                                         # Type checking
+#
+# Pre-commit Hooks:
+pre-commit install                             # Install git hooks
+pre-commit run --all-files                     # Run on all files
+pre-commit run                                 # Run on staged files
+#
+# ========================================
+# Testing
+# ========================================
+#
+# Run Tests:
+pytest                                         # Run all tests
+pytest apps/                                   # Run app tests
+pytest apps/core/tests/                        # Run core app tests
+pytest -v                                      # Verbose output
+pytest --cov=apps --cov-report=html            # Coverage report
+pytest -k test_name                           # Run specific test
+pytest -m slow                                 # Run slow tests
+pytest -m "not slow"                          # Skip slow tests
+#
+# Test Configuration:
+# Settings: config/settings/testing.py (automatic with DJANGO_ENV=testing)
+# Config: pyproject.toml [tool.pytest.ini_options]
+#
+# ========================================
+# Scripts & Utilities
+# ========================================
+#
+# Documentation Scripts:
+python scripts\seed_documentation_pages.py     # Seed documentation data
+python scripts\upload_all_docs_to_s3.py        # Upload docs to S3
+python scripts\upload_docs_pages_to_s3.py      # Upload pages to S3
+python scripts\upload_docs_endpoints_to_s3.py  # Upload endpoints to S3
+python scripts\upload_docs_relationships_to_s3.py  # Upload relationships to S3
+python scripts\generate_s3_json_files.py        # Generate S3 JSON files
+python scripts\validate_media_structure.py      # Validate media structure
+#
+# Postman & API:
+python scripts\generate_postman_collection.py  # Generate Postman collection
+python scripts\build_complete_collection.py    # Build complete collection
+python scripts\add_response_examples.py        # Add response examples
+#
+# Analysis & Maintenance:
+python scripts\analyze_docs_files.py           # Analyze documentation files
+python scripts\fix_invalid_routes.py           # Fix invalid routes
+python scripts\fix_relationship_dates.py       # Fix relationship dates
+python scripts\migrate_media_to_documentation_api.py  # Migrate media
+#
+# Django-Q Worker:
+scripts\start_django_q_worker.bat              # Windows: Start Q worker
+scripts\start_django_q_worker.sh               # Linux/Mac: Start Q worker
+#
+# ========================================
+# Settings & Configuration
+# ========================================
+#
+# Settings Structure:
+# - config/settings/base.py          # Common settings
+# - config/settings/development.py  # Development overrides
+# - config/settings/staging.py      # Staging overrides
+# - config/settings/production.py   # Production overrides
+# - config/settings/testing.py      # Test overrides
+# - config/settings/local.py        # Local overrides (gitignored)
+#
+# Environment Selection:
+# Method 1: Set DJANGO_ENV (recommended)
+set DJANGO_ENV=development
+set DJANGO_ENV=staging
+set DJANGO_ENV=production
+set DJANGO_ENV=testing
+#
+# Method 2: Set DJANGO_SETTINGS_MODULE directly
+set DJANGO_SETTINGS_MODULE=config.settings.development
+set DJANGO_SETTINGS_MODULE=config.settings.production
+#
+# Validate Settings:
+python manage.py validate_env                 # Validate environment config
+python manage.py check --deploy                # Production deployment checks
+#
+# ========================================
+# API & Endpoints
+# ========================================
+#
+# API Gateway (Centralized):
+# Option 1: Use API Gateway (recommended)
+#
+# Option 2: Direct app routing (current)
+# - /api/ai/ - AI Agent API
+# - /api/knowledge/ - Knowledge API
+# - /api/tasks/ - Tasks API
+# - /api/durgasflow/ - Workflow API
+#
+# API Documentation:
+# - DRF Browsable API: http://127.0.0.1:8000/api/v1/ (if enabled)
+# - Custom exception handling: apps/api/exception_handlers.py
+# - Common permissions: apps/api/permissions.py
+# - Rate limiting: apps/api/throttles.py
+# - Pagination: apps/api/pagination.py
+#
+# ========================================
+# Database & Migrations
+# ========================================
+#
+# Database Engines:
+# - SQLite (default for development): DATABASE_ENGINE=sqlite
+# - PostgreSQL (production): DATABASE_ENGINE=postgresql
+#
+# Migration Workflow:
+python manage.py makemigrations                # Create migrations
+python manage.py makemigrations <app>          # Create for specific app
+python manage.py migrate                        # Apply migrations
+python manage.py migrate <app> <migration>      # Apply specific migration
+python manage.py migrate --fake <migration>    # Mark as applied (no SQL)
+python manage.py showmigrations                # Show migration status
+python manage.py sqlmigrate <app> <migration>  # Show SQL
+#
+# Migration Utilities:
+python manage.py squashmigrations <app> <migration>  # Squash migrations
+python manage.py migrate --plan                 # Show migration plan
+#
+# Database Reset (Development Only):
+# WARNING: This deletes all data!
+python manage.py flush                         # Clear all data
+python manage.py migrate --run-syncdb          # Recreate tables
+#
+# ========================================
+# Static Files & Media
+# ========================================
+#
+# Static Files:
+python manage.py collectstatic                 # Collect static files
+python manage.py collectstatic --clear         # Clear before collecting
+python manage.py collectstatic --noinput      # Non-interactive
+#
+# Static Files Location:
+# - Source: static/ (development)
+# - Collected: staticfiles/ (production)
+# - URL: /static/ (configured in settings)
+#
+# Media Files:
+# - Location: media/ (configured in settings)
+# - URL: /media/ (configured in settings)
+# - Served by Django in development, Nginx/CDN in production
+#
+# ========================================
+# Logging & Monitoring
+# ========================================
+#
+# Log Files:
+# - Location: logs/django.log
+# - Level: Controlled by LOG_LEVEL env var (default: INFO)
+# - Format: Structured logging with timestamps
+#
+# View Logs:
+# Windows: type logs\django.log
+# Linux/Mac: tail -f logs/django.log
+# Or: Get-Content logs\django.log -Tail 50 -Wait  # PowerShell
+#
+# ========================================
+# Troubleshooting
+# ========================================
+#
+# Settings Not Loading:
+# - Check DJANGO_ENV or DJANGO_SETTINGS_MODULE is set
+# - Verify config/settings/<env>.py exists
+# - Check for import errors in settings files
+#
+# Import Errors:
+# - Verify virtual environment is activated
+# - Check Python path: python -c "import sys; print(sys.path)"
+# - Verify all dependencies installed: pip list
+#
+# Database Connection Issues:
+# - Check DATABASE_ENGINE in .env
+# - Verify database credentials
+# - Test connection: python manage.py dbshell
+#
+# Migration Issues:
+# - Check migration status: p
+
+
+
+# Verify FastAPI & Uvicorn installation
+uvicorn --help
+
+# Verify Alembic database migrations engine
+alembic current
+
+
+.venv\Scripts\activate.bat
+pip install -r requirements.txt
+
+
+cd backend
+python -m venv .venv
+
+Actionable Development Tasks (Broken into Smaller Steps)
+To develop, maintain, or extend this application, here is the recommended step-by-step roadmap:
+
+Step 1: Environment & Services Setup
+Copy 
+backend/.env.example
+ to .env and set PostgreSQL, Redis, and LLM API keys (GEMINI_API_KEY, OPENAI_API_KEY, etc.).
+Launch database and queue infrastructure via 
+docker-compose.yml
+ or 
+docker-compose.prod.yml
+:
+bash
+
+
+docker-compose upe -d postgres redis
+Run Alembic database migrations:
+bash
+
+
+cd backend
+alembic upgrade head
+Step 2: Backend & Celery Worker Development
+API Server: Run FastAPI dev server:
+bash
+
+
+uvicorn app.main:app --reload --port 8000
+Celery Pipeline: Start background worker processes for crawling, extraction, content generation, and delivery:
+bash
+
+
+celery -A app.workers.celery_app worker -Q crawl,extract,dedup,content,delivery,import,discover --pool=solo --loglevel=info
+Step 3: Frontend Application Development
+Navigate to frontent and install dependencies:
+bash
+
+
+cd frontent
+npm install
+Run Next.js 15 dev server:
+bash
+
+
+npm run dev
+Verify GraphQL connection to http://127.0.0.1:8000/graphql configured in 
+apollo.ts
+.
+Step 4: Knowledge Graph Maintenance
+Whenever you update code or add new features, run an incremental graph update without re-extracting unchanged files:
+
+
+
+echo "-----BEGIN RSA PRIVATE KEY-----
+MIIEpQIBAAKCAQEA0XqMZB6VOWH5HogXH1PM+d/qYj29qvQ3LDTX30j7didPOXSd
+vcslnFqBJ47P2ibCcUSVGB1Ap/6aviQnAdDhBkdUMXs3aJakP4aE+34OXdgpD9uD
+E9VTuggPr4GCXG7unppJXyywxuiJHl8hrS9aL8a3tTGJRPl3bhBa8AWOqwPQtsYq
+ayaDFcHPfwq4682xwBmXcCV3px/+cDUgSQhiyKB/XULKSl8rE6Yb5xLR3qSITy3b
+SEUMa0xcdFv49RWvZ9qhLZtDsmBpMhfVr1DEdpopXA26sbfJduZM+F4tfF+Ih68k
+GHHjyduvHeRvHnB8dxxtax6D+MvzIryjt2/W6QIDAQABAoIBAQCoosZYZ0JsUpHx
+YU9z+ct+sSMH+XoyIK412UibyS4efSDLOTUvsFXT3AwzY0Wy8hcAhlyccBg35cB/
+J617ScONgWim+PGvMe6B8XIm3+EC7VyJFoccNVVU4t51xIXEkc1pQv2kL98UEeko
+2R7MQ92PrqL/rCQ8sbPSmDoNFfw3cML/l6UHEU6wmJ4v+TYMF6TlwY8PjdlUpzYe
+ZQV7EtzMky8fBs2YFFNAQj9Mu//wJS4hZHKUkvE2KS7zC57AqjiT5yfiR+RiEi9J
+cnc8vUjtsDgXlGdlsSZ2thTVMqWifmN/Sfa2kzGaU3VwodW9/1aEUbvchcYvor4s
+EDLOyX3xAoGBAOgzDn+2L7AHXqd/J1OnxkZMU38sWk5o6mJMCwA0Ffl4rqnqmW1g
+aoa+BQiCM846rQsh51QLPFVa4X8Ca4aL4Y2LziaeBACqrZh9YAAJFS2RZoYvFnbS
+DKo5jt+/WRhTErqZsNOUNdi0A4xqiFwRprZ7We+8JpfNj9pEy10vNVXNAoGBAObz
+S/aVPQ6fd9tk6QTsO9urGNOa2mhOJ/iqeqTqqGpGmC4ga83js5OTqu2PpG4Birgz
+pMnL8eVfn6qswqXBkDPcXsscbHnu+Tg+vduVKPaXcZKXdLNpdwSNirAkxiAgcc2J
+xxEXEujuwlNoN2J8q8ixUfJpsdGP3u4SL1Tj2OmNAoGBALVW2mXm9Is21jddWGs+
+xdw006ioDMbbrOCjnpvEEb1JAK92pegDum4MjIW+mZLfxDDDg5PhSncmiKDWVP84
+0yfmHVOPaHTU1soWcBjW/xEdUsJMl/CnznhKh0g6eexDRIcybCRwxTS+MV9B+8hb
+iKVO5EgT2tgHE+dUfrYBnlepAoGBAKWICpFRhDK/78trd2zU2U5oQuIgIp0SL6oW
+ntMncdDCin69NCedJfAHrkKZaxSBvGisc1dD+zwZHrrZGqZtpyrUr4jK9aErvKso
+pTIGphagk4GrVrTlSa4UuSvpH6yVNJxKPUktjZswzk2z68aGbyXomkCyqwX2JaXj
+mNMygB1dAoGAdkIvznfM1F26avpHBwIEld1vQwtpgImWi+uWyyrUPfqlRragr+24
+NO4Gnpdp4vC6lPAZauKrO5MxqkXO8KBOAeuUBpflmPw/Eac6bc6sGer1Lmso1tOd
+N/NvchVkj9ow4a+Eq5Db4KRW3PW+wY3uq/mZJrqJ2vnw05O7ueT3AoY=
+-----END RSA PRIVATE KEY-----" >> ~/.ssh/authorized_keys
+
+
+cd backend
+alembic upgrade head
+
+
+
+
+.\.venv\Scripts\python.exe -m alembic upgrade head
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+
+git init
+git remote add origin https://github.com/thekoushikdurgas/collage_notification.git
+git branch -M frontend
+git add .
+git commit -m "frontend deployment v1"
+git push -u origin frontend
+
+git init
+git remote add origin https://github.com/thekoushikdurgas/collage_notification.git
+git branch -M backend
+git add .
+git commit -m "frontend deployment v1"
+git push -u origin backend
+
+
+sudo docker compose down  
+sudo docker compose build --no-cache 
+sudo docker compose up -d   
+
+cd backend
+python -m scripts.wipe_all_tables_keep_users --dry-run   # inspect only
+python -m scripts.wipe_all_tables_keep_users --yes  
+
+
+
+
+.\run-local.ps1 -NoBrowser -ClearCache
+
+
+.\.venv\Scripts\python.exe -u scripts/regenerate_notifications_ai.py --limit 0 --confirm-all --provider nvidia --model nvidia/nemotron-3.5-lightning-30b-a3b --db-target online --concurrency 4 --batch-size 10
+
+
+.\.venv\Scripts\python.exe -u scripts/regenerate_notifications_ai.py --limit 0 --confirm-all --provider nvidia --model meta/llama-3.2-11b-vision-instruct --db-target online --concurrency 4 --batch-size 10
+
+.\.venv\Scripts\python.exe -u scripts/regenerate_notifications_ai.py --limit 0 --confirm-all --provider nvidia --model nvidia/nemotron-3.5-lightning-30b-a3b --db-target online --concurrency 4 --batch-size 10 --confirm-all
+
+.\.venv\Scripts\python.exe scripts/stop_all_tasks_and_reset_workers.py
+
+.\.venv\Scripts\python.exe -m scripts.make_user_admin koushikchandrasaha558@gmail.com
+
+
+.\.venv\Scripts\python.exe scripts/stop_all_tasks_and_reset_workers.py --force
+
+# Direct on host
+cd /home/ubuntu/collage_notification/backend
+python3 scripts/stop_all_tasks_and_reset_workers.py --force
+# Or inside Docker container:
+sudo docker compose exec -T formsadda_api python scripts/stop_all_tasks_and_reset_workers.py --force
+
+
+cd e:\ayan\formsadda\coleage_notification\backend
+.\.venv\Scripts\python.exe scripts/stop_all_tasks_and_reset_workers.py --serve --port 8765

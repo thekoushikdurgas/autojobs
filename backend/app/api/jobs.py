@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, Field
 from sqlalchemy import String, asc, cast, desc, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import load_only, selectinload
+from sqlalchemy.orm import joinedload, load_only, selectinload
 
 from app.adapters.base import clean_html_text
 from app.api.deps import get_current_user
@@ -49,7 +49,7 @@ async def list_jobs(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, object]:
-    # Latest match per job_posting_id for THIS user via SQL window function
+    # Prefer active resume only — avoids windowing every historical resume version.
     ranked_matches = (
         select(
             JobMatch.job_posting_id.label("job_posting_id"),
@@ -63,7 +63,10 @@ async def list_jobs(
             .label("rn"),
         )
         .join(ResumeProfile, JobMatch.resume_profile_id == ResumeProfile.id)
-        .where(ResumeProfile.owner_id == user.id)
+        .where(
+            ResumeProfile.owner_id == user.id,
+            ResumeProfile.is_active.is_(True),
+        )
         .subquery("ranked_matches")
     )
     latest_match_sq = (
@@ -117,6 +120,25 @@ async def list_jobs(
     needs_match_join = sort_key in ("score", "latest_score") or min_score is not None or unscored_only
     needs_run_join = tailored != "all"
 
+    job_list_load_only = load_only(
+        JobPosting.id,
+        JobPosting.company_id,
+        JobPosting.source_job_id,
+        JobPosting.title,
+        JobPosting.locations_json,
+        JobPosting.work_mode,
+        JobPosting.employment_type,
+        JobPosting.experience_text,
+        JobPosting.job_url,
+        JobPosting.apply_url,
+        JobPosting.status,
+        JobPosting.repost_of_job_id,
+        JobPosting.location_eligibility,
+        JobPosting.location_reason,
+        JobPosting.first_seen_at,
+        JobPosting.last_seen_at,
+    )
+
     base_filters = []
     if q and q.strip():
         like = f"%{q.strip()}%"
@@ -161,24 +183,7 @@ async def list_jobs(
         fast_stmt = (
             select(JobPosting)
             .options(
-                load_only(
-                    JobPosting.id,
-                    JobPosting.company_id,
-                    JobPosting.source_job_id,
-                    JobPosting.title,
-                    JobPosting.locations_json,
-                    JobPosting.work_mode,
-                    JobPosting.employment_type,
-                    JobPosting.experience_text,
-                    JobPosting.job_url,
-                    JobPosting.apply_url,
-                    JobPosting.status,
-                    JobPosting.repost_of_job_id,
-                    JobPosting.location_eligibility,
-                    JobPosting.location_reason,
-                    JobPosting.first_seen_at,
-                    JobPosting.last_seen_at,
-                ),
+                job_list_load_only,
                 selectinload(JobPosting.company),
             )
         )
@@ -222,7 +227,11 @@ async def list_jobs(
                     await db.execute(
                         select(JobMatch.job_posting_id, JobMatch.total_score, JobMatch.is_eligible_for_alert)
                         .join(ResumeProfile, JobMatch.resume_profile_id == ResumeProfile.id)
-                        .where(ResumeProfile.owner_id == user.id, JobMatch.job_posting_id.in_(page_ids))
+                        .where(
+                            ResumeProfile.owner_id == user.id,
+                            ResumeProfile.is_active.is_(True),
+                            JobMatch.job_posting_id.in_(page_ids),
+                        )
                         .order_by(desc(JobMatch.scored_at), desc(JobMatch.id))
                     )
                 ).all()
@@ -288,20 +297,167 @@ async def list_jobs(
 
         return await api_cache.get_or_load(cache_key, 30.0, _load_fast)
 
-    count_stmt = (
-        select(func.count(JobPosting.id))
-        .select_from(JobPosting)
-        .outerjoin(latest_match_sq, latest_match_sq.c.job_posting_id == JobPosting.id)
-        .outerjoin(latest_run_sq, latest_run_sq.c.job_posting_id == JobPosting.id)
+    # Score-first path: page from JobMatch (indexed by total_score) when the window
+    # sits entirely inside scored rows. Pages that reach unscored (NULL) jobs fall
+    # through to the outer-join path so nullslast semantics stay correct.
+    prefer_score_first = (
+        sort_key in ("score", "latest_score") and tailored == "all" and not unscored_only
     )
-    if filters:
-        count_stmt = count_stmt.where(*filters)
+    if prefer_score_first:
 
-    data_stmt = (
-        select(
-            JobPosting,
+        async def _load_score_first() -> dict[str, object] | None:
+            # Pin to the single active resume (highest version) via scalar subquery.
+            active_resume_id = (
+                select(ResumeProfile.id)
+                .where(
+                    ResumeProfile.owner_id == user.id,
+                    ResumeProfile.is_active.is_(True),
+                )
+                .order_by(ResumeProfile.version.desc())
+                .limit(1)
+                .scalar_subquery()
+            )
+            score_filters = [JobMatch.resume_profile_id == active_resume_id]
+            if min_score is not None:
+                score_filters.append(JobMatch.total_score >= min_score)
+            score_filters.extend(base_filters)
+
+            rows = (
+                await db.execute(
+                    select(JobPosting, JobMatch.total_score, JobMatch.is_eligible_for_alert)
+                    .options(job_list_load_only, joinedload(JobPosting.company))
+                    .join(JobMatch, JobMatch.job_posting_id == JobPosting.id)
+                    .where(*score_filters)
+                    .order_by(
+                        order_fn(JobMatch.total_score).nullslast(),
+                        desc(JobPosting.first_seen_at),
+                        desc(JobPosting.id),
+                    )
+                    .offset(offset)
+                    .limit(limit)
+                )
+            ).all()
+
+            # Short page without min_score ⇒ may need NULL-score rows (nullslast).
+            if min_score is None and len(rows) < limit:
+                return None
+
+            if include_total:
+                total_key = (
+                    f"jobs:total:{user.id}:{q or ''}:{company_id}:{job_status or ''}:"
+                    f"{location_eligibility or ''}:{work_mode or ''}:{reposted_only}"
+                )
+                if min_score is not None:
+                    total_key += f":min:{min_score}"
+
+                    async def _count_scored() -> object:
+                        return int(
+                            (
+                                await db.execute(
+                                    select(func.count())
+                                    .select_from(JobMatch)
+                                    .join(JobPosting, JobPosting.id == JobMatch.job_posting_id)
+                                    .where(*score_filters)
+                                )
+                            ).scalar()
+                            or 0
+                        )
+
+                    total = int(await api_cache.get_or_load(total_key, 60.0, _count_scored))
+                else:
+
+                    async def _count_jobs() -> object:
+                        stmt = select(func.count(JobPosting.id))
+                        if base_filters:
+                            stmt = stmt.where(*base_filters)
+                        return int((await db.execute(stmt)).scalar() or 0)
+
+                    total = int(await api_cache.get_or_load(total_key, 60.0, _count_jobs))
+            else:
+                total = len(rows)
+
+            page_ids = [job.id for job, _, _ in rows]
+            run_map: dict[int, LatestTailoringRunSummary] = {}
+            if page_ids:
+                r_rows = (
+                    await db.execute(
+                        select(
+                            TailoringRunModel.job_posting_id,
+                            TailoringRunModel.id,
+                            TailoringRunModel.run_status,
+                            TailoringRunModel.coverage_score,
+                            TailoringRunModel.quality_score,
+                            TailoringRunModel.factual_status,
+                            TailoringRunModel.pdf_ready,
+                        )
+                        .where(
+                            TailoringRunModel.owner_id == user.id,
+                            TailoringRunModel.job_posting_id.in_(page_ids),
+                        )
+                        .order_by(desc(TailoringRunModel.started_at), desc(TailoringRunModel.id))
+                    )
+                ).all()
+                for jid, rid, rstat, cov, qual, fact, pdf in r_rows:
+                    if jid is not None and jid not in run_map:
+                        run_map[jid] = LatestTailoringRunSummary(
+                            run_id=str(rid),
+                            run_status=str(rstat or "completed"),
+                            coverage_score=float(cov or 0.0),
+                            quality_score=float(qual or 0.0),
+                            factual_status=str(fact or "PASS"),
+                            pdf_ready=bool(pdf),
+                        )
+
+            items: list[JobListItem] = []
+            for job, score, is_eligible_for_alert in rows:
+                items.append(
+                    JobListItem(
+                        id=job.id,
+                        company_id=job.company_id,
+                        company_name=job.company.name if job.company else f"Company #{job.company_id}",
+                        source_job_id=job.source_job_id,
+                        title=job.title,
+                        locations=job.locations_json,
+                        work_mode=job.work_mode,
+                        employment_type=job.employment_type,
+                        experience_text=job.experience_text,
+                        job_url=job.job_url,
+                        apply_url=job.apply_url,
+                        status=job.status,
+                        repost_of_job_id=job.repost_of_job_id,
+                        location_eligibility=job.location_eligibility,
+                        location_reason=job.location_reason,
+                        first_seen_at=job.first_seen_at,
+                        last_seen_at=job.last_seen_at,
+                        latest_score=float(score) if score is not None else None,
+                        is_eligible_for_alert=bool(is_eligible_for_alert)
+                        if is_eligible_for_alert is not None
+                        else False,
+                        latest_tailoring_run=run_map.get(job.id),
+                    )
+                )
+            return {"total": total, "items": [i.model_dump() for i in items]}
+
+    count_stmt = select(func.count(JobPosting.id)).select_from(JobPosting)
+    data_stmt = select(JobPosting).options(job_list_load_only, selectinload(JobPosting.company))
+
+    if needs_match_join:
+        count_stmt = count_stmt.outerjoin(
+            latest_match_sq, latest_match_sq.c.job_posting_id == JobPosting.id
+        )
+        data_stmt = data_stmt.outerjoin(
+            latest_match_sq, latest_match_sq.c.job_posting_id == JobPosting.id
+        ).add_columns(
             latest_match_sq.c.total_score,
             latest_match_sq.c.is_eligible_for_alert,
+        )
+    if needs_run_join:
+        count_stmt = count_stmt.outerjoin(
+            latest_run_sq, latest_run_sq.c.job_posting_id == JobPosting.id
+        )
+        data_stmt = data_stmt.outerjoin(
+            latest_run_sq, latest_run_sq.c.job_posting_id == JobPosting.id
+        ).add_columns(
             latest_run_sq.c.run_id,
             latest_run_sq.c.run_status,
             latest_run_sq.c.coverage_score,
@@ -309,15 +465,11 @@ async def list_jobs(
             latest_run_sq.c.factual_status,
             latest_run_sq.c.pdf_ready,
         )
-        .options(selectinload(JobPosting.company))
-        .outerjoin(latest_match_sq, latest_match_sq.c.job_posting_id == JobPosting.id)
-        .outerjoin(latest_run_sq, latest_run_sq.c.job_posting_id == JobPosting.id)
-    )
+
     if filters:
+        count_stmt = count_stmt.where(*filters)
         data_stmt = data_stmt.where(*filters)
 
-    order_fn = asc if sort_dir == "asc" else desc
-    sort_key = (sort_by or "first_seen_at").strip().lower()
     if sort_key in ("score", "latest_score"):
         data_stmt = data_stmt.order_by(
             order_fn(latest_match_sq.c.total_score).nullslast(),
@@ -368,30 +520,110 @@ async def list_jobs(
             else len(rows)
         )
 
-        items: list[JobListItem] = []
-        for (
-            job,
-            score,
-            is_eligible_for_alert,
-            run_id,
-            run_status,
-            cov_score,
-            qual_score,
-            fact_status,
-            pdf_ready,
-        ) in rows:
-            latest_run = (
-                LatestTailoringRunSummary(
-                    run_id=str(run_id),
-                    run_status=str(run_status or "completed"),
-                    coverage_score=float(cov_score or 0.0),
-                    quality_score=float(qual_score or 0.0),
-                    factual_status=str(fact_status or "PASS"),
-                    pdf_ready=bool(pdf_ready),
+        # Normalize row shape across optional match/run columns
+        parsed: list[
+            tuple[
+                JobPosting,
+                float | None,
+                bool | None,
+                object | None,
+                object | None,
+                object | None,
+                object | None,
+                object | None,
+                object | None,
+            ]
+        ] = []
+        for row in rows:
+            if needs_match_join and needs_run_join:
+                job, score, elig, run_id, run_status, cov, qual, fact, pdf = row
+            elif needs_match_join:
+                job, score, elig = row
+                run_id = run_status = cov = qual = fact = pdf = None
+            elif needs_run_join:
+                job, run_id, run_status, cov, qual, fact, pdf = row
+                score = elig = None
+            else:
+                job = row[0] if isinstance(row, tuple) else row
+                score = elig = None
+                run_id = run_status = cov = qual = fact = pdf = None
+            parsed.append((job, score, elig, run_id, run_status, cov, qual, fact, pdf))
+
+        page_ids = [p[0].id for p in parsed]
+        run_map: dict[int, LatestTailoringRunSummary] = {}
+        match_map: dict[int, tuple[float | None, bool]] = {}
+        if page_ids and not needs_run_join:
+            r_rows = (
+                await db.execute(
+                    select(
+                        TailoringRunModel.job_posting_id,
+                        TailoringRunModel.id,
+                        TailoringRunModel.run_status,
+                        TailoringRunModel.coverage_score,
+                        TailoringRunModel.quality_score,
+                        TailoringRunModel.factual_status,
+                        TailoringRunModel.pdf_ready,
+                    )
+                    .where(
+                        TailoringRunModel.owner_id == user.id,
+                        TailoringRunModel.job_posting_id.in_(page_ids),
+                    )
+                    .order_by(desc(TailoringRunModel.started_at), desc(TailoringRunModel.id))
                 )
-                if run_id is not None
-                else None
-            )
+            ).all()
+            for jid, rid, rstat, cov, qual, fact, pdf in r_rows:
+                if jid is not None and jid not in run_map:
+                    run_map[jid] = LatestTailoringRunSummary(
+                        run_id=str(rid),
+                        run_status=str(rstat or "completed"),
+                        coverage_score=float(cov or 0.0),
+                        quality_score=float(qual or 0.0),
+                        factual_status=str(fact or "PASS"),
+                        pdf_ready=bool(pdf),
+                    )
+        if page_ids and not needs_match_join:
+            m_rows = (
+                await db.execute(
+                    select(JobMatch.job_posting_id, JobMatch.total_score, JobMatch.is_eligible_for_alert)
+                    .join(ResumeProfile, JobMatch.resume_profile_id == ResumeProfile.id)
+                    .where(
+                        ResumeProfile.owner_id == user.id,
+                        ResumeProfile.is_active.is_(True),
+                        JobMatch.job_posting_id.in_(page_ids),
+                    )
+                    .order_by(desc(JobMatch.scored_at), desc(JobMatch.id))
+                )
+            ).all()
+            for jid, sc, elig in m_rows:
+                if jid not in match_map:
+                    match_map[jid] = (float(sc) if sc is not None else None, bool(elig))
+
+        items: list[JobListItem] = []
+        for job, score, is_eligible_for_alert, run_id, run_status, cov_score, qual_score, fact_status, pdf_ready in parsed:
+            if needs_run_join:
+                latest_run = (
+                    LatestTailoringRunSummary(
+                        run_id=str(run_id),
+                        run_status=str(run_status or "completed"),
+                        coverage_score=float(cov_score or 0.0),
+                        quality_score=float(qual_score or 0.0),
+                        factual_status=str(fact_status or "PASS"),
+                        pdf_ready=bool(pdf_ready),
+                    )
+                    if run_id is not None
+                    else None
+                )
+            else:
+                latest_run = run_map.get(job.id)
+
+            if needs_match_join:
+                latest_score = float(score) if score is not None else None
+                eligible = (
+                    bool(is_eligible_for_alert) if is_eligible_for_alert is not None else False
+                )
+            else:
+                latest_score, eligible = match_map.get(job.id, (None, False))
+
             items.append(
                 JobListItem(
                     id=job.id,
@@ -411,17 +643,22 @@ async def list_jobs(
                     location_reason=job.location_reason,
                     first_seen_at=job.first_seen_at,
                     last_seen_at=job.last_seen_at,
-                    latest_score=float(score) if score is not None else None,
-                    is_eligible_for_alert=bool(is_eligible_for_alert)
-                    if is_eligible_for_alert is not None
-                    else False,
+                    latest_score=latest_score,
+                    is_eligible_for_alert=eligible,
                     latest_tailoring_run=latest_run,
                 )
             )
 
         return {"total": total, "items": [i.model_dump() for i in items]}
 
-    return await api_cache.get_or_load(cache_key, 15.0, _load)
+    async def _load_cached() -> dict[str, object]:
+        if prefer_score_first:
+            preferred = await _load_score_first()
+            if preferred is not None:
+                return preferred
+        return await _load()
+
+    return await api_cache.get_or_load(cache_key, 15.0, _load_cached)
 
 
 class BulkJobIdsRequest(BaseModel):
@@ -459,7 +696,10 @@ async def _resolve_bulk_job_ids(
             .label("rn"),
         )
         .join(ResumeProfile, JobMatch.resume_profile_id == ResumeProfile.id)
-        .where(ResumeProfile.owner_id == owner_id)
+        .where(
+            ResumeProfile.owner_id == owner_id,
+            ResumeProfile.is_active.is_(True),
+        )
         .subquery("bulk_ranked_matches")
     )
     latest_match_sq = (

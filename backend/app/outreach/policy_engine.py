@@ -34,6 +34,15 @@ OUTREACH_MATCH_BELOW_THRESHOLD = "OUTREACH_MATCH_BELOW_THRESHOLD"
 OUTREACH_SENDER_UNAVAILABLE = "OUTREACH_SENDER_UNAVAILABLE"
 OUTREACH_PROVIDER_QUOTA = "OUTREACH_PROVIDER_QUOTA"
 
+# Short-lived gates: message should retry later, not die as permanent blocked.
+# Cooldown is multi-week — keep those as blocked (not rapid retry).
+TRANSIENT_POLICY_CODES = frozenset(
+    {
+        OUTREACH_PROVIDER_QUOTA,
+        OUTREACH_SENDER_UNAVAILABLE,
+    }
+)
+
 
 @dataclass(frozen=True)
 class PolicyDecision:

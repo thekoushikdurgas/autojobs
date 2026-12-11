@@ -3,19 +3,22 @@
 from __future__ import annotations
 
 from fastapi import Depends, HTTPException, Request, status
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.exc import TimeoutError as SATimeoutError
 
+from app import database as db_module
 from app.config import settings
-from app.database import get_db
 from app.models.auth import User
 from app.services.auth_service import decode_access_token
 from app.services.cache import api_cache
 
 
-async def get_current_user(
-    request: Request,
-    db: AsyncSession = Depends(get_db),
-) -> User:
+async def get_current_user(request: Request) -> User:
+    """Resolve the session user without holding a pool connection for the whole request.
+
+    Auth hits are served from TTL cache. Cache misses open a short-lived session,
+    then release it before the endpoint runs — so slow overview/jobs queries do not
+    pin an extra connection from auth.
+    """
     token = request.cookies.get(settings.SESSION_COOKIE_NAME)
     if not token:
         auth_header = request.headers.get("Authorization", "")
@@ -44,23 +47,30 @@ async def get_current_user(
         )
 
     async def _load_user() -> User | None:
-        row = await db.get(User, user_id)
-        if row is None:
-            return None
-        return User(
-            id=row.id,
-            username=row.username,
-            email=row.email,
-            full_name=row.full_name,
-            role=row.role,
-            is_active=row.is_active,
-            password_hash=row.password_hash,
-            created_at=row.created_at,
-        )
+        try:
+            # Late-bound factory so tests can rebind app.database.AsyncSessionLocal.
+            async with db_module.AsyncSessionLocal() as db:
+                row = await db.get(User, user_id)
+                if row is None:
+                    return None
+                user = User(
+                    id=row.id,
+                    username=row.username,
+                    email=row.email,
+                    full_name=row.full_name,
+                    role=row.role,
+                    is_active=row.is_active,
+                    password_hash=row.password_hash,
+                    created_at=row.created_at,
+                )
+            return user
+        except (TimeoutError, SATimeoutError) as exc:
+            raise TimeoutError(str(exc) or "auth db timeout") from exc
 
     try:
-        user = await api_cache.get_or_load(f"auth:user:{user_id}", 30.0, _load_user)
-    except TimeoutError:
+        # Longer TTL: auth PK lookup was re-hitting remote Postgres every ~30s under navigation.
+        user = await api_cache.get_or_load(f"auth:user:{user_id}", 300.0, _load_user)
+    except (TimeoutError, SATimeoutError):
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Database temporarily unavailable, please retry",

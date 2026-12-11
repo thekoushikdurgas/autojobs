@@ -33,11 +33,17 @@ def _build_engine_kwargs() -> dict[str, Any]:
     kwargs: dict[str, Any] = {"echo": False}
     is_sqlite = settings.DATABASE_URL.startswith("sqlite")
     if not is_sqlite:
+        # Local API → remote Postgres: cold COUNTs/list queries often exceed 60s on WAN.
+        # The previous hard-coded 60s idle-in-transaction timeout closed live connections
+        # mid-request (InterfaceError: connection is closed → HTTP 500 on Inbox/Jobs).
+        idle_ms = max(60_000, int(settings.DB_IDLE_SESSION_TIMEOUT_MS or 300_000))
+        connect_timeout = float(max(30, settings.DB_POOL_TIMEOUT_SECONDS))
         connect_args: dict[str, Any] = {
-            "timeout": float(max(15, settings.DB_POOL_TIMEOUT_SECONDS)),
+            "timeout": connect_timeout,
+            "command_timeout": float(max(120, idle_ms // 1000)),
             "server_settings": {
                 "application_name": "autojobs-celery" if _is_celery else "autojobs-api",
-                "idle_in_transaction_session_timeout": "60000",
+                "idle_in_transaction_session_timeout": str(idle_ms),
             },
         }
         kwargs["connect_args"] = connect_args
@@ -49,7 +55,9 @@ def _build_engine_kwargs() -> dict[str, Any]:
         kwargs["max_overflow"] = settings.DB_MAX_OVERFLOW
         kwargs["pool_timeout"] = settings.DB_POOL_TIMEOUT_SECONDS
         kwargs["pool_pre_ping"] = True
-        kwargs["pool_recycle"] = settings.DB_POOL_RECYCLE_SECONDS
+        # Recycle before typical remote idle/NAT drops; keep under idle_in_transaction budget.
+        kwargs["pool_recycle"] = min(int(settings.DB_POOL_RECYCLE_SECONDS), 180)
+        kwargs["pool_reset_on_return"] = "rollback"
     return kwargs
 
 

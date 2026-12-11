@@ -131,11 +131,34 @@ ATS_HOST_SUFFIXES: tuple[str, ...] = (
 _CAREERS_SUBDOMAIN_PREFIXES = ("careers.", "jobs.", "apply.", "boards.", "talent.", "recruiting.")
 
 
+def _strip_header_newlines(value: str | None) -> str:
+    """Remove CR/LF (and unicode line separators) that break RFC address parsers."""
+    if not value:
+        return ""
+    return re.sub(r"[\r\n\u2028\u2029\x0b\x0c]+", " ", value).strip()
+
+
+def _decode_header_value(value: str | None) -> str:
+    """Decode RFC 2047 encoded-words then strip header newlines."""
+    if not value:
+        return ""
+    try:
+        from email.header import decode_header, make_header
+
+        decoded = str(make_header(decode_header(value)))
+    except Exception:
+        decoded = value
+    return _strip_header_newlines(decoded)
+
+
 def normalize_email(raw: str | None) -> str:
     """Normalize an email address to lowercase trimmed form, or '' if invalid."""
     if not raw:
         return ""
-    val = raw.strip().lower()
+    # Truncate at first CR/LF so "addr\r\nBcc:evil" cannot inject headers,
+    # then drop any remaining control whitespace inside the address.
+    val = raw.replace("\r\n", "\n").replace("\r", "\n").split("\n", 1)[0]
+    val = re.sub(r"[\t\u2028\u2029\x0b\x0c]+", "", val).strip().lower()
     if val.startswith("mailto:"):
         val = val[7:].strip()
     val = val.strip("<>\"' ")
@@ -302,7 +325,8 @@ def _extract_addresses(msg: StdEmailMessage, header_name: str) -> list[tuple[str
     for name, addr in getaddresses([str(v) for v in vals]):
         norm = normalize_email(addr)
         if norm:
-            out.append(((name or "").strip() or None, norm))
+            clean_name = _decode_header_value(name) or None
+            out.append((clean_name, norm))
     return out
 
 
@@ -335,9 +359,28 @@ def _detect_auto_reply(msg: StdEmailMessage, subject: str) -> bool:
     return False
 
 
+def _load_email_message(raw_bytes: bytes) -> StdEmailMessage:
+    """Load RFC bytes with a policy that tolerates real-world From/To header junk.
+
+    Python 3.12+ ``email.policy.default`` raises
+    ``ValueError: invalid arguments; address parts cannot contain CR or LF``
+    when a display-name embeds encoded CR/LF (common in spam/broken clients).
+    Prefer default for structured headers, but fall back to compat32 so IMAP sync
+    does not abort an entire account on one bad message.
+    """
+    try:
+        msg = email.message_from_bytes(raw_bytes, policy=email.policy.default)
+        # Materialize address headers that may raise during lazy parse.
+        for header in ("From", "To", "Cc", "Bcc", "Reply-To", "Return-Path"):
+            _ = msg.get_all(header, [])
+        return msg
+    except (ValueError, TypeError):
+        return email.message_from_bytes(raw_bytes, policy=email.policy.compat32)
+
+
 def parse_rfc_email_message(raw_bytes: bytes) -> ParsedEmail:
     """Parse raw RFC 5322 email bytes into normalized fields, participants, and attachment metadata."""
-    msg = email.message_from_bytes(raw_bytes, policy=email.policy.default)
+    msg = _load_email_message(raw_bytes)
 
     rfc_message_id = normalize_message_id(msg.get("Message-ID"))
     in_reply_to = normalize_message_id(msg.get("In-Reply-To"))

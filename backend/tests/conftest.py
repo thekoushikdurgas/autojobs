@@ -69,8 +69,26 @@ async def api_client(db_session: AsyncSession) -> AsyncGenerator[AsyncClient, No
             await db_session.rollback()
             raise
 
+    # Auth/overview open short-lived sessions via AsyncSessionLocal (not Depends(get_db)).
+    # Point that factory at the same in-memory test session so tables resolve.
+    import app.database as database_module
+    from contextlib import asynccontextmanager
+
+    @asynccontextmanager
+    async def _shared_session_factory():
+        try:
+            yield db_session
+        finally:
+            pass
+
+    previous_factory = database_module.AsyncSessionLocal
+    database_module.AsyncSessionLocal = _shared_session_factory  # type: ignore[assignment]
+
     app.dependency_overrides[get_db] = _override_get_db
     transport = ASGITransport(app=app)
-    async with AsyncClient(transport=transport, base_url="http://testserver") as client:
-        yield client
-    app.dependency_overrides.clear()
+    try:
+        async with AsyncClient(transport=transport, base_url="http://testserver") as client:
+            yield client
+    finally:
+        database_module.AsyncSessionLocal = previous_factory
+        app.dependency_overrides.clear()

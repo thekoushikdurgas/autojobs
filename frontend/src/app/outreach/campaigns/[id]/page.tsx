@@ -7,6 +7,7 @@ import {
   ArrowLeft,
   Check,
   CheckCheck,
+  Eye,
   Pause,
   Play,
   RefreshCw,
@@ -21,7 +22,7 @@ import {
 } from "@/components/outreach/OutreachPrimitives";
 import { Pagination, SortableTh } from "@/components/ui/DataTable";
 import { AppShell } from "@/components/shell/AppShell";
-import { ConfirmDialog } from "@/components/ui/overlays";
+import { ConfirmDialog, Drawer } from "@/components/ui/overlays";
 import {
   Button,
   Card,
@@ -64,6 +65,7 @@ export default function CampaignDetailPage() {
   const [editingMsgId, setEditingMsgId] = useState<number | null>(null);
   const [editSubject, setEditSubject] = useState("");
   const [editBody, setEditBody] = useState("");
+  const [previewMsg, setPreviewMsg] = useState<OutreachMessage | null>(null);
 
   const [outcomeRecipientId, setOutcomeRecipientId] = useState<string>("");
   const [outcomeType, setOutcomeType] = useState("referral_submitted");
@@ -446,6 +448,16 @@ export default function CampaignDetailPage() {
                           </div>
 
                           <div className="flex flex-wrap items-center gap-2 shrink-0">
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="secondary"
+                              onClick={() => setPreviewMsg(m)}
+                              aria-label={`Preview email to ${m.recipient_name || m.recipient_email}`}
+                            >
+                              <Eye className="w-3.5 h-3.5" aria-hidden="true" />
+                              Preview
+                            </Button>
                             {!["sent", "sending", "cancelled"].includes(m.status) && !isEditing && (
                               <Button
                                 type="button"
@@ -514,7 +526,7 @@ export default function CampaignDetailPage() {
                           </div>
                         </div>
 
-                        {isEditing ? (
+                        {isEditing && (
                           <div className="space-y-3 rounded-[var(--radius-md)] border border-[var(--signal-border)] bg-[var(--surface-subtle)]/35 p-4">
                             <Input
                               value={editSubject}
@@ -556,26 +568,6 @@ export default function CampaignDetailPage() {
                               </Button>
                             </div>
                           </div>
-                        ) : (
-                          <div className="rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--canvas)]/70 p-4 text-xs space-y-2">
-                            <div className="font-semibold text-[var(--ink)]">{m.subject}</div>
-                            <pre className="whitespace-pre-wrap font-sans text-[var(--ink-secondary)] leading-relaxed max-w-[70ch]">
-                              {m.body_text}
-                            </pre>
-                            {m.fact_refs_json.length > 0 && (
-                              <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-[var(--border)]">
-                                <span className="text-[11px] text-[var(--ink-muted)] mr-1">Facts:</span>
-                                {m.fact_refs_json.map((ref) => (
-                                  <span
-                                    key={ref}
-                                    className="px-1.5 py-0.5 rounded bg-[var(--surface)] border border-[var(--border)] font-mono text-[10px] text-[var(--ink-muted)]"
-                                  >
-                                    {ref}
-                                  </span>
-                                ))}
-                              </div>
-                            )}
-                          </div>
                         )}
                       </div>
                     );
@@ -601,120 +593,120 @@ export default function CampaignDetailPage() {
               (safeJobsPage + 1) * jobsPageSize
             );
             return (
-            <Card className="overflow-hidden">
-              <CardHeader
-                title={<span id={tableTitleId}>Evaluated Jobs ({matches.length})</span>}
-                description="Historical and active job snapshots evaluated against the ≥65% match & ≤30-day age rule"
-              />
-              {matches.length === 0 ? (
-                <EmptyState title="No jobs evaluated yet" />
-              ) : (
-                <>
-                <div tabIndex={0} role="region" aria-labelledby={tableTitleId} className="responsive-table-wrap">
-                  <table className="w-full text-sm">
-                    <thead>
-                      <tr className="border-b border-[var(--border)] bg-[var(--surface-subtle)] text-left text-xs font-medium text-[var(--ink-secondary)]">
-                        <SortableTh
-                          label="Company"
-                          direction={jobsSort?.key === "company" ? jobsSort.direction : null}
-                          onSort={() => {
-                            setJobsSort((s) => toggleSort(s, "company"));
-                            setJobsPage(0);
-                          }}
-                        />
-                        <SortableTh
-                          label="Role"
-                          direction={jobsSort?.key === "role" ? jobsSort.direction : null}
-                          onSort={() => {
-                            setJobsSort((s) => toggleSort(s, "role"));
-                            setJobsPage(0);
-                          }}
-                        />
-                        <SortableTh
-                          label="Match Score"
-                          direction={jobsSort?.key === "score" ? jobsSort.direction : null}
-                          onSort={() => {
-                            setJobsSort((s) => toggleSort(s, "score"));
-                            setJobsPage(0);
-                          }}
-                        />
-                        <SortableTh
-                          label="Status"
-                          direction={jobsSort?.key === "status" ? jobsSort.direction : null}
-                          onSort={() => {
-                            setJobsSort((s) => toggleSort(s, "status"));
-                            setJobsPage(0);
-                          }}
-                        />
-                        <SortableTh
-                          label="Reason"
-                          direction={jobsSort?.key === "reason" ? jobsSort.direction : null}
-                          onSort={() => {
-                            setJobsSort((s) => toggleSort(s, "reason"));
-                            setJobsPage(0);
-                          }}
-                        />
-                        <th scope="col" className="px-4 py-3 font-medium text-right">Action</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-[var(--border)]">
-                      {pagedMatches.map((jm) => (
-                        <tr key={jm.id} className="hover:bg-[var(--surface-subtle)]/40">
-                          <td className="px-4 py-3 font-medium">{jm.company_name_snapshot}</td>
-                          <td className="px-4 py-3">
-                            {jm.job_posting_id ? (
-                              <Link href={`/jobs/${jm.job_posting_id}`} className="text-[var(--signal)] hover:underline">
-                                {jm.job_title_snapshot}
-                              </Link>
-                            ) : (
-                              jm.job_title_snapshot
-                            )}
-                          </td>
-                          <td className="px-4 py-3 font-mono tabular-nums">{jm.match_score.toFixed(1)}%</td>
-                          <td className="px-4 py-3">
-                            <StatusPill status={jm.eligibility_status === "eligible" ? "active" : "paused"} label={jm.eligibility_status} />
-                          </td>
-                          <td className="px-4 py-3 text-xs text-[var(--ink-muted)]">{jm.ineligibility_reason || "Qualified"}</td>
-                          <td className="px-4 py-3 text-right">
-                            {jm.eligibility_status === "eligible" && (
-                              <Button
-                                type="button"
-                                size="sm"
-                                variant="ghost"
-                                onClick={() =>
-                                  void runAction(
-                                    () => outreachApi.excludeCampaignMatch(campaignId, jm.id),
-                                    "Excluded job from future selections."
-                                  )
-                                }
-                              >
-                                Exclude
-                              </Button>
-                            )}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-                <Pagination
-                  page={safeJobsPage}
-                  totalPages={jobsTotalPages}
-                  pageSize={jobsPageSize}
-                  onPageSizeChange={(next) => {
-                    setJobsPageSize(next);
-                    setJobsPage(0);
-                  }}
-                  onPageChange={setJobsPage}
-                  summary={`Showing ${safeJobsPage * jobsPageSize + 1}–${Math.min(
-                    (safeJobsPage + 1) * jobsPageSize,
-                    sortedMatches.length
-                  )} of ${sortedMatches.length} evaluated jobs`}
-                  className="px-4 py-3 border-t border-[var(--border)] bg-[var(--surface-subtle)]/30"
+              <Card className="overflow-hidden">
+                <CardHeader
+                  title={<span id={tableTitleId}>Evaluated Jobs ({matches.length})</span>}
+                  description="Historical and active job snapshots evaluated against the ≥65% match & ≤30-day age rule"
                 />
-                </>
-              )}
-            </Card>
+                {matches.length === 0 ? (
+                  <EmptyState title="No jobs evaluated yet" />
+                ) : (
+                  <>
+                    <div tabIndex={0} role="region" aria-labelledby={tableTitleId} className="responsive-table-wrap">
+                      <table className="w-full text-sm">
+                        <thead>
+                          <tr className="border-b border-[var(--border)] bg-[var(--surface-subtle)] text-left text-xs font-medium text-[var(--ink-secondary)]">
+                            <SortableTh
+                              label="Company"
+                              direction={jobsSort?.key === "company" ? jobsSort.direction : null}
+                              onSort={() => {
+                                setJobsSort((s) => toggleSort(s, "company"));
+                                setJobsPage(0);
+                              }}
+                            />
+                            <SortableTh
+                              label="Role"
+                              direction={jobsSort?.key === "role" ? jobsSort.direction : null}
+                              onSort={() => {
+                                setJobsSort((s) => toggleSort(s, "role"));
+                                setJobsPage(0);
+                              }}
+                            />
+                            <SortableTh
+                              label="Match Score"
+                              direction={jobsSort?.key === "score" ? jobsSort.direction : null}
+                              onSort={() => {
+                                setJobsSort((s) => toggleSort(s, "score"));
+                                setJobsPage(0);
+                              }}
+                            />
+                            <SortableTh
+                              label="Status"
+                              direction={jobsSort?.key === "status" ? jobsSort.direction : null}
+                              onSort={() => {
+                                setJobsSort((s) => toggleSort(s, "status"));
+                                setJobsPage(0);
+                              }}
+                            />
+                            <SortableTh
+                              label="Reason"
+                              direction={jobsSort?.key === "reason" ? jobsSort.direction : null}
+                              onSort={() => {
+                                setJobsSort((s) => toggleSort(s, "reason"));
+                                setJobsPage(0);
+                              }}
+                            />
+                            <th scope="col" className="px-4 py-3 font-medium text-right">Action</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-[var(--border)]">
+                          {pagedMatches.map((jm) => (
+                            <tr key={jm.id} className="hover:bg-[var(--surface-subtle)]/40">
+                              <td className="px-4 py-3 font-medium">{jm.company_name_snapshot}</td>
+                              <td className="px-4 py-3">
+                                {jm.job_posting_id ? (
+                                  <Link href={`/jobs/${jm.job_posting_id}`} className="text-[var(--signal)] hover:underline">
+                                    {jm.job_title_snapshot}
+                                  </Link>
+                                ) : (
+                                  jm.job_title_snapshot
+                                )}
+                              </td>
+                              <td className="px-4 py-3 font-mono tabular-nums">{jm.match_score.toFixed(1)}%</td>
+                              <td className="px-4 py-3">
+                                <StatusPill status={jm.eligibility_status === "eligible" ? "active" : "paused"} label={jm.eligibility_status} />
+                              </td>
+                              <td className="px-4 py-3 text-xs text-[var(--ink-muted)]">{jm.ineligibility_reason || "Qualified"}</td>
+                              <td className="px-4 py-3 text-right">
+                                {jm.eligibility_status === "eligible" && (
+                                  <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="ghost"
+                                    onClick={() =>
+                                      void runAction(
+                                        () => outreachApi.excludeCampaignMatch(campaignId, jm.id),
+                                        "Excluded job from future selections."
+                                      )
+                                    }
+                                  >
+                                    Exclude
+                                  </Button>
+                                )}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                    <Pagination
+                      page={safeJobsPage}
+                      totalPages={jobsTotalPages}
+                      pageSize={jobsPageSize}
+                      onPageSizeChange={(next) => {
+                        setJobsPageSize(next);
+                        setJobsPage(0);
+                      }}
+                      onPageChange={setJobsPage}
+                      summary={`Showing ${safeJobsPage * jobsPageSize + 1}–${Math.min(
+                        (safeJobsPage + 1) * jobsPageSize,
+                        sortedMatches.length
+                      )} of ${sortedMatches.length} evaluated jobs`}
+                      className="px-4 py-3 border-t border-[var(--border)] bg-[var(--surface-subtle)]/30"
+                    />
+                  </>
+                )}
+              </Card>
             );
           })()}
 
@@ -734,175 +726,175 @@ export default function CampaignDetailPage() {
               (safeRecPage + 1) * recPageSize
             );
             return (
-            <div className="space-y-6">
-              <Card className="overflow-hidden">
-                <CardHeader
-                  title={`Campaign Recipients (${recipients.length})`}
-                  description="One active outreach per verified employee per cooldown window"
-                />
-                {recipients.length === 0 ? (
-                  <EmptyState title="No recipients paired yet" />
-                ) : (
-                  <>
-                  <div tabIndex={0} role="region" aria-label="Campaign recipients" className="responsive-table-wrap">
-                    <table className="w-full text-sm">
-                      <thead>
-                        <tr className="border-b border-[var(--border)] bg-[var(--surface-subtle)] text-left text-xs font-medium text-[var(--ink-secondary)]">
-                          <SortableTh
-                            label="Employee"
-                            direction={recSort?.key === "employee" ? recSort.direction : null}
-                            onSort={() => {
-                              setRecSort((s) => toggleSort(s, "employee"));
-                              setRecPage(0);
-                            }}
-                          />
-                          <SortableTh
-                            label="Top Paired Job"
-                            direction={recSort?.key === "job" ? recSort.direction : null}
-                            onSort={() => {
-                              setRecSort((s) => toggleSort(s, "job"));
-                              setRecPage(0);
-                            }}
-                          />
-                          <SortableTh
-                            label="Status"
-                            direction={recSort?.key === "status" ? recSort.direction : null}
-                            onSort={() => {
-                              setRecSort((s) => toggleSort(s, "status"));
-                              setRecPage(0);
-                            }}
-                          />
-                          <SortableTh
-                            label="Last Contacted"
-                            direction={recSort?.key === "contacted" ? recSort.direction : null}
-                            onSort={() => {
-                              setRecSort((s) => toggleSort(s, "contacted"));
-                              setRecPage(0);
-                            }}
-                          />
-                          <SortableTh
-                            label="Reply"
-                            direction={recSort?.key === "reply" ? recSort.direction : null}
-                            onSort={() => {
-                              setRecSort((s) => toggleSort(s, "reply"));
-                              setRecPage(0);
-                            }}
-                          />
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-[var(--border)]">
-                        {pagedRecipients.map((r) => (
-                          <tr key={r.id} className="hover:bg-[var(--surface-subtle)]/40">
-                            <td className="px-4 py-3">
-                              <div className="font-medium text-[var(--ink)]">{r.contact_name || r.normalized_email}</div>
-                              <div className="text-xs font-mono text-[var(--ink-muted)]">{r.normalized_email}</div>
-                            </td>
-                            <td className="px-4 py-3 text-xs">
-                              {r.selected_job_title_snapshot || "—"} ({r.company_name || "—"})
-                            </td>
-                            <td className="px-4 py-3"><StatusPill status={r.status} /></td>
-                            <td className="px-4 py-3 text-xs font-mono text-[var(--ink-muted)] tabular-nums">
-                              {r.last_contacted_at ? formatIST(r.last_contacted_at) : "—"}
-                            </td>
-                            <td className="px-4 py-3 text-xs font-mono text-[var(--ink-muted)] tabular-nums">
-                              {r.reply_received_at ? formatIST(r.reply_received_at) : "None"}
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                  <Pagination
-                    page={safeRecPage}
-                    totalPages={recTotalPages}
-                    pageSize={recPageSize}
-                    onPageSizeChange={(next) => {
-                      setRecPageSize(next);
-                      setRecPage(0);
-                    }}
-                    onPageChange={setRecPage}
-                    summary={`Showing ${safeRecPage * recPageSize + 1}–${Math.min(
-                      (safeRecPage + 1) * recPageSize,
-                      sortedRecipients.length
-                    )} of ${sortedRecipients.length} recipients`}
-                    className="px-4 py-3 border-t border-[var(--border)] bg-[var(--surface-subtle)]/30"
+              <div className="space-y-6">
+                <Card className="overflow-hidden">
+                  <CardHeader
+                    title={`Campaign Recipients (${recipients.length})`}
+                    description="One active outreach per verified employee per cooldown window"
                   />
-                  </>
-                )}
-              </Card>
-
-              <Card>
-                <CardHeader
-                  title={`Outcomes (${outcomes.length})`}
-                  description="Log referral submissions, interviews, or recruiter handoffs (auto-stops remaining follow-ups)"
-                />
-                <div className="p-5 space-y-4">
-                  <form
-                    onSubmit={(e) => {
-                      e.preventDefault();
-                      void runAction(
-                        () =>
-                          outreachApi.createOutcome(campaignId, {
-                            recipient_id: outcomeRecipientId ? Number(outcomeRecipientId) : null,
-                            outcome_type: outcomeType,
-                            notes: outcomeNotes.trim() || null,
-                          }),
-                        "Recorded referral outcome."
-                      );
-                      setOutcomeNotes("");
-                    }}
-                    className="grid grid-cols-1 md:grid-cols-4 gap-3 items-end"
-                  >
-                    <Select
-                      aria-label="Recipient"
-                      value={outcomeRecipientId}
-                      onChange={(e) => setOutcomeRecipientId(e.target.value)}
-                    >
-                      <option value="">General campaign outcome</option>
-                      {recipients.map((r) => (
-                        <option key={r.id} value={r.id}>
-                          {r.contact_name || r.normalized_email}
-                        </option>
-                      ))}
-                    </Select>
-                    <Select
-                      aria-label="Outcome type"
-                      value={outcomeType}
-                      onChange={(e) => setOutcomeType(e.target.value)}
-                    >
-                      <option value="referral_offered">Referral offered</option>
-                      <option value="referral_submitted">Referral submitted</option>
-                      <option value="interview_requested">Interview requested</option>
-                      <option value="recruiter_handoff">Recruiter handoff</option>
-                      <option value="reply_positive">Positive reply</option>
-                      <option value="rejected">Rejected / declined</option>
-                    </Select>
-                    <Input
-                      aria-label="Outcome notes"
-                      value={outcomeNotes}
-                      onChange={(e) => setOutcomeNotes(e.target.value)}
-                      placeholder="Optional notes or req link…"
-                    />
-                    <Button type="submit" variant="primary" disabled={busy}>
-                      Record outcome
-                    </Button>
-                  </form>
-
-                  <div className="space-y-2 text-xs">
-                    {outcomes.map((o) => (
-                      <div key={o.id} className="flex items-center justify-between border-b border-[var(--border)] pb-2">
-                        <div>
-                          <span className="font-semibold text-[var(--ink)]">{o.outcome_type.replaceAll("_", " ")}</span>{" "}
-                          <span className="text-[var(--ink-muted)]">({o.source})</span>
-                          {o.notes && <span className="ml-2 text-[var(--ink-secondary)]">— {o.notes}</span>}
-                        </div>
-                        <span className="font-mono text-[var(--ink-muted)] tabular-nums">{formatIST(o.occurred_at)}</span>
+                  {recipients.length === 0 ? (
+                    <EmptyState title="No recipients paired yet" />
+                  ) : (
+                    <>
+                      <div tabIndex={0} role="region" aria-label="Campaign recipients" className="responsive-table-wrap">
+                        <table className="w-full text-sm">
+                          <thead>
+                            <tr className="border-b border-[var(--border)] bg-[var(--surface-subtle)] text-left text-xs font-medium text-[var(--ink-secondary)]">
+                              <SortableTh
+                                label="Employee"
+                                direction={recSort?.key === "employee" ? recSort.direction : null}
+                                onSort={() => {
+                                  setRecSort((s) => toggleSort(s, "employee"));
+                                  setRecPage(0);
+                                }}
+                              />
+                              <SortableTh
+                                label="Top Paired Job"
+                                direction={recSort?.key === "job" ? recSort.direction : null}
+                                onSort={() => {
+                                  setRecSort((s) => toggleSort(s, "job"));
+                                  setRecPage(0);
+                                }}
+                              />
+                              <SortableTh
+                                label="Status"
+                                direction={recSort?.key === "status" ? recSort.direction : null}
+                                onSort={() => {
+                                  setRecSort((s) => toggleSort(s, "status"));
+                                  setRecPage(0);
+                                }}
+                              />
+                              <SortableTh
+                                label="Last Contacted"
+                                direction={recSort?.key === "contacted" ? recSort.direction : null}
+                                onSort={() => {
+                                  setRecSort((s) => toggleSort(s, "contacted"));
+                                  setRecPage(0);
+                                }}
+                              />
+                              <SortableTh
+                                label="Reply"
+                                direction={recSort?.key === "reply" ? recSort.direction : null}
+                                onSort={() => {
+                                  setRecSort((s) => toggleSort(s, "reply"));
+                                  setRecPage(0);
+                                }}
+                              />
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-[var(--border)]">
+                            {pagedRecipients.map((r) => (
+                              <tr key={r.id} className="hover:bg-[var(--surface-subtle)]/40">
+                                <td className="px-4 py-3">
+                                  <div className="font-medium text-[var(--ink)]">{r.contact_name || r.normalized_email}</div>
+                                  <div className="text-xs font-mono text-[var(--ink-muted)]">{r.normalized_email}</div>
+                                </td>
+                                <td className="px-4 py-3 text-xs">
+                                  {r.selected_job_title_snapshot || "—"} ({r.company_name || "—"})
+                                </td>
+                                <td className="px-4 py-3"><StatusPill status={r.status} /></td>
+                                <td className="px-4 py-3 text-xs font-mono text-[var(--ink-muted)] tabular-nums">
+                                  {r.last_contacted_at ? formatIST(r.last_contacted_at) : "—"}
+                                </td>
+                                <td className="px-4 py-3 text-xs font-mono text-[var(--ink-muted)] tabular-nums">
+                                  {r.reply_received_at ? formatIST(r.reply_received_at) : "None"}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
                       </div>
-                    ))}
+                      <Pagination
+                        page={safeRecPage}
+                        totalPages={recTotalPages}
+                        pageSize={recPageSize}
+                        onPageSizeChange={(next) => {
+                          setRecPageSize(next);
+                          setRecPage(0);
+                        }}
+                        onPageChange={setRecPage}
+                        summary={`Showing ${safeRecPage * recPageSize + 1}–${Math.min(
+                          (safeRecPage + 1) * recPageSize,
+                          sortedRecipients.length
+                        )} of ${sortedRecipients.length} recipients`}
+                        className="px-4 py-3 border-t border-[var(--border)] bg-[var(--surface-subtle)]/30"
+                      />
+                    </>
+                  )}
+                </Card>
+
+                <Card>
+                  <CardHeader
+                    title={`Outcomes (${outcomes.length})`}
+                    description="Log referral submissions, interviews, or recruiter handoffs (auto-stops remaining follow-ups)"
+                  />
+                  <div className="p-5 space-y-4">
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        void runAction(
+                          () =>
+                            outreachApi.createOutcome(campaignId, {
+                              recipient_id: outcomeRecipientId ? Number(outcomeRecipientId) : null,
+                              outcome_type: outcomeType,
+                              notes: outcomeNotes.trim() || null,
+                            }),
+                          "Recorded referral outcome."
+                        );
+                        setOutcomeNotes("");
+                      }}
+                      className="grid grid-cols-1 md:grid-cols-4 gap-3 items-end"
+                    >
+                      <Select
+                        aria-label="Recipient"
+                        value={outcomeRecipientId}
+                        onChange={(e) => setOutcomeRecipientId(e.target.value)}
+                      >
+                        <option value="">General campaign outcome</option>
+                        {recipients.map((r) => (
+                          <option key={r.id} value={r.id}>
+                            {r.contact_name || r.normalized_email}
+                          </option>
+                        ))}
+                      </Select>
+                      <Select
+                        aria-label="Outcome type"
+                        value={outcomeType}
+                        onChange={(e) => setOutcomeType(e.target.value)}
+                      >
+                        <option value="referral_offered">Referral offered</option>
+                        <option value="referral_submitted">Referral submitted</option>
+                        <option value="interview_requested">Interview requested</option>
+                        <option value="recruiter_handoff">Recruiter handoff</option>
+                        <option value="reply_positive">Positive reply</option>
+                        <option value="rejected">Rejected / declined</option>
+                      </Select>
+                      <Input
+                        aria-label="Outcome notes"
+                        value={outcomeNotes}
+                        onChange={(e) => setOutcomeNotes(e.target.value)}
+                        placeholder="Optional notes or req link…"
+                      />
+                      <Button type="submit" variant="primary" disabled={busy}>
+                        Record outcome
+                      </Button>
+                    </form>
+
+                    <div className="space-y-2 text-xs">
+                      {outcomes.map((o) => (
+                        <div key={o.id} className="flex items-center justify-between border-b border-[var(--border)] pb-2">
+                          <div>
+                            <span className="font-semibold text-[var(--ink)]">{o.outcome_type.replaceAll("_", " ")}</span>{" "}
+                            <span className="text-[var(--ink-muted)]">({o.source})</span>
+                            {o.notes && <span className="ml-2 text-[var(--ink-secondary)]">— {o.notes}</span>}
+                          </div>
+                          <span className="font-mono text-[var(--ink-muted)] tabular-nums">{formatIST(o.occurred_at)}</span>
+                        </div>
+                      ))}
+                    </div>
                   </div>
-                </div>
-              </Card>
-            </div>
+                </Card>
+              </div>
             );
           })()}
 
@@ -947,6 +939,69 @@ export default function CampaignDetailPage() {
           )}
         </div>
       )}
+
+      <Drawer
+        open={previewMsg !== null}
+        onClose={() => setPreviewMsg(null)}
+        title="Email template preview"
+        description={
+          previewMsg
+            ? `To: ${previewMsg.recipient_name || previewMsg.recipient_email}`
+            : undefined
+        }
+        maxWidth="max-w-lg"
+      >
+        {previewMsg && (
+          <div className="p-5 space-y-4 text-sm">
+            <div className="space-y-1 text-xs text-[var(--ink-muted)]">
+              {previewMsg.sender_email_address && (
+                <div>
+                  From:{" "}
+                  <span className="font-mono text-[var(--ink-secondary)]">
+                    {previewMsg.sender_email_address}
+                  </span>
+                </div>
+              )}
+              <div>
+                To:{" "}
+                <span className="text-[var(--ink)]">
+                  {previewMsg.recipient_name || previewMsg.recipient_email}
+                </span>{" "}
+                <span className="font-mono">&lt;{previewMsg.recipient_email}&gt;</span>
+              </div>
+              {previewMsg.job_title_snapshot && (
+                <div>
+                  Role:{" "}
+                  <strong className="text-[var(--ink-secondary)]">
+                    {previewMsg.job_title_snapshot}
+                  </strong>{" "}
+                  ({previewMsg.company_name || "—"})
+                </div>
+              )}
+            </div>
+
+            <div className="rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--canvas)]/70 p-4 text-xs space-y-3">
+              <div className="font-semibold text-sm text-[var(--ink)]">{previewMsg.subject}</div>
+              <pre className="whitespace-pre-wrap font-sans text-[var(--ink-secondary)] leading-relaxed">
+                {previewMsg.body_text}
+              </pre>
+              {previewMsg.fact_refs_json.length > 0 && (
+                <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-[var(--border)]">
+                  <span className="text-[11px] text-[var(--ink-muted)] mr-1">Facts:</span>
+                  {previewMsg.fact_refs_json.map((ref) => (
+                    <span
+                      key={ref}
+                      className="px-1.5 py-0.5 rounded bg-[var(--surface)] border border-[var(--border)] font-mono text-[10px] text-[var(--ink-muted)]"
+                    >
+                      {ref}
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+      </Drawer>
 
       <ConfirmDialog
         open={confirmCancel}

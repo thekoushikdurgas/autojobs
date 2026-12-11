@@ -63,7 +63,7 @@ app.add_middleware(
     allow_origins=settings.cors_origin_list,
     allow_credentials=True,
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-    allow_headers=["Content-Type", "Authorization"],
+    allow_headers=["Content-Type", "Authorization", "X-AutoJobs-Refresh"],
 )
 
 _UNCACHED_SUFFIXES = ("/progress", "/pdf", "/tex", "/diff", "/download")
@@ -129,7 +129,10 @@ async def http_response_cache_middleware(request: Request, call_next) -> Respons
     if user_scope is None:
         return await call_next(request)
 
-    bypass = request.headers.get("cache-control", "").lower() == "no-cache" or (
+    # Only intentional refresh bypasses server HTTP cache. Do NOT treat browser
+    # Cache-Control: no-cache (from fetch cache:"no-store") as a bypass — that
+    # forced every Overview GET onto the cold WAN DB path and exhausted the pool.
+    bypass = request.headers.get("x-autojobs-refresh", "").lower() in ("1", "true") or (
         request.query_params.get("refresh") in ("1", "true")
     )
     cache_key = f"http:{domain}:{user_scope}:{path}?{request.url.query}"
@@ -144,23 +147,108 @@ async def http_response_cache_middleware(request: Request, call_next) -> Respons
                 headers={"X-Cache": "HIT"},
             )
 
-    response = await call_next(request)
-    if (
-        response.status_code == 200
-        and "application/json" in (response.headers.get("content-type") or "")
-    ):
+    async def _load_and_buffer() -> tuple[int, bytes, dict[str, str], str]:
+        response = await call_next(request)
+        media = response.headers.get("content-type") or ""
         body = b"".join([chunk async for chunk in response.body_iterator])
-        api_cache.set(cache_key, body, ttl=ttl)
         headers = dict(response.headers)
-        headers["X-Cache"] = "MISS"
         headers.pop("content-length", None)
+        return response.status_code, body, headers, media
+
+    if bypass:
+        # Force-refresh must not join a non-bypass in-flight loader.
+        status_code, body, headers, media = await _load_and_buffer()
+    else:
+        # Single-flight per cache key so Overview stampedes share one cold DB load.
+        status_code, body, headers, media = await api_cache.get_or_load(
+            f"inflight:{cache_key}",
+            0.0,  # do not persist inflight wrapper; we set the real key below
+            _load_and_buffer,
+        )
+
+    if status_code == 200 and "application/json" in media:
+        if not bypass:
+            api_cache.set(cache_key, body, ttl=ttl)
+        headers = {**headers, "X-Cache": "MISS" if not bypass else "BYPASS"}
         return Response(
             content=body,
             status_code=200,
             media_type="application/json",
             headers=headers,
         )
-    return response
+    return Response(content=body, status_code=status_code, media_type=media or None, headers=headers)
+
+def _timeout_503(request: Request, exc: BaseException) -> Response:
+    return Response(
+        content='{"detail":"Database temporarily unavailable, please retry"}',
+        status_code=503,
+        media_type="application/json",
+        headers={"Retry-After": "2"},
+    )
+
+
+@app.exception_handler(TimeoutError)
+async def builtin_timeout_handler(request: Request, exc: TimeoutError) -> Response:
+    """Map asyncpg connect timeouts to a retryable 503."""
+    return _timeout_503(request, exc)
+
+
+try:
+    from sqlalchemy.exc import (
+        InterfaceError as SAInterfaceError,
+        OperationalError as SAOperationalError,
+        TimeoutError as SATimeoutError,
+    )
+except ImportError:  # pragma: no cover
+    SAInterfaceError = None  # type: ignore[misc, assignment]
+    SAOperationalError = None  # type: ignore[misc, assignment]
+    SATimeoutError = None  # type: ignore[misc, assignment]
+
+if SATimeoutError is not None:
+
+    @app.exception_handler(SATimeoutError)
+    async def sa_timeout_handler(request: Request, exc: BaseException) -> Response:
+        """Map SQLAlchemy QueuePool checkout timeouts to a retryable 503."""
+        return _timeout_503(request, exc)
+
+
+def _is_transient_db_disconnect(exc: BaseException) -> bool:
+    msg = str(exc).lower()
+    return any(
+        token in msg
+        for token in (
+            "connection is closed",
+            "connectiondoesnotexist",
+            "server closed the connection",
+            "connection was closed",
+            "broken pipe",
+            "could not connect",
+        )
+    )
+
+
+if SAInterfaceError is not None:
+
+    @app.exception_handler(SAInterfaceError)
+    async def sa_interface_handler(request: Request, exc: BaseException) -> Response:
+        """Stale pooled sockets after long WAN queries → retryable 503."""
+        return _timeout_503(request, exc)
+
+
+if SAOperationalError is not None:
+
+    @app.exception_handler(SAOperationalError)
+    async def sa_operational_handler(request: Request, exc: BaseException) -> Response:
+        """Only map disconnect-class OperationalErrors; others stay as 500 JSON."""
+        if _is_transient_db_disconnect(exc):
+            return _timeout_503(request, exc)
+        logger.exception("Database OperationalError on %s", request.url.path)
+        return Response(
+            content='{"detail":"Database error"}',
+            status_code=500,
+            media_type="application/json",
+        )
+
 
 app.include_router(health_router)
 app.include_router(auth_router)

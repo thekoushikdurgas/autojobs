@@ -105,6 +105,7 @@ function JobsPageInner() {
     } catch {
       /* ignore storage errors */
     }
+    // Companies list is shared/cached — load once on mount (not on every filter change).
     apiFetch<Company[]>("/api/v1/companies")
       .then((list) => {
         setCompanies(list);
@@ -114,8 +115,8 @@ function JobsPageInner() {
           /* ignore storage errors */
         }
       })
-      .catch(() => {});
-  }, [searchParams]);
+      .catch(() => { });
+  }, []);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -930,8 +931,8 @@ function JobsPageInner() {
                             type="button"
                             onClick={header.column.getToggleSortingHandler()}
                             className={`group inline-flex items-center gap-1.5 cursor-pointer select-none rounded-[var(--radius-sm)] py-0.5 -my-0.5 transition-colors duration-150 ${sorted
-                                ? "text-[var(--ink)] font-semibold"
-                                : "text-[var(--ink-secondary)] hover:text-[var(--ink)]"
+                              ? "text-[var(--ink)] font-semibold"
+                              : "text-[var(--ink-secondary)] hover:text-[var(--ink)]"
                               }`}
                           >
                             <span>
@@ -972,8 +973,8 @@ function JobsPageInner() {
                   <tr
                     key={row.id}
                     className={`transition-colors duration-100 ${row.getIsSelected()
-                        ? "bg-[var(--signal-soft)]/55 hover:bg-[var(--signal-soft)]/75"
-                        : "hover:bg-[var(--surface-subtle)]/60"
+                      ? "bg-[var(--signal-soft)]/55 hover:bg-[var(--signal-soft)]/75"
+                      : "hover:bg-[var(--surface-subtle)]/60"
                       }`}
                   >
                     {row.getVisibleCells().map((cell) => (

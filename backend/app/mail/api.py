@@ -31,6 +31,7 @@ from app.mail.models import (
     EmailAttachment,
     EmailJobAssociation,
     EmailMessage,
+    EmailParticipant,
     EmailThread,
 )
 from app.mail.schemas import (
@@ -359,6 +360,7 @@ async def test_email_account(
         acct.status = "active"
         acct.last_error = None
     else:
+        acct.status = "auth_error"
         acct.last_error = check.error or "Connection verification failed"
     await db.flush()
     return {
@@ -367,6 +369,7 @@ async def test_email_account(
         "smtp_ok": check.smtp_ok,
         "folders": check.folders,
         "error": check.error,
+        "status": acct.status,
     }
 
 
@@ -379,7 +382,9 @@ async def patch_email_account(
 ) -> EmailAccountResponse:
     acct = await _get_owned_account(db, account_id, user.id)
     if payload.display_name is not None:
-        acct.display_name = payload.display_name.strip() or None
+        from app.mail.parser import _strip_header_newlines
+
+        acct.display_name = _strip_header_newlines(payload.display_name) or None
     if payload.sync_window_days is not None:
         acct.sync_window_days = payload.sync_window_days
     if payload.daily_send_limit is not None:
@@ -389,6 +394,16 @@ async def patch_email_account(
     if payload.app_password is not None:
         acct.encrypted_credential = _encrypt_secret(payload.app_password)
         acct.last_error = None
+    if payload.imap_host is not None:
+        acct.imap_host = payload.imap_host.strip() or "imap.gmail.com"
+    if payload.imap_port is not None:
+        acct.imap_port = payload.imap_port
+    if payload.smtp_host is not None:
+        acct.smtp_host = payload.smtp_host.strip() or "smtp.gmail.com"
+    if payload.smtp_port is not None:
+        acct.smtp_port = payload.smtp_port
+    if payload.use_tls is not None:
+        acct.use_tls = payload.use_tls
     await db.flush()
     return _account_to_response(acct)
 
@@ -475,11 +490,23 @@ async def list_threads(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> list[EmailThreadSummaryResponse]:
+    # Avoid deep selectinload of every message+participants+associations (was multi-minute
+    # on WAN and triggered "connection is closed" after idle-in-transaction kills).
     stmt = (
         select(EmailThread)
         .options(
-            selectinload(EmailThread.messages).selectinload(EmailMessage.participants),
-            selectinload(EmailThread.messages).selectinload(EmailMessage.associations),
+            selectinload(EmailThread.messages).load_only(
+                EmailMessage.id,
+                EmailMessage.thread_id,
+                EmailMessage.subject,
+                EmailMessage.snippet,
+                EmailMessage.direction,
+                EmailMessage.from_email,
+                EmailMessage.email_category,
+                EmailMessage.folder_name,
+                EmailMessage.sent_at,
+                EmailMessage.received_at,
+            )
         )
         .where(EmailThread.owner_id == user.id)
     )
@@ -516,13 +543,42 @@ async def list_threads(
     stmt = stmt.order_by(desc(EmailThread.last_message_at)).offset(offset).limit(limit)
     threads = (await db.execute(stmt)).scalars().unique().all()
 
-    company_ids = {
-        a.company_id
-        for t in threads
-        for m in t.messages
-        for a in m.associations
-        if a.company_id is not None
-    }
+    # Batch-load participants / associations only for messages on this page of threads.
+    message_ids = [m.id for t in threads for m in t.messages]
+    participants_by_msg: dict[int, list[str]] = {}
+    company_ids: set[int] = set()
+    jobs_by_msg: dict[int, set[int]] = {}
+    companies_by_msg: dict[int, set[int]] = {}
+    if message_ids:
+        for mid, email in (
+            await db.execute(
+                select(
+                    EmailParticipant.email_message_id,
+                    EmailParticipant.normalized_email,
+                ).where(
+                    EmailParticipant.email_message_id.in_(message_ids),
+                    EmailParticipant.normalized_email.is_not(None),
+                )
+            )
+        ).all():
+            participants_by_msg.setdefault(int(mid), []).append(str(email))
+
+        for mid, cid, jid in (
+            await db.execute(
+                select(
+                    EmailJobAssociation.email_message_id,
+                    EmailJobAssociation.company_id,
+                    EmailJobAssociation.job_posting_id,
+                ).where(EmailJobAssociation.email_message_id.in_(message_ids))
+            )
+        ).all():
+            mid_i = int(mid)
+            if cid is not None:
+                company_ids.add(int(cid))
+                companies_by_msg.setdefault(mid_i, set()).add(int(cid))
+            if jid is not None:
+                jobs_by_msg.setdefault(mid_i, set()).add(int(jid))
+
     company_names: dict[int, str] = {}
     if company_ids:
         for cid, cname in (
@@ -538,18 +594,23 @@ async def list_threads(
             continue
         latest = msgs[-1] if msgs else None
         participants = sorted(
-            {p.normalized_email for m in msgs for p in m.participants if p.normalized_email}
+            {
+                email
+                for m in msgs
+                for email in participants_by_msg.get(m.id, [])
+                if email
+            }
         )
         linked_companies = sorted(
             {
-                company_names[a.company_id]
+                company_names[cid]
                 for m in msgs
-                for a in m.associations
-                if a.company_id in company_names
+                for cid in companies_by_msg.get(m.id, set())
+                if cid in company_names
             }
         )
         linked_jobs = sorted(
-            {a.job_posting_id for m in msgs for a in m.associations if a.job_posting_id is not None}
+            {jid for m in msgs for jid in jobs_by_msg.get(m.id, set())}
         )
         items.append(
             EmailThreadSummaryResponse(

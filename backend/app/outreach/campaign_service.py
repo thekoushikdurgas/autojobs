@@ -398,8 +398,65 @@ async def authorize_auto_send(
         entity_id=campaign.id,
         summary=f"Authorized automatic sending (daily_limit={campaign.auto_send_daily_limit})",
     )
+    # Backfill: drafts created before authorization stay stuck at needs_approval otherwise.
+    await promote_pending_for_auto_send(db, campaign, now=current_now)
     await db.flush()
     return campaign
+
+
+async def promote_pending_for_auto_send(
+    db: AsyncSession,
+    campaign: OutreachCampaign,
+    *,
+    now: datetime | None = None,
+) -> list[int]:
+    """Promote eligible needs_approval drafts to approved automatic sends.
+
+    Mirrors revoke_auto_send (which demotes approved automatic messages). Eligibility
+    matches referral discovery: empty/null warnings, sender assigned, and tailored PDF
+    ready when the campaign requires it.
+    """
+    if not campaign.auto_send_authorized or campaign.auto_send_revoked_at is not None:
+        return []
+    if campaign.sending_mode not in ("authorized_automatic", "both"):
+        return []
+
+    current_now = ensure_utc(now) or utcnow()
+    pending = (
+        await db.execute(
+            select(OutreachMessage).where(
+                OutreachMessage.campaign_id == campaign.id,
+                OutreachMessage.status == "needs_approval",
+                OutreachMessage.email_account_id.is_not(None),
+            )
+        )
+    ).scalars().all()
+
+    promoted_ids: list[int] = []
+    for msg in pending:
+        warnings = msg.warnings_json or []
+        if warnings:
+            continue
+        if campaign.attach_tailored_pdf and not msg.tailoring_run_id:
+            continue
+        msg.status = "approved"
+        msg.execution_mode = "authorized_automatic"
+        msg.approved_at = current_now
+        msg.payload_hash = compute_payload_hash(msg.subject, msg.body_text)
+        promoted_ids.append(msg.id)
+
+    if promoted_ids:
+        await record_audit(
+            db,
+            owner_id=campaign.owner_id,
+            campaign_id=campaign.id,
+            event_type="campaign.auto_send_backfill_approved",
+            entity_type="outreach_campaign",
+            entity_id=campaign.id,
+            summary=f"Promoted {len(promoted_ids)} pending drafts after auto-send authorization",
+        )
+    await db.flush()
+    return promoted_ids
 
 
 async def revoke_auto_send(

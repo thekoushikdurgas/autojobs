@@ -51,6 +51,8 @@ class JobMatch(Base):
     __table_args__ = (
         Index("ix_job_match_score", "total_score"),
         Index("ix_job_match_job_profile", "job_posting_id", "resume_profile_id"),
+        # Speeds score-sorted job list: filter by resume then order by score.
+        Index("ix_job_match_resume_score", "resume_profile_id", "total_score"),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)

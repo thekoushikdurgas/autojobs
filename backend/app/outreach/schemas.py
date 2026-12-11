@@ -337,6 +337,14 @@ class OutreachFollowupResponse(BaseModel):
     cancelled_at: datetime | None
 
 
+class OutreachFollowupListResponse(BaseModel):
+    items: list[OutreachFollowupResponse]
+    total: int
+    limit: int
+    offset: int
+    status_counts: dict[str, int] = {}
+
+
 class OutreachOutcomeCreate(BaseModel):
     recipient_id: int | None = None
     contact_id: int | None = None

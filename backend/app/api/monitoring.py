@@ -41,84 +41,88 @@ def _inspect_active_workers() -> int:
 @router.get("/overview")
 async def api_overview(
     user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
 ) -> dict[str, object]:
+    from app import database as db_module
+
     async def _load() -> dict[str, object]:
         since_24h = utcnow() - timedelta(hours=24)
 
-        comp_row = (
-            await db.execute(
-                select(
-                    func.count(Company.id),
-                    func.count(case((Company.is_enabled.is_(True), 1))),
+        # Short-lived session: release the pool connection BEFORE Redis/Celery probes.
+        async with db_module.AsyncSessionLocal() as db:
+            comp_row = (
+                await db.execute(
+                    select(
+                        func.count(Company.id),
+                        func.count(case((Company.is_enabled.is_(True), 1))),
+                    )
                 )
-            )
-        ).one()
-        total_companies = int(comp_row[0] or 0)
-        active_companies = int(comp_row[1] or 0)
+            ).one()
+            total_companies = int(comp_row[0] or 0)
+            active_companies = int(comp_row[1] or 0)
 
-        job_row = (
-            await db.execute(
-                select(
-                    func.count(JobPosting.id),
-                    func.count(case((JobPosting.status == "open", 1))),
-                    func.count(
-                        case(
-                            (
-                                and_(
-                                    JobPosting.status == "open",
-                                    JobPosting.location_eligibility == "eligible",
-                                ),
-                                1,
+            job_row = (
+                await db.execute(
+                    select(
+                        func.count(JobPosting.id),
+                        func.count(case((JobPosting.status == "open", 1))),
+                        func.count(
+                            case(
+                                (
+                                    and_(
+                                        JobPosting.status == "open",
+                                        JobPosting.location_eligibility == "eligible",
+                                    ),
+                                    1,
+                                )
                             )
-                        )
-                    ),
+                        ),
+                    )
                 )
-            )
-        ).one()
-        total_jobs = int(job_row[0] or 0)
-        open_jobs = int(job_row[1] or 0)
-        eligible_jobs = int(job_row[2] or 0)
+            ).one()
+            total_jobs = int(job_row[0] or 0)
+            open_jobs = int(job_row[1] or 0)
+            eligible_jobs = int(job_row[2] or 0)
 
-        high_match_jobs = int(
-            (
-                await db.execute(
-                    select(func.count(func.distinct(JobMatch.job_posting_id)))
-                    .join(ResumeProfile, JobMatch.resume_profile_id == ResumeProfile.id)
-                    .where(
-                        ResumeProfile.owner_id == user.id,
-                        JobMatch.is_eligible_for_alert.is_(True),
+            high_match_jobs = int(
+                (
+                    await db.execute(
+                        select(func.count(func.distinct(JobMatch.job_posting_id)))
+                        .join(ResumeProfile, JobMatch.resume_profile_id == ResumeProfile.id)
+                        .where(
+                            ResumeProfile.owner_id == user.id,
+                            JobMatch.is_eligible_for_alert.is_(True),
+                        )
                     )
-                )
-            ).scalar()
-            or 0
-        )
-        alerts_24h = int(
-            (
-                await db.execute(
-                    select(func.count(NotificationLog.id)).where(
-                        NotificationLog.owner_id == user.id,
-                        NotificationLog.status == "sent",
-                        NotificationLog.sent_at >= since_24h,
+                ).scalar()
+                or 0
+            )
+            alerts_24h = int(
+                (
+                    await db.execute(
+                        select(func.count(NotificationLog.id)).where(
+                            NotificationLog.owner_id == user.id,
+                            NotificationLog.status == "sent",
+                            NotificationLog.sent_at >= since_24h,
+                        )
                     )
-                )
-            ).scalar()
-            or 0
-        )
-        failing_sources = int(
-            (
-                await db.execute(
-                    select(func.count(CompanySource.id))
-                    .join(Company, CompanySource.company_id == Company.id)
-                    .where(
-                        Company.is_enabled.is_(True),
-                        CompanySource.is_enabled.is_(True),
-                        CompanySource.consecutive_failures > 0,
+                ).scalar()
+                or 0
+            )
+            failing_sources = int(
+                (
+                    await db.execute(
+                        select(func.count(CompanySource.id))
+                        .join(Company, CompanySource.company_id == Company.id)
+                        .where(
+                            Company.is_enabled.is_(True),
+                            CompanySource.is_enabled.is_(True),
+                            CompanySource.consecutive_failures > 0,
+                        )
                     )
-                )
-            ).scalar()
-            or 0
-        )
+                ).scalar()
+                or 0
+            )
+            await db.commit()
 
         heartbeat = await asyncio.to_thread(get_worker_heartbeat)
         try:
@@ -147,7 +151,8 @@ async def api_overview(
             },
         }
 
-    return await api_cache.get_or_load(f"monitoring:overview:{user.id}", 15.0, _load)
+    # Align with HTTP middleware monitoring TTL so warm hits stay in-process.
+    return await api_cache.get_or_load(f"monitoring:overview:{user.id}", 45.0, _load)
 
 
 @router.get("/runs", response_model=list[MonitoringRunResponse])

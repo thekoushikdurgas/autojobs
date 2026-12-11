@@ -292,3 +292,119 @@ async def test_opensearch_templates_sequences_and_placeholder_rendering(monkeypa
         assert rendered == "Referral request — Staff Engineer at Nvidia"
     finally:
         monkeypatch.setattr(settings, "OPEN_SEARCH_CONNECTION", old_conn)
+
+
+@pytest.mark.asyncio
+async def test_upsert_contact_recovers_from_unique_email_race(db_session, monkeypatch):
+    """Concurrent inserts hitting uq_owner_contact_email must merge instead of failing the batch."""
+    from app.outreach import contact_service as cs
+    from app.outreach.contact_service import upsert_contact
+    from app.services.auth_service import ensure_admin_user
+
+    admin, _ = await ensure_admin_user(db_session, "admin", "SuperSecret123!")
+    first, created = await upsert_contact(
+        db_session,
+        owner_id=admin.id,
+        email="race@example.com",
+        full_name="First Writer",
+        source="opensearch",
+        eligibility_status="verified",
+    )
+    assert created is True
+    await db_session.commit()
+
+    real_find = cs._find_contact_email
+    calls = {"n": 0}
+
+    async def flaky_find(db, *, owner_id: int, normalized_email: str):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            return None
+        return await real_find(db, owner_id=owner_id, normalized_email=normalized_email)
+
+    monkeypatch.setattr(cs, "_find_contact_email", flaky_find)
+    second, created2 = await upsert_contact(
+        db_session,
+        owner_id=admin.id,
+        email="race@example.com",
+        full_name="Second Writer",
+        source="opensearch",
+        eligibility_status="verified",
+    )
+    assert created2 is False
+    assert second.id == first.id
+    assert calls["n"] >= 2
+
+
+@pytest.mark.asyncio
+async def test_sync_tracked_company_contacts_releases_db_before_http(db_session, monkeypatch):
+    """Regression: OpenSearch pagination must not hold a DB transaction (pool/idle timeouts)."""
+    from app.outreach.opensearch_service import sync_tracked_company_contacts
+    from app.services.auth_service import ensure_admin_user
+    from app.services.company_service import create_company
+
+    admin, _ = await ensure_admin_user(db_session, "admin", "SuperSecret123!")
+    comp = await create_company(
+        db_session,
+        name="SyncCo",
+        careers_url="https://syncco.example/careers",
+        source_type="greenhouse",
+    )
+    await db_session.commit()
+
+    commits: list[str] = []
+    original_commit = db_session.commit
+
+    async def tracking_commit():
+        commits.append("commit")
+        return await original_commit()
+
+    monkeypatch.setattr(db_session, "commit", tracking_commit)
+
+    async def _handler(request: httpx.Request) -> httpx.Response:
+        # HTTP must only run after the metadata commit released the connection.
+        assert commits, "expected DB commit before OpenSearch HTTP"
+        if request.url.path.endswith("/contacts_index/_search"):
+            return httpx.Response(
+                200,
+                json={
+                    "hits": {
+                        "hits": [
+                            {
+                                "_source": {
+                                    "uuid": "sync-1",
+                                    "first_name": "Sam",
+                                    "last_name": "Sync",
+                                    "email": "sam.sync@syncco.example",
+                                    "email_status": "verified",
+                                    "title": "Engineer",
+                                    "company_name": "SyncCo",
+                                    "company_normalized_domain": "syncco.example",
+                                }
+                            }
+                        ]
+                    }
+                },
+            )
+        return httpx.Response(404, json={})
+
+    old_conn = settings.OPEN_SEARCH_CONNECTION
+    monkeypatch.setattr(settings, "OPEN_SEARCH_CONNECTION", "https://opensearch.local:9200")
+    try:
+        async with httpx.AsyncClient(
+            base_url="https://opensearch.local:9200",
+            transport=httpx.MockTransport(_handler),
+        ) as mock_client:
+            result = await sync_tracked_company_contacts(
+                db_session,
+                owner_id=admin.id,
+                company_ids=[comp.id],
+                max_per_company=5,
+                verified_email_only=True,
+                client=mock_client,
+            )
+        assert result["companies_checked"] == 1
+        assert result["imported"] >= 1
+        assert len(commits) >= 2  # metadata release + import commit
+    finally:
+        monkeypatch.setattr(settings, "OPEN_SEARCH_CONNECTION", old_conn)

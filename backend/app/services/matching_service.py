@@ -85,6 +85,17 @@ _SKILL_OTHER_RE = (
     else None
 )
 
+# Long JDs burn CPU on tokenization with negligible score lift past the first ~4k chars.
+MATCH_DESC_MAX_CHARS = 4000
+
+
+def _clip_job_description(description: str | None) -> str | None:
+    if description is None:
+        return None
+    if len(description) <= MATCH_DESC_MAX_CHARS:
+        return description
+    return description[:MATCH_DESC_MAX_CHARS]
+
 
 @dataclass(frozen=True)
 class PreparedResume:
@@ -390,6 +401,43 @@ def _score_title(target_titles: list[str], job_title: str) -> float:
     return _score_title_prepared(prep, job_title)
 
 
+@dataclass(frozen=True)
+class PreparedJob:
+    """Pre-extracted job skills/tokens reused when scoring one job against many resumes."""
+
+    title: str
+    description: str | None
+    required_skills: frozenset[str]
+    preferred_skills: frozenset[str]
+    desc_tokens: frozenset[str]
+    min_years: float | None
+    max_years: float | None
+
+
+def prepare_job(
+    *,
+    title: str,
+    description: str | None,
+    required_skills: list[str],
+    preferred_skills: list[str],
+    min_years: float | None,
+    max_years: float | None,
+) -> PreparedJob:
+    clipped = _clip_job_description(description)
+    req, pref, desc_tokens = _extract_job_skills_with_tokens(
+        title, clipped, required_skills, preferred_skills
+    )
+    return PreparedJob(
+        title=title or "",
+        description=clipped,
+        required_skills=frozenset(req),
+        preferred_skills=frozenset(pref),
+        desc_tokens=frozenset(desc_tokens),
+        min_years=min_years,
+        max_years=max_years,
+    )
+
+
 def calculate_match_score_prepared(
     *,
     job_title: str,
@@ -402,6 +450,27 @@ def calculate_match_score_prepared(
     weights: dict[str, float] | None = None,
 ) -> MatchBreakdown:
     """Fast path using pre-tokenized PreparedResume (for batch rescoring of thousands of jobs)."""
+    return calculate_match_score_prepared_job(
+        prepared_job=prepare_job(
+            title=job_title,
+            description=job_description,
+            required_skills=job_required_skills,
+            preferred_skills=job_preferred_skills,
+            min_years=job_min_years,
+            max_years=job_max_years,
+        ),
+        prepared_resume=prepared_resume,
+        weights=weights,
+    )
+
+
+def calculate_match_score_prepared_job(
+    *,
+    prepared_job: PreparedJob,
+    prepared_resume: PreparedResume,
+    weights: dict[str, float] | None = None,
+) -> MatchBreakdown:
+    """Fastest path: both resume and job are pre-tokenized."""
     w = weights or {
         "skills": 0.35,
         "responsibilities": 0.30,
@@ -413,9 +482,11 @@ def calculate_match_score_prepared(
     w_exp = float(w.get("experience", 0.20))
     w_title = float(w.get("title", 0.15))
 
-    job_req, job_pref, desc_tokens = _extract_job_skills_with_tokens(
-        job_title, job_description, job_required_skills, job_preferred_skills
-    )
+    job_req = set(prepared_job.required_skills)
+    job_pref = set(prepared_job.preferred_skills)
+    desc_tokens = set(prepared_job.desc_tokens)
+    job_description = prepared_job.description
+    job_title = prepared_job.title
 
     skills_score, matched, missing, skill_blockers, skill_gap_report = _score_skills(
         prepared_resume.canon_skills,
@@ -430,8 +501,8 @@ def calculate_match_score_prepared(
         resp_score = _score_responsibilities_from_tokens(prepared_resume.corpus_tokens, desc_tokens)
     exp_score, exp_blockers = _score_experience(
         prepared_resume.years_of_experience,
-        job_min_years,
-        job_max_years,
+        prepared_job.min_years,
+        prepared_job.max_years,
         job_title,
         job_description,
     )

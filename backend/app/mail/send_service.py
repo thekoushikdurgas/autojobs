@@ -176,8 +176,8 @@ async def send_and_record_email(
     result: SendResult = await active_adapter.send_message(
         cfg,
         raw_mime=raw_mime,
-        from_addr=account.email_address,
-        recipients=envelope,
+        from_addr=_clean_header(account.email_address),
+        recipients=[_clean_header(r) for r in envelope if _clean_header(r)],
         rfc_message_id=msg_id,
     )
 
