@@ -11,6 +11,7 @@ import type {
   OpenSearchCompanyHit,
   OpenSearchContactHit,
   OpenSearchStatus,
+  CampaignReply,
   OutreachAnalytics,
   OutreachAuditLog,
   OutreachCampaign,
@@ -312,6 +313,10 @@ export const outreachApi = {
     ),
   listCampaignRecipients: (id: number) =>
     apiFetch<OutreachRecipient[]>(`/api/v1/outreach/campaigns/${id}/recipients`),
+  listCampaignReplies: (id: number, params?: { limit?: number; offset?: number }) =>
+    apiFetch<CampaignReply[]>(
+      `/api/v1/outreach/campaigns/${id}/replies${qs(params || {})}`
+    ),
   listMessages: (params?: { campaign_id?: number; status?: string }) =>
     apiFetch<OutreachMessage[]>(`/api/v1/outreach/messages${qs(params || {})}`),
   editMessage: (id: number, body: { subject?: string; body_text?: string }) =>

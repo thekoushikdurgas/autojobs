@@ -293,6 +293,31 @@ class OutreachRecipientResponse(BaseModel):
     cooldown_until: datetime | None
 
 
+class CampaignReplyResponse(BaseModel):
+    """Inbound email linked to a campaign recipient thread (reply / bounce / OOO)."""
+
+    id: int
+    campaign_id: int
+    thread_id: int
+    direction: str
+    from_email: str
+    from_name: str | None = None
+    subject: str
+    snippet: str
+    body_text: str
+    sent_at: datetime | None = None
+    received_at: datetime | None = None
+    is_bounce: bool = False
+    is_auto_reply: bool = False
+    classification_status: str
+    email_category: str | None = None
+    recipient_id: int | None = None
+    recipient_email: str = ""
+    recipient_name: str = ""
+    company_name: str | None = None
+    job_title_snapshot: str | None = None
+
+
 class OutreachMessageResponse(BaseModel):
     id: int
     campaign_id: int

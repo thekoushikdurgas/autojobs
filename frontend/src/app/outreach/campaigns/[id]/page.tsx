@@ -40,6 +40,7 @@ import { formatIST } from "@/lib/format";
 import { outreachApi } from "@/lib/outreach-api";
 import { sortRows, toggleSort, type SortState } from "@/lib/table";
 import type {
+  CampaignReply,
   OutreachAuditLog,
   OutreachCampaign,
   OutreachCampaignRun,
@@ -57,15 +58,17 @@ export default function CampaignDetailPage() {
   const [matches, setMatches] = useState<ReferralCampaignJobMatch[]>([]);
   const [recipients, setRecipients] = useState<OutreachRecipient[]>([]);
   const [messages, setMessages] = useState<OutreachMessage[]>([]);
+  const [replies, setReplies] = useState<CampaignReply[]>([]);
   const [runs, setRuns] = useState<OutreachCampaignRun[]>([]);
   const [audit, setAudit] = useState<OutreachAuditLog[]>([]);
   const [outcomes, setOutcomes] = useState<OutreachOutcome[]>([]);
 
-  const [tab, setTab] = useState<"queue" | "jobs" | "recipients" | "audit">("queue");
+  const [tab, setTab] = useState<"queue" | "replies" | "jobs" | "recipients" | "audit">("queue");
   const [editingMsgId, setEditingMsgId] = useState<number | null>(null);
   const [editSubject, setEditSubject] = useState("");
   const [editBody, setEditBody] = useState("");
   const [previewMsg, setPreviewMsg] = useState<OutreachMessage | null>(null);
+  const [previewReply, setPreviewReply] = useState<CampaignReply | null>(null);
 
   const [outcomeRecipientId, setOutcomeRecipientId] = useState<string>("");
   const [outcomeType, setOutcomeType] = useState("referral_submitted");
@@ -85,15 +88,17 @@ export default function CampaignDetailPage() {
 
   const load = useCallback(async () => {
     if (!Number.isFinite(campaignId)) return;
-    const [cRes, mRes, recsRes, msgsRes, rnsRes, audRes, outsRes] = await Promise.allSettled([
-      outreachApi.getCampaign(campaignId),
-      outreachApi.listCampaignMatches(campaignId),
-      outreachApi.listCampaignRecipients(campaignId),
-      outreachApi.listMessages({ campaign_id: campaignId }),
-      outreachApi.listRuns(campaignId),
-      outreachApi.listAudit(campaignId),
-      outreachApi.listOutcomes(campaignId),
-    ]);
+    const [cRes, mRes, recsRes, msgsRes, repliesRes, rnsRes, audRes, outsRes] =
+      await Promise.allSettled([
+        outreachApi.getCampaign(campaignId),
+        outreachApi.listCampaignMatches(campaignId),
+        outreachApi.listCampaignRecipients(campaignId),
+        outreachApi.listMessages({ campaign_id: campaignId }),
+        outreachApi.listCampaignReplies(campaignId),
+        outreachApi.listRuns(campaignId),
+        outreachApi.listAudit(campaignId),
+        outreachApi.listOutcomes(campaignId),
+      ]);
 
     const failedSections: string[] = [];
     if (cRes.status === "fulfilled") setCampaign(cRes.value);
@@ -108,6 +113,10 @@ export default function CampaignDetailPage() {
     if (msgsRes.status === "fulfilled") setMessages(msgsRes.value);
     else failedSections.push("messages");
 
+    if (repliesRes.status === "fulfilled") {
+      setReplies(Array.isArray(repliesRes.value) ? repliesRes.value : []);
+    } else failedSections.push("replies");
+
     if (rnsRes.status === "fulfilled") setRuns(rnsRes.value);
     else failedSections.push("runs");
 
@@ -118,7 +127,7 @@ export default function CampaignDetailPage() {
     else failedSections.push("outcomes");
 
     if (failedSections.length > 0) {
-      const firstErr = [cRes, mRes, recsRes, msgsRes, rnsRes, audRes, outsRes].find(
+      const firstErr = [cRes, mRes, recsRes, msgsRes, repliesRes, rnsRes, audRes, outsRes].find(
         (r): r is PromiseRejectedResult => r.status === "rejected"
       );
       const detail =
@@ -373,6 +382,7 @@ export default function CampaignDetailPage() {
             onChange={setTab}
             items={[
               { key: "queue", label: `Messages & Approvals (${messages.length})` },
+              { key: "replies", label: `Replies (${replies.length})` },
               { key: "jobs", label: `Qualifying Jobs (${matches.length})` },
               { key: "recipients", label: `Recipients & Outcomes (${recipients.length})` },
               { key: "audit", label: `Runs & Audit (${runs.length})` },
@@ -591,6 +601,83 @@ export default function CampaignDetailPage() {
                             </div>
                           </div>
                         )}
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            </Card>
+          )}
+
+          {/* Tab: Inbound Replies */}
+          {tab === "replies" && (
+            <Card>
+              <CardHeader
+                title="Inbound Replies"
+                description="Replies, bounces, and auto-replies synced onto this campaign’s outreach threads"
+              />
+              <div className="divide-y divide-[var(--border)]">
+                {replies.length === 0 ? (
+                  <EmptyState
+                    title="No replies yet"
+                    description="When recipients respond on tracked threads, their inbound mail appears here with intent classification."
+                  />
+                ) : (
+                  replies.map((r) => {
+                    const intentLabel = r.is_bounce
+                      ? "bounce"
+                      : r.is_auto_reply
+                        ? "auto_reply"
+                        : r.classification_status || "unclear";
+                    return (
+                      <div key={r.id} className="p-5 space-y-3">
+                        <div className="flex flex-wrap items-start justify-between gap-3">
+                          <div className="space-y-1 min-w-0">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="font-semibold text-sm text-[var(--ink)]">
+                                From: {r.from_name || r.from_email}
+                              </span>
+                              <span className="font-mono text-xs text-[var(--ink-muted)]">
+                                &lt;{r.from_email}&gt;
+                              </span>
+                              <StatusPill status={intentLabel} />
+                              {r.recipient_email && (
+                                <span className="px-2 py-0.5 rounded bg-[var(--surface-subtle)] text-[11px] font-mono text-[var(--ink-secondary)]">
+                                  Thread: {r.recipient_name || r.recipient_email}
+                                </span>
+                              )}
+                            </div>
+                            <div className="text-sm text-[var(--ink)] font-medium truncate">
+                              {r.subject || "(no subject)"}
+                            </div>
+                            {r.snippet && (
+                              <div className="text-xs text-[var(--ink-secondary)] line-clamp-2">
+                                {r.snippet}
+                              </div>
+                            )}
+                            {r.job_title_snapshot && (
+                              <div className="text-xs text-[var(--ink-secondary)]">
+                                Role: <strong>{r.job_title_snapshot}</strong> (
+                                {r.company_name || "—"})
+                              </div>
+                            )}
+                            <div className="text-[11px] text-[var(--ink-muted)] tabular-nums">
+                              {formatIST(r.sent_at || r.received_at)}
+                            </div>
+                          </div>
+                          <div className="flex flex-wrap items-center gap-2 shrink-0">
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="secondary"
+                              onClick={() => setPreviewReply(r)}
+                              aria-label={`Preview reply from ${r.from_name || r.from_email}`}
+                            >
+                              <Eye className="w-3.5 h-3.5" aria-hidden="true" />
+                              Preview
+                            </Button>
+                          </div>
+                        </div>
                       </div>
                     );
                   })
@@ -961,6 +1048,79 @@ export default function CampaignDetailPage() {
           )}
         </div>
       )}
+
+      <Drawer
+        open={previewReply !== null}
+        onClose={() => setPreviewReply(null)}
+        title="Inbound reply preview"
+        description={
+          previewReply
+            ? `From: ${previewReply.from_name || previewReply.from_email}`
+            : undefined
+        }
+        maxWidth="max-w-lg"
+      >
+        {previewReply && (
+          <div className="p-5 space-y-4 text-sm">
+            <div className="space-y-1 text-xs text-[var(--ink-muted)]">
+              <div>
+                From:{" "}
+                <span className="text-[var(--ink)]">
+                  {previewReply.from_name || previewReply.from_email}
+                </span>{" "}
+                <span className="font-mono">&lt;{previewReply.from_email}&gt;</span>
+              </div>
+              {previewReply.recipient_email && (
+                <div>
+                  Campaign contact:{" "}
+                  <span className="text-[var(--ink)]">
+                    {previewReply.recipient_name || previewReply.recipient_email}
+                  </span>
+                </div>
+              )}
+              {previewReply.job_title_snapshot && (
+                <div>
+                  Role:{" "}
+                  <strong className="text-[var(--ink-secondary)]">
+                    {previewReply.job_title_snapshot}
+                  </strong>{" "}
+                  ({previewReply.company_name || "—"})
+                </div>
+              )}
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                <StatusPill
+                  status={
+                    previewReply.is_bounce
+                      ? "bounce"
+                      : previewReply.is_auto_reply
+                        ? "auto_reply"
+                        : previewReply.classification_status || "unclear"
+                  }
+                />
+                <span className="tabular-nums">
+                  {formatIST(previewReply.sent_at || previewReply.received_at)}
+                </span>
+              </div>
+            </div>
+            <div>
+              <div className="text-[11px] uppercase tracking-wide text-[var(--ink-muted)] mb-1">
+                Subject
+              </div>
+              <div className="font-medium text-[var(--ink)]">
+                {previewReply.subject || "(no subject)"}
+              </div>
+            </div>
+            <div>
+              <div className="text-[11px] uppercase tracking-wide text-[var(--ink-muted)] mb-1">
+                Body
+              </div>
+              <pre className="whitespace-pre-wrap text-sm text-[var(--ink-secondary)] leading-relaxed font-sans">
+                {previewReply.body_text || previewReply.snippet || "(empty)"}
+              </pre>
+            </div>
+          </div>
+        )}
+      </Drawer>
 
       <Drawer
         open={previewMsg !== null}

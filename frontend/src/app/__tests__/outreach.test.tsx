@@ -272,6 +272,7 @@ describe("Outreach UI workflows", () => {
       if (path === "/api/v1/outreach/campaigns/7") return MOCK_CAMPAIGN;
       if (path === "/api/v1/outreach/campaigns/7/matches") return [];
       if (path === "/api/v1/outreach/campaigns/7/recipients") return [];
+      if (path === "/api/v1/outreach/campaigns/7/replies") return [];
       if (path.startsWith("/api/v1/outreach/messages?") || path === "/api/v1/outreach/messages") {
         return [
           {
@@ -405,6 +406,7 @@ describe("Outreach UI workflows", () => {
       if (path === "/api/v1/outreach/campaigns/7") return MOCK_CAMPAIGN;
       if (path === "/api/v1/outreach/campaigns/7/matches") return [];
       if (path === "/api/v1/outreach/campaigns/7/recipients") return [];
+      if (path === "/api/v1/outreach/campaigns/7/replies") return [];
       if (path.startsWith("/api/v1/outreach/messages?") || path === "/api/v1/outreach/messages") {
         return messages;
       }
@@ -1064,6 +1066,7 @@ describe("Outreach UI workflows", () => {
           },
         ];
       }
+      if (path === "/api/v1/outreach/campaigns/7/replies") return [];
       if (path.startsWith("/api/v1/outreach/messages")) return [];
       if (path.startsWith("/api/v1/outreach/campaigns/7/runs")) return [];
       if (path.startsWith("/api/v1/outreach/campaigns/7/audit")) return [];
@@ -1074,5 +1077,56 @@ describe("Outreach UI workflows", () => {
     render(<CampaignDetailPage />);
     expect(await screen.findByText("Nvidia 30d Referrals")).toBeInTheDocument();
     expect(screen.getByText(/job matches could not be refreshed/i)).toBeInTheDocument();
+  });
+
+  it("CampaignDetailPage Replies tab lists inbound reply mails with preview", async () => {
+    const user = userEvent.setup();
+    mockedApiFetch.mockImplementation(async (path: string) => {
+      if (path === "/api/v1/auth/me") return MOCK_USER;
+      if (path === "/api/v1/outreach/campaigns/7") return MOCK_CAMPAIGN;
+      if (path === "/api/v1/outreach/campaigns/7/matches") return [];
+      if (path === "/api/v1/outreach/campaigns/7/recipients") return [];
+      if (path === "/api/v1/outreach/campaigns/7/replies") {
+        return [
+          {
+            id: 501,
+            campaign_id: 7,
+            thread_id: 88,
+            direction: "inbound",
+            from_email: "eng@nvidia.com",
+            from_name: "Arjun",
+            subject: "Re: Referral inquiry",
+            snippet: "Happy to refer you — send your resume.",
+            body_text: "Happy to refer you — send your resume.\n\nThanks,\nArjun",
+            sent_at: "2026-12-10T09:00:00Z",
+            received_at: "2026-12-10T09:00:05Z",
+            is_bounce: false,
+            is_auto_reply: false,
+            classification_status: "referral_offered",
+            email_category: "outreach_reply",
+            recipient_id: 12,
+            recipient_email: "eng@nvidia.com",
+            recipient_name: "Arjun",
+            company_name: "Nvidia",
+            job_title_snapshot: "Staff Systems Engineer",
+          },
+        ];
+      }
+      if (path.startsWith("/api/v1/outreach/messages")) return [];
+      if (path.startsWith("/api/v1/outreach/runs")) return [];
+      if (path.startsWith("/api/v1/outreach/audit")) return [];
+      if (path.startsWith("/api/v1/outreach/campaigns/7/outcomes")) return [];
+      return {};
+    });
+
+    render(<CampaignDetailPage />);
+    expect(await screen.findByRole("button", { name: /Replies \(1\)/i })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /Replies \(1\)/i }));
+    expect(await screen.findByText(/From: Arjun/i)).toBeInTheDocument();
+    expect(screen.getByText("Re: Referral inquiry")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /Preview reply from Arjun/i }));
+    const drawer = await screen.findByRole("dialog");
+    expect(within(drawer).getByRole("heading", { name: "Inbound reply preview" })).toBeInTheDocument();
+    expect(within(drawer).getByText(/Happy to refer you/i)).toBeInTheDocument();
   });
 });

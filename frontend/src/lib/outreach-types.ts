@@ -317,6 +317,29 @@ export interface OutreachMessage {
   created_at: string;
 }
 
+export interface CampaignReply {
+  id: number;
+  campaign_id: number;
+  thread_id: number;
+  direction: string;
+  from_email: string;
+  from_name: string | null;
+  subject: string;
+  snippet: string;
+  body_text: string;
+  sent_at: string | null;
+  received_at: string | null;
+  is_bounce: boolean;
+  is_auto_reply: boolean;
+  classification_status: string;
+  email_category: string | null;
+  recipient_id: number | null;
+  recipient_email: string;
+  recipient_name: string;
+  company_name: string | null;
+  job_title_snapshot: string | null;
+}
+
 export interface OutreachFollowup {
   id: number;
   campaign_id: number;

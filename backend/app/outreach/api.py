@@ -16,7 +16,7 @@ from app.config import settings as env_settings
 from app.database import get_db
 from app.mail.adapters import MailProviderAdapter
 from app.mail.api import get_mail_adapter
-from app.mail.models import EmailAccount, EmailJobAssociation
+from app.mail.models import EmailAccount, EmailJobAssociation, EmailMessage
 from app.models.auth import User
 from app.models.base import utcnow
 from app.models.company import Company
@@ -79,6 +79,7 @@ from app.outreach.schemas import (
     AuthorizeAutoSendRequest,
     CampaignCreate,
     CampaignPatch,
+    CampaignReplyResponse,
     CampaignResponse,
     ContactBulkDecisionRequest,
     ContactBulkRequest,
@@ -1498,6 +1499,104 @@ async def list_campaign_recipients(
         )
         for r in rows
     ]
+
+
+@router.get("/campaigns/{campaign_id}/replies", response_model=list[CampaignReplyResponse])
+async def list_campaign_replies(
+    campaign_id: int,
+    limit: int = Query(default=100, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> list[CampaignReplyResponse]:
+    """Inbound emails on threads tied to this campaign's recipients."""
+    camp = await _get_owned_campaign(db, campaign_id, user.id)
+    recipients = (
+        await db.execute(
+            select(OutreachRecipient).where(
+                OutreachRecipient.campaign_id == camp.id,
+                OutreachRecipient.owner_id == user.id,
+                OutreachRecipient.email_thread_id.is_not(None),
+            )
+        )
+    ).scalars().all()
+    if not recipients:
+        return []
+
+    thread_to_rec: dict[int, OutreachRecipient] = {}
+    for rec in recipients:
+        tid = rec.email_thread_id
+        if tid is not None and tid not in thread_to_rec:
+            thread_to_rec[tid] = rec
+
+    thread_ids = list(thread_to_rec.keys())
+    inbound = (
+        await db.execute(
+            select(EmailMessage)
+            .where(
+                EmailMessage.owner_id == user.id,
+                EmailMessage.thread_id.in_(thread_ids),
+                or_(
+                    EmailMessage.direction == "inbound",
+                    EmailMessage.is_bounce.is_(True),
+                    EmailMessage.is_auto_reply.is_(True),
+                ),
+            )
+            .order_by(desc(EmailMessage.sent_at), desc(EmailMessage.id))
+            .offset(offset)
+            .limit(limit)
+        )
+    ).scalars().all()
+    if not inbound:
+        return []
+
+    contact_ids = {r.contact_id for r in thread_to_rec.values()}
+    company_ids = {r.company_id for r in thread_to_rec.values() if r.company_id}
+    contact_names: dict[int, str] = {}
+    if contact_ids:
+        for cid, fname in (
+            await db.execute(select(Contact.id, Contact.full_name).where(Contact.id.in_(contact_ids)))
+        ).all():
+            contact_names[cid] = fname
+    company_names: dict[int, str] = {}
+    if company_ids:
+        for cid, cname in (
+            await db.execute(select(Company.id, Company.name).where(Company.id.in_(company_ids)))
+        ).all():
+            company_names[cid] = cname
+
+    items: list[CampaignReplyResponse] = []
+    for msg in inbound:
+        rec = thread_to_rec.get(msg.thread_id)
+        items.append(
+            CampaignReplyResponse(
+                id=msg.id,
+                campaign_id=camp.id,
+                thread_id=msg.thread_id,
+                direction=msg.direction,
+                from_email=msg.from_email,
+                from_name=msg.from_name,
+                subject=msg.subject or "",
+                snippet=msg.snippet or "",
+                body_text=msg.body_text or "",
+                sent_at=msg.sent_at,
+                received_at=msg.received_at,
+                is_bounce=bool(msg.is_bounce),
+                is_auto_reply=bool(msg.is_auto_reply),
+                classification_status=msg.classification_status or "unclear",
+                email_category=msg.email_category,
+                recipient_id=rec.id if rec else None,
+                recipient_email=rec.normalized_email if rec else "",
+                recipient_name=(contact_names.get(rec.contact_id, "") if rec else ""),
+                company_name=(
+                    company_names.get(rec.company_id)
+                    if rec and rec.company_id is not None
+                    else None
+                ),
+                job_title_snapshot=rec.selected_job_title_snapshot if rec else None,
+            )
+        )
+    return items
 
 
 # ---------------- Messages & Approvals ----------------
