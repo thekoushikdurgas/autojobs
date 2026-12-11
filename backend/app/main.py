@@ -194,11 +194,9 @@ async def builtin_timeout_handler(request: Request, exc: TimeoutError) -> Respon
 
 
 try:
-    from sqlalchemy.exc import (
-        InterfaceError as SAInterfaceError,
-        OperationalError as SAOperationalError,
-        TimeoutError as SATimeoutError,
-    )
+    from sqlalchemy.exc import InterfaceError as SAInterfaceError
+    from sqlalchemy.exc import OperationalError as SAOperationalError
+    from sqlalchemy.exc import TimeoutError as SATimeoutError
 except ImportError:  # pragma: no cover
     SAInterfaceError = None  # type: ignore[misc, assignment]
     SAOperationalError = None  # type: ignore[misc, assignment]

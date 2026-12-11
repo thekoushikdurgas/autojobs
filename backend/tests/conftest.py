@@ -71,8 +71,9 @@ async def api_client(db_session: AsyncSession) -> AsyncGenerator[AsyncClient, No
 
     # Auth/overview open short-lived sessions via AsyncSessionLocal (not Depends(get_db)).
     # Point that factory at the same in-memory test session so tables resolve.
-    import app.database as database_module
     from contextlib import asynccontextmanager
+
+    import app.database as database_module
 
     @asynccontextmanager
     async def _shared_session_factory():

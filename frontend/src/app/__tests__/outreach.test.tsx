@@ -515,14 +515,15 @@ describe("Outreach UI workflows", () => {
         return accounts;
       }
       if (path === "/api/v1/email/accounts/42" && init?.method === "PATCH") {
-        patchedBody = JSON.parse(String(init.body));
+        const body = JSON.parse(String(init.body)) as Record<string, unknown>;
+        patchedBody = body;
         const updated = {
           ...accounts[0],
-          ...patchedBody,
+          ...body,
           display_name:
-            patchedBody.display_name === undefined
+            body.display_name === undefined
               ? accounts[0].display_name
-              : patchedBody.display_name,
+              : body.display_name,
           updated_at: "2026-12-11T10:00:00Z",
         };
         delete (updated as { app_password?: string }).app_password;

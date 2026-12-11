@@ -60,3 +60,12 @@ line-length = 100
 [tool.ruff.lint]
 select = ["E4", "E7", "E9", "F", "I", "N", "T20"]
 ignore = ["N818"]
+
+[tool.ruff.lint.per-file-ignores]
+# Bench/CLI scripts intentionally print results.
+"scripts/**" = ["T201"]
+# models.* must import before mail.* to avoid circular import via models.__init__.
+"app/outreach/ai_ark_service.py" = ["I001"]
+"app/outreach/revauto_service.py" = ["I001"]
+"scripts/pull_ai_ark_contacts.py" = ["I001"]
+"scripts/pull_revauto_contacts.py" = ["I001"]
