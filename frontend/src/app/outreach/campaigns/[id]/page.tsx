@@ -50,6 +50,40 @@ import type {
   ReferralCampaignJobMatch,
 } from "@/lib/outreach-types";
 
+const QUEUE_STATUS_LABELS: Record<string, string> = {
+  draft: "Draft",
+  needs_approval: "Needs approval",
+  blocked: "Blocked",
+  approved: "Approved",
+  queued: "Queued",
+  retry_pending: "Retry pending",
+  sending: "Sending",
+  sent: "Sent",
+  failed: "Failed",
+  cancelled: "Cancelled",
+};
+
+const REPLY_INTENT_LABELS: Record<string, string> = {
+  bounce: "Bounce",
+  auto_reply: "Auto-reply / OOO",
+  positive: "Positive",
+  referral_offered: "Referral offered",
+  info_requested: "Info requested",
+  redirect: "Redirect",
+  no_opportunity: "No opportunity",
+  rejection: "Rejection",
+  objection: "Objection",
+  unsubscribe: "Unsubscribe",
+  ooo: "Out of office",
+  unclear: "Unclear",
+};
+
+function replyIntentKey(r: CampaignReply): string {
+  if (r.is_bounce) return "bounce";
+  if (r.is_auto_reply) return "auto_reply";
+  return (r.classification_status || "unclear").toLowerCase();
+}
+
 export default function CampaignDetailPage() {
   const params = useParams<{ id: string }>();
   const campaignId = Number(params?.id);
@@ -64,6 +98,8 @@ export default function CampaignDetailPage() {
   const [outcomes, setOutcomes] = useState<OutreachOutcome[]>([]);
 
   const [tab, setTab] = useState<"queue" | "replies" | "jobs" | "recipients" | "audit">("queue");
+  const [queueStatusFilter, setQueueStatusFilter] = useState<string>("");
+  const [replyIntentFilter, setReplyIntentFilter] = useState<string>("");
   const [editingMsgId, setEditingMsgId] = useState<number | null>(null);
   const [editSubject, setEditSubject] = useState("");
   const [editBody, setEditBody] = useState("");
@@ -163,13 +199,31 @@ export default function CampaignDetailPage() {
     }
   }
 
-  // Match backend approve-batch / send-batch eligible statuses.
-  const approvableMessages = messages.filter((m) =>
+  const queueStatusCounts = messages.reduce<Record<string, number>>((acc, m) => {
+    const key = m.status || "unknown";
+    acc[key] = (acc[key] || 0) + 1;
+    return acc;
+  }, {});
+  const filteredMessages = queueStatusFilter
+    ? messages.filter((m) => m.status === queueStatusFilter)
+    : messages;
+
+  // Match backend approve-batch / send-batch eligible statuses (scoped to visible filter).
+  const approvableMessages = filteredMessages.filter((m) =>
     ["draft", "needs_approval", "blocked"].includes(m.status)
   );
-  const sendableMessages = messages.filter((m) =>
+  const sendableMessages = filteredMessages.filter((m) =>
     ["approved", "queued", "retry_pending"].includes(m.status)
   );
+
+  const replyIntentCounts = replies.reduce<Record<string, number>>((acc, r) => {
+    const key = replyIntentKey(r);
+    acc[key] = (acc[key] || 0) + 1;
+    return acc;
+  }, {});
+  const filteredReplies = replyIntentFilter
+    ? replies.filter((r) => replyIntentKey(r) === replyIntentFilter)
+    : replies;
 
   const lifetimeDays = campaign?.campaign_lifetime_days || 30;
   let elapsedDays = 0;
@@ -396,40 +450,54 @@ export default function CampaignDetailPage() {
                 title="Message Approval & Delivery Queue"
                 description="Review, edit, approve, or deliver each draft through the pre-send policy & suppression gate"
                 action={
-                  (approvableMessages.length > 0 || sendableMessages.length > 0) && (
-                    <div className="flex flex-wrap items-center gap-2">
-                      {approvableMessages.length > 0 && (
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="secondary"
-                          disabled={busy}
-                          onClick={() =>
-                            void runAction(
-                              () =>
-                                outreachApi.approveBatch(approvableMessages.map((m) => m.id)),
-                              `Approved ${approvableMessages.length} draft${approvableMessages.length === 1 ? "" : "s"}.`
-                            )
-                          }
-                        >
-                          <CheckCheck className="w-3.5 h-3.5" aria-hidden="true" />
-                          Approve all ({approvableMessages.length})
-                        </Button>
-                      )}
-                      {sendableMessages.length > 0 && (
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="primary"
-                          disabled={busy}
-                          onClick={() => setConfirmSendAll(true)}
-                        >
-                          <Send className="w-3.5 h-3.5" aria-hidden="true" />
-                          Send all ({sendableMessages.length})
-                        </Button>
-                      )}
-                    </div>
-                  )
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Select
+                      aria-label="Filter message status"
+                      value={queueStatusFilter}
+                      onChange={(e) => setQueueStatusFilter(e.target.value)}
+                      className="w-52 h-9 text-xs"
+                    >
+                      <option value="">All statuses ({messages.length})</option>
+                      {Object.keys(queueStatusCounts)
+                        .sort((a, b) => a.localeCompare(b))
+                        .map((status) => (
+                          <option key={status} value={status}>
+                            {QUEUE_STATUS_LABELS[status] || status.replaceAll("_", " ")} (
+                            {queueStatusCounts[status]})
+                          </option>
+                        ))}
+                    </Select>
+                    {approvableMessages.length > 0 && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="secondary"
+                        disabled={busy}
+                        onClick={() =>
+                          void runAction(
+                            () =>
+                              outreachApi.approveBatch(approvableMessages.map((m) => m.id)),
+                            `Approved ${approvableMessages.length} draft${approvableMessages.length === 1 ? "" : "s"}.`
+                          )
+                        }
+                      >
+                        <CheckCheck className="w-3.5 h-3.5" aria-hidden="true" />
+                        Approve all ({approvableMessages.length})
+                      </Button>
+                    )}
+                    {sendableMessages.length > 0 && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="primary"
+                        disabled={busy}
+                        onClick={() => setConfirmSendAll(true)}
+                      >
+                        <Send className="w-3.5 h-3.5" aria-hidden="true" />
+                        Send all ({sendableMessages.length})
+                      </Button>
+                    )}
+                  </div>
                 }
               />
               <div className="divide-y divide-[var(--border)]">
@@ -438,8 +506,13 @@ export default function CampaignDetailPage() {
                     title="No messages drafted yet"
                     description="Activate the campaign and click Run Discovery Now to match qualifying jobs with verified contacts."
                   />
+                ) : filteredMessages.length === 0 ? (
+                  <EmptyState
+                    title="No messages match this filter"
+                    description="Choose another status, or clear the filter to see the full queue."
+                  />
                 ) : (
-                  messages.map((m) => {
+                  filteredMessages.map((m) => {
                     const isEditing = editingMsgId === m.id;
                     return (
                       <div key={m.id} className="p-5 space-y-3">
@@ -615,6 +688,26 @@ export default function CampaignDetailPage() {
               <CardHeader
                 title="Inbound Replies"
                 description="Replies, bounces, and auto-replies synced onto this campaign’s outreach threads"
+                action={
+                  replies.length > 0 ? (
+                    <Select
+                      aria-label="Filter reply intent"
+                      value={replyIntentFilter}
+                      onChange={(e) => setReplyIntentFilter(e.target.value)}
+                      className="w-52 h-9 text-xs"
+                    >
+                      <option value="">All intents ({replies.length})</option>
+                      {Object.keys(replyIntentCounts)
+                        .sort((a, b) => a.localeCompare(b))
+                        .map((intent) => (
+                          <option key={intent} value={intent}>
+                            {REPLY_INTENT_LABELS[intent] || intent.replaceAll("_", " ")} (
+                            {replyIntentCounts[intent]})
+                          </option>
+                        ))}
+                    </Select>
+                  ) : undefined
+                }
               />
               <div className="divide-y divide-[var(--border)]">
                 {replies.length === 0 ? (
@@ -622,13 +715,14 @@ export default function CampaignDetailPage() {
                     title="No replies yet"
                     description="When recipients respond on tracked threads, their inbound mail appears here with intent classification."
                   />
+                ) : filteredReplies.length === 0 ? (
+                  <EmptyState
+                    title="No replies match this filter"
+                    description="Choose another intent, or clear the filter to see every inbound reply."
+                  />
                 ) : (
-                  replies.map((r) => {
-                    const intentLabel = r.is_bounce
-                      ? "bounce"
-                      : r.is_auto_reply
-                        ? "auto_reply"
-                        : r.classification_status || "unclear";
+                  filteredReplies.map((r) => {
+                    const intentLabel = replyIntentKey(r);
                     return (
                       <div key={r.id} className="p-5 space-y-3">
                         <div className="flex flex-wrap items-start justify-between gap-3">

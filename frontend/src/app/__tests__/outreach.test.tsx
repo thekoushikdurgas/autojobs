@@ -1110,6 +1110,28 @@ describe("Outreach UI workflows", () => {
             company_name: "Nvidia",
             job_title_snapshot: "Staff Systems Engineer",
           },
+          {
+            id: 502,
+            campaign_id: 7,
+            thread_id: 89,
+            direction: "inbound",
+            from_email: "mailer-daemon@google.com",
+            from_name: null,
+            subject: "Delivery Status Notification",
+            snippet: "Address not found",
+            body_text: "550 5.1.1 The email account does not exist.",
+            sent_at: "2026-12-10T10:00:00Z",
+            received_at: "2026-12-10T10:00:05Z",
+            is_bounce: true,
+            is_auto_reply: false,
+            classification_status: "bounce",
+            email_category: "bounce",
+            recipient_id: 13,
+            recipient_email: "gone@nvidia.com",
+            recipient_name: "Gone",
+            company_name: "Nvidia",
+            job_title_snapshot: null,
+          },
         ];
       }
       if (path.startsWith("/api/v1/outreach/messages")) return [];
@@ -1120,13 +1142,114 @@ describe("Outreach UI workflows", () => {
     });
 
     render(<CampaignDetailPage />);
-    expect(await screen.findByRole("button", { name: /Replies \(1\)/i })).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: /Replies \(1\)/i }));
+    expect(await screen.findByRole("button", { name: /Replies \(2\)/i })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /Replies \(2\)/i }));
     expect(await screen.findByText(/From: Arjun/i)).toBeInTheDocument();
     expect(screen.getByText("Re: Referral inquiry")).toBeInTheDocument();
+    expect(screen.getByText(/Delivery Status Notification/i)).toBeInTheDocument();
+
+    await user.selectOptions(screen.getByLabelText(/Filter reply intent/i), "referral_offered");
+    expect(screen.getByText(/From: Arjun/i)).toBeInTheDocument();
+    expect(screen.queryByText(/Delivery Status Notification/i)).not.toBeInTheDocument();
+
     await user.click(screen.getByRole("button", { name: /Preview reply from Arjun/i }));
     const drawer = await screen.findByRole("dialog");
     expect(within(drawer).getByRole("heading", { name: "Inbound reply preview" })).toBeInTheDocument();
     expect(within(drawer).getByText(/Happy to refer you/i)).toBeInTheDocument();
+  });
+
+  it("CampaignDetailPage message queue status filter scopes list and Approve all", async () => {
+    const user = userEvent.setup();
+    let lastApproveBody: unknown = null;
+    mockedApiFetch.mockImplementation(async (path: string, init?: RequestInit) => {
+      if (path === "/api/v1/auth/me") return MOCK_USER;
+      if (path === "/api/v1/outreach/campaigns/7") return MOCK_CAMPAIGN;
+      if (path === "/api/v1/outreach/campaigns/7/matches") return [];
+      if (path === "/api/v1/outreach/campaigns/7/recipients") return [];
+      if (path === "/api/v1/outreach/campaigns/7/replies") return [];
+      if (path.startsWith("/api/v1/outreach/messages?") || path === "/api/v1/outreach/messages") {
+        return [
+          {
+            id: 201,
+            campaign_id: 7,
+            recipient_id: 1,
+            recipient_email: "a@x.com",
+            recipient_name: "Alice",
+            company_name: "Nvidia",
+            email_account_id: 1,
+            email_thread_id: null,
+            email_message_id: null,
+            job_posting_id: 1,
+            job_title_snapshot: "Eng",
+            sequence_step: 0,
+            message_kind: "initial",
+            execution_mode: "manual_approval",
+            status: "needs_approval",
+            subject: "A",
+            body_text: "A body",
+            body_html: null,
+            fact_refs_json: [],
+            warnings_json: [],
+            approved_by_id: null,
+            approved_at: null,
+            sent_at: null,
+            error_message: null,
+            attempt_count: 0,
+            created_at: "2026-12-09T10:00:00Z",
+          },
+          {
+            id: 202,
+            campaign_id: 7,
+            recipient_id: 2,
+            recipient_email: "b@x.com",
+            recipient_name: "Bob",
+            company_name: "Nvidia",
+            email_account_id: 1,
+            email_thread_id: null,
+            email_message_id: null,
+            job_posting_id: 2,
+            job_title_snapshot: "Eng",
+            sequence_step: 0,
+            message_kind: "initial",
+            execution_mode: "manual_approval",
+            status: "sent",
+            subject: "B",
+            body_text: "B body",
+            body_html: null,
+            fact_refs_json: [],
+            warnings_json: [],
+            approved_by_id: 1,
+            approved_at: "2026-12-09T11:00:00Z",
+            sent_at: "2026-12-09T12:00:00Z",
+            error_message: null,
+            attempt_count: 1,
+            created_at: "2026-12-09T10:00:00Z",
+          },
+        ];
+      }
+      if (path === "/api/v1/outreach/messages/approve-batch" && init?.method === "POST") {
+        lastApproveBody = JSON.parse(String(init.body));
+        return { approved_count: 1, approved_ids: [201] };
+      }
+      if (path.startsWith("/api/v1/outreach/runs")) return [];
+      if (path.startsWith("/api/v1/outreach/audit")) return [];
+      if (path.startsWith("/api/v1/outreach/campaigns/7/outcomes")) return [];
+      return {};
+    });
+
+    render(<CampaignDetailPage />);
+    expect(await screen.findByText(/To: Alice/i)).toBeInTheDocument();
+    expect(screen.getByText(/To: Bob/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/Filter message status/i)).toBeInTheDocument();
+
+    await user.selectOptions(screen.getByLabelText(/Filter message status/i), "needs_approval");
+    expect(screen.getByText(/To: Alice/i)).toBeInTheDocument();
+    expect(screen.queryByText(/To: Bob/i)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Approve all \(1\)/i })).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /Approve all \(1\)/i }));
+    await waitFor(() => {
+      expect(lastApproveBody).toEqual({ message_ids: [201] });
+    });
   });
 });
