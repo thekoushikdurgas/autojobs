@@ -446,10 +446,18 @@ async def sync_email_account(
     try:
         folders = await active_adapter.discover_folders(cfg)
     except MailAuthenticationError as exc:
-        account.status = "auth_error"
-        account.last_error = redact_secrets(str(exc), extra_secrets=(cfg.secret,))
+        # Keep Active when SMTP still works; IMAP-only failures must not block sending.
+        account.last_error = (
+            "SMTP may still work; IMAP sync failed: "
+            + redact_secrets(str(exc), extra_secrets=(cfg.secret,))
+        )[:1000]
         await db.flush()
-        return {"status": "auth_error", "synced": 0, "skipped": 0, "error": account.last_error}
+        return {
+            "status": "imap_auth_error",
+            "synced": 0,
+            "skipped": 0,
+            "error": account.last_error,
+        }
     except Exception:
         folders = list(DEFAULT_SYNC_FOLDERS)
 
@@ -489,10 +497,16 @@ async def sync_email_account(
                 max_messages=max_messages_per_folder,
             )
         except MailAuthenticationError as exc:
-            account.status = "auth_error"
-            account.last_error = redact_secrets(str(exc), extra_secrets=(cfg.secret,))
+            account.last_error = (
+                "SMTP may still work; IMAP sync failed: "
+                + redact_secrets(str(exc), extra_secrets=(cfg.secret,))
+            )[:1000]
             await db.flush()
-            return {"status": "auth_error", "synced": total_synced, "error": account.last_error}
+            return {
+                "status": "imap_auth_error",
+                "synced": total_synced,
+                "error": account.last_error,
+            }
         except Exception as exc:
             safe_err = redact_secrets(str(exc), extra_secrets=(cfg.secret,))
             account.last_error = safe_err

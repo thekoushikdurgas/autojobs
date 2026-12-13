@@ -93,6 +93,23 @@ async def _user_account_emails(db: AsyncSession, owner_id: int) -> dict[int, str
     return {int(aid): str(addr) for aid, addr in rows}
 
 
+def _apply_connection_check(acct: EmailAccount, check: Any) -> None:
+    """SMTP success is enough to stay Active for outreach sending.
+
+    IMAP failures are recorded as warnings so inbox sync can be fixed without
+    blocking delivery when Gmail accepts the app password for SMTP only.
+    """
+    smtp_ok = bool(getattr(check, "smtp_ok", False))
+    imap_ok = bool(getattr(check, "imap_ok", False))
+    err = getattr(check, "error", None) or "Connection verification failed"
+    if smtp_ok:
+        acct.status = "active"
+        acct.last_error = None if imap_ok else f"SMTP OK; IMAP unavailable: {err}"[:1000]
+    else:
+        acct.status = "auth_error"
+        acct.last_error = err[:1000]
+
+
 def _account_to_response(acct: EmailAccount) -> EmailAccountResponse:
     return EmailAccountResponse(
         id=acct.id,
@@ -296,12 +313,9 @@ async def test_all_email_accounts(
                 }
             )
         else:
-            if check.ok:
-                acct.status = "active"
-                acct.last_error = None
+            _apply_connection_check(acct, check)
+            if check.smtp_ok:
                 ok_count += 1
-            else:
-                acct.last_error = check.error or "Connection verification failed"
             results.append(
                 {
                     "account_id": acct.id,
@@ -356,12 +370,7 @@ async def test_email_account(
     acct = await _get_owned_account(db, account_id, user.id)
     cfg = build_connection_config(acct)
     check = await adapter.test_connection(cfg)
-    if check.ok:
-        acct.status = "active"
-        acct.last_error = None
-    else:
-        acct.status = "auth_error"
-        acct.last_error = check.error or "Connection verification failed"
+    _apply_connection_check(acct, check)
     await db.flush()
     return {
         "ok": check.ok,
@@ -414,12 +423,8 @@ async def patch_email_account(
         acct.encrypted_credential = _encrypt_secret(clean_secret)
         cfg = build_connection_config(acct)
         check = await adapter.test_connection(cfg)
-        if check.ok:
-            acct.status = "active"
-            acct.last_error = None
-        else:
-            acct.status = "auth_error"
-            acct.last_error = check.error or "Connection verification failed"
+        _apply_connection_check(acct, check)
+        if not check.smtp_ok:
             await db.commit()
             raise HTTPException(status_code=400, detail=acct.last_error)
     await db.flush()

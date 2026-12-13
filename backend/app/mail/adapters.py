@@ -209,9 +209,13 @@ class GmailImapSmtpAdapter:
 
     async def test_connection(self, cfg: MailConnectionConfig) -> ConnectionCheckResult:
         def _run() -> ConnectionCheckResult:
+            # Probe IMAP and SMTP independently. Outreach sending only needs SMTP;
+            # a disabled/flaky IMAP must not hide a working send path.
             imap_ok = False
             smtp_ok = False
             folders: list[str] = []
+            errors: list[str] = []
+
             try:
                 imap = _open_imap(cfg, timeout_s=self.timeout_s)
                 try:
@@ -222,7 +226,10 @@ class GmailImapSmtpAdapter:
                         imap.logout()
                     except Exception:
                         pass
+            except Exception as exc:
+                errors.append(f"IMAP: {_scrub(exc, cfg.secret)}")
 
+            try:
                 smtp = _open_smtp(cfg, timeout_s=self.timeout_s)
                 try:
                     smtp_ok = True
@@ -231,18 +238,16 @@ class GmailImapSmtpAdapter:
                         smtp.quit()
                     except Exception:
                         pass
-
-                return ConnectionCheckResult(
-                    ok=True, imap_ok=imap_ok, smtp_ok=smtp_ok, folders=folders
-                )
             except Exception as exc:
-                return ConnectionCheckResult(
-                    ok=False,
-                    imap_ok=imap_ok,
-                    smtp_ok=smtp_ok,
-                    folders=folders,
-                    error=_scrub(exc, cfg.secret),
-                )
+                errors.append(f"SMTP: {_scrub(exc, cfg.secret)}")
+
+            return ConnectionCheckResult(
+                ok=imap_ok and smtp_ok,
+                imap_ok=imap_ok,
+                smtp_ok=smtp_ok,
+                folders=folders,
+                error="; ".join(errors) if errors else None,
+            )
 
         return await asyncio.to_thread(_run)
 

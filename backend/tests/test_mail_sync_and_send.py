@@ -25,6 +25,8 @@ from app.services.auth_service import ensure_admin_user
 class FakeMailAdapter:
     def __init__(self) -> None:
         self.fail_auth = False
+        self.fail_imap = False
+        self.fail_smtp = False
         self.fail_send_ambiguous = False
         self.reconcile_found = False
         self.sent_payloads: list[tuple[str, list[str], str]] = []
@@ -38,8 +40,19 @@ class FakeMailAdapter:
             return ConnectionCheckResult(
                 ok=False, imap_ok=False, smtp_ok=False, error=f"Auth failed for {cfg.email_address}"
             )
+        imap_ok = not self.fail_imap
+        smtp_ok = not self.fail_smtp
+        err_parts: list[str] = []
+        if self.fail_imap:
+            err_parts.append("IMAP: Auth failed")
+        if self.fail_smtp:
+            err_parts.append("SMTP: Auth failed")
         return ConnectionCheckResult(
-            ok=True, imap_ok=True, smtp_ok=True, folders=["INBOX", "[Gmail]/Sent Mail"]
+            ok=imap_ok and smtp_ok,
+            imap_ok=imap_ok,
+            smtp_ok=smtp_ok,
+            folders=["INBOX", "[Gmail]/Sent Mail"] if imap_ok else [],
+            error="; ".join(err_parts) if err_parts else None,
         )
 
     async def discover_folders(self, cfg: MailConnectionConfig) -> list[str]:

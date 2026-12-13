@@ -592,7 +592,22 @@ async def test_patch_email_account_imap_smtp_and_credential(api_client, db_sessi
             assert before.encrypted_credential != enc_before
             assert _decrypt_secret(before.encrypted_credential) == new_pwd
 
+            # SMTP-only success keeps Active so outreach can still send.
+            adapter.fail_imap = True
+            adapter.fail_smtp = False
+            adapter.fail_auth = False
+            smtp_only_pwd = "smtp only pass word"
+            smtp_only = await alice_client.patch(
+                f"/api/v1/email/accounts/{acct_id}",
+                json={"app_password": smtp_only_pwd},
+            )
+            assert smtp_only.status_code == 200, smtp_only.text
+            assert smtp_only.json()["status"] == "active"
+            assert smtp_only.json()["last_error"]
+            assert "IMAP" in (smtp_only.json()["last_error"] or "")
+
             adapter.fail_auth = True
+            adapter.fail_imap = False
             before.status = "auth_error"
             await db_session.commit()
             bad_pwd = "zzzz aaaa bbbb cccc"
@@ -611,6 +626,14 @@ async def test_patch_email_account_imap_smtp_and_credential(api_client, db_sessi
                 json={"status": "active"},
             )
             assert resume_res.status_code == 400, resume_res.text
+
+            # Restore a working credential so host-default assertions stay clean.
+            adapter.fail_auth = False
+            restore = await alice_client.patch(
+                f"/api/v1/email/accounts/{acct_id}",
+                json={"app_password": new_pwd},
+            )
+            assert restore.status_code == 200, restore.text
 
             # Empty host strips back to Gmail defaults
             host_res = await alice_client.patch(
