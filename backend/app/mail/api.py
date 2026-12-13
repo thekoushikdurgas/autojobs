@@ -379,6 +379,7 @@ async def patch_email_account(
     payload: EmailAccountPatch,
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
+    adapter: MailProviderAdapter = Depends(get_mail_adapter),
 ) -> EmailAccountResponse:
     acct = await _get_owned_account(db, account_id, user.id)
     if payload.display_name is not None:
@@ -390,10 +391,12 @@ async def patch_email_account(
     if payload.daily_send_limit is not None:
         acct.daily_send_limit = payload.daily_send_limit
     if payload.status is not None:
+        if payload.status == "active" and acct.status == "auth_error":
+            raise HTTPException(
+                status_code=400,
+                detail="Reconnect this Gmail with a valid app password before resuming. Resume cannot clear an auth error.",
+            )
         acct.status = payload.status
-    if payload.app_password is not None:
-        acct.encrypted_credential = _encrypt_secret(payload.app_password)
-        acct.last_error = None
     if payload.imap_host is not None:
         acct.imap_host = payload.imap_host.strip() or "imap.gmail.com"
     if payload.imap_port is not None:
@@ -404,6 +407,21 @@ async def patch_email_account(
         acct.smtp_port = payload.smtp_port
     if payload.use_tls is not None:
         acct.use_tls = payload.use_tls
+    if payload.app_password is not None:
+        clean_secret = payload.app_password.strip()
+        if not clean_secret:
+            raise HTTPException(status_code=400, detail="App password is required")
+        acct.encrypted_credential = _encrypt_secret(clean_secret)
+        cfg = build_connection_config(acct)
+        check = await adapter.test_connection(cfg)
+        if check.ok:
+            acct.status = "active"
+            acct.last_error = None
+        else:
+            acct.status = "auth_error"
+            acct.last_error = check.error or "Connection verification failed"
+            await db.commit()
+            raise HTTPException(status_code=400, detail=acct.last_error)
     await db.flush()
     return _account_to_response(acct)
 

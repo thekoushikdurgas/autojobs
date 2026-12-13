@@ -206,10 +206,27 @@ export function GmailAccountsCard() {
 
   async function handleTogglePause(acct: EmailAccount) {
     setBusyId(acct.id);
+    setBanner(null);
     try {
+      if (acct.status === "auth_error") {
+        const res = await mailApi.testAccount(acct.id);
+        setBanner({
+          tone: res.ok ? "ok" : "danger",
+          text: res.ok
+            ? `Verified ${acct.email_address}. Account is active again.`
+            : `Gmail still rejected ${acct.email_address}. Generate a new app password while signed into that mailbox, then Edit and save it.`,
+        });
+        await loadAccounts();
+        return;
+      }
       const nextStatus = acct.status === "active" ? "paused" : "active";
       await mailApi.patchAccount(acct.id, { status: nextStatus });
       await loadAccounts();
+    } catch (err) {
+      setBanner({
+        tone: "danger",
+        text: err instanceof ApiError ? err.message : "Failed to update account status.",
+      });
     } finally {
       setBusyId(null);
     }
@@ -277,8 +294,11 @@ export function GmailAccountsCard() {
       setEditAppPassword("");
       setShowEditSecret(false);
       setBanner({
-        tone: "ok",
-        text: `Updated ${updated.email_address} (IMAP/SMTP settings saved).`,
+        tone: updated.status === "auth_error" ? "danger" : "ok",
+        text:
+          trimmedPassword && updated.status === "active"
+            ? `Verified IMAP & SMTP for ${updated.email_address}. Account is active.`
+            : `Updated ${updated.email_address} (IMAP/SMTP settings saved).`,
       });
       await loadAccounts();
     } catch (err) {
@@ -416,7 +436,7 @@ export function GmailAccountsCard() {
                     disabled={busyId === acct.id}
                     onClick={() => handleTogglePause(acct)}
                   >
-                    {acct.status === "active" ? "Pause" : "Resume"}
+                    {acct.status === "active" ? "Pause" : acct.status === "auth_error" ? "Retest" : "Resume"}
                   </Button>
                   <Button
                     type="button"

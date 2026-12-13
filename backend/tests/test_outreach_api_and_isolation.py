@@ -586,10 +586,31 @@ async def test_patch_email_account_imap_smtp_and_credential(api_client, db_sessi
             )
             assert rot_res.status_code == 200, rot_res.text
             assert rot_res.json()["last_error"] is None
+            assert rot_res.json()["status"] == "active"
 
             await db_session.refresh(before)
             assert before.encrypted_credential != enc_before
             assert _decrypt_secret(before.encrypted_credential) == new_pwd
+
+            adapter.fail_auth = True
+            before.status = "auth_error"
+            await db_session.commit()
+            bad_pwd = "zzzz aaaa bbbb cccc"
+            bad_res = await alice_client.patch(
+                f"/api/v1/email/accounts/{acct_id}",
+                json={"app_password": bad_pwd},
+            )
+            assert bad_res.status_code == 400, bad_res.text
+            await db_session.refresh(before)
+            assert before.status == "auth_error"
+            assert before.last_error
+            assert _decrypt_secret(before.encrypted_credential) == bad_pwd
+
+            resume_res = await alice_client.patch(
+                f"/api/v1/email/accounts/{acct_id}",
+                json={"status": "active"},
+            )
+            assert resume_res.status_code == 400, resume_res.text
 
             # Empty host strips back to Gmail defaults
             host_res = await alice_client.patch(
