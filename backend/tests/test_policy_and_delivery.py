@@ -20,7 +20,10 @@ from app.outreach.campaign_service import (
     revoke_auto_send,
 )
 from app.outreach.contact_service import add_suppression, upsert_contact
-from app.outreach.delivery_service import deliver_outreach_message
+from app.outreach.delivery_service import (
+    deliver_outreach_message,
+    resurrect_transient_blocked_messages,
+)
 from app.outreach.models import OutreachMessage, OutreachRecipient, ReferralCampaignJobMatch
 from app.outreach.personalizer import generate_personalized_draft
 from app.outreach.policy_engine import (
@@ -30,8 +33,10 @@ from app.outreach.policy_engine import (
     OUTREACH_JOB_TOO_OLD,
     OUTREACH_MATCH_BELOW_THRESHOLD,
     OUTREACH_PROVIDER_QUOTA,
+    OUTREACH_SENDER_UNAVAILABLE,
     OutreachPolicyEngine,
     compute_payload_hash,
+    resolve_sender_account,
 )
 from app.outreach.reply_classifier import classify_reply
 from app.services.auth_service import ensure_admin_user
@@ -721,3 +726,132 @@ async def test_attach_tailored_pdf_blocks_when_missing_and_mime_strips_crlf(db_s
     assert res["status"] == "blocked"
     assert res["code"] == "TAILORED_PDF_NOT_READY"
     assert len(adapter.sent_messages) == 0
+
+
+@pytest.mark.asyncio
+async def test_resolve_sender_falls_back_when_preferred_gmail_has_auth_error(db_session):
+    user, _ = await ensure_admin_user(db_session, "failoveruser", "StrongPass123!")
+    adapter = FakeMailAdapter()
+    dead, _ = await connect_email_account(
+        db_session,
+        owner_id=user.id,
+        email_address="dead@gmail.com",
+        app_password="pass 1111 2222 3333",
+        adapter=adapter,
+    )
+    live, _ = await connect_email_account(
+        db_session,
+        owner_id=user.id,
+        email_address="live@gmail.com",
+        app_password="pass 4444 5555 6666",
+        adapter=adapter,
+    )
+    dead.status = "auth_error"
+    await db_session.flush()
+
+    sibling = await resolve_sender_account(
+        db_session,
+        owner_id=user.id,
+        preferred_account_id=dead.id,
+        allowed_account_ids=[dead.id, live.id],
+    )
+    assert sibling is not None
+    assert sibling.id == live.id
+
+    owner_fallback = await resolve_sender_account(
+        db_session,
+        owner_id=user.id,
+        preferred_account_id=dead.id,
+        allowed_account_ids=[dead.id],
+    )
+    assert owner_fallback is not None
+    assert owner_fallback.id == live.id
+
+
+@pytest.mark.asyncio
+async def test_delivery_failsover_from_auth_error_pin_and_resurrects_quota_blocks(db_session):
+    user, _ = await ensure_admin_user(db_session, "sendfailover", "StrongPass123!")
+    resume = await ensure_default_resume(db_session, owner_id=user.id)
+    adapter = FakeMailAdapter()
+    dead, _ = await connect_email_account(
+        db_session,
+        owner_id=user.id,
+        email_address="dead-send@gmail.com",
+        app_password="pass 1111 2222 3333",
+        adapter=adapter,
+    )
+    live, _ = await connect_email_account(
+        db_session,
+        owner_id=user.id,
+        email_address="live-send@gmail.com",
+        app_password="pass 4444 5555 6666",
+        adapter=adapter,
+    )
+    dead.status = "auth_error"
+    now = utcnow()
+    contact, _ = await upsert_contact(
+        db_session, owner_id=user.id, email="prospect@failover.test", full_name="Failover"
+    )
+    camp = await create_campaign(
+        db_session,
+        owner_id=user.id,
+        name="PinnedDeadMailbox",
+        sending_mode="manual_approval",
+        sender_email_account_id=dead.id,
+        resume_profile_id=resume.id,
+        attach_tailored_pdf=False,
+    )
+    await activate_campaign(db_session, camp, actor_user_id=user.id, now=now)
+    rec = OutreachRecipient(
+        owner_id=user.id,
+        campaign_id=camp.id,
+        contact_id=contact.id,
+        normalized_email="prospect@failover.test",
+        sender_email_account_id=dead.id,
+    )
+    db_session.add(rec)
+    await db_session.flush()
+    waiting = OutreachMessage(
+        owner_id=user.id,
+        campaign_id=camp.id,
+        recipient_id=rec.id,
+        email_account_id=dead.id,
+        execution_mode="manual_approval",
+        status="retry_pending",
+        subject="Retry me",
+        body_text="Should fail over to the live mailbox.",
+        approved_by_id=user.id,
+        approved_at=now,
+        payload_hash=compute_payload_hash("Retry me", "Should fail over to the live mailbox."),
+        error_message=f"{OUTREACH_SENDER_UNAVAILABLE}: No active connected Gmail account is available for this user",
+        idempotency_key="failover-wait",
+    )
+    legacy_quota = OutreachMessage(
+        owner_id=user.id,
+        campaign_id=camp.id,
+        recipient_id=rec.id,
+        email_account_id=live.id,
+        execution_mode="manual_approval",
+        status="blocked",
+        subject="Old quota",
+        body_text="Legacy permanent quota block.",
+        approved_by_id=user.id,
+        approved_at=now,
+        payload_hash=compute_payload_hash("Old quota", "Legacy permanent quota block."),
+        error_message=f"{OUTREACH_PROVIDER_QUOTA}: Daily sending limit reached",
+        idempotency_key="failover-quota",
+    )
+    db_session.add_all([waiting, legacy_quota])
+    await db_session.flush()
+
+    resurrected = await resurrect_transient_blocked_messages(db_session, owner_id=user.id, now=now)
+    await db_session.refresh(legacy_quota)
+    assert resurrected == 1
+    assert legacy_quota.status == "retry_pending"
+
+    res = await deliver_outreach_message(db_session, waiting.id, adapter=adapter, now=now)
+    await db_session.refresh(waiting)
+    assert res["status"] == "sent"
+    assert waiting.status == "sent"
+    assert waiting.email_account_id == live.id
+    assert len(adapter.sent_payloads) == 1

@@ -5,10 +5,11 @@ from __future__ import annotations
 from datetime import datetime, timedelta
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.base import ensure_utc, utcnow
+from app.models.forge import TailoringRunModel
 from app.models.matching import ResumeProfile
 from app.outreach.models import (
     OutreachApproval,
@@ -434,10 +435,36 @@ async def promote_pending_for_auto_send(
 
     promoted_ids: list[int] = []
     for msg in pending:
-        warnings = msg.warnings_json or []
-        if warnings:
+        warnings = [w for w in (msg.warnings_json or []) if w]
+        pdf_warning = any("pdf not ready" in str(w).lower() for w in warnings)
+        other_warnings = [
+            w for w in warnings if "pdf not ready" not in str(w).lower()
+        ]
+        if other_warnings:
             continue
         if campaign.attach_tailored_pdf and not msg.tailoring_run_id:
+            job_id = msg.job_posting_id
+            run_id = None
+            if job_id is not None:
+                run_id = (
+                    await db.execute(
+                        select(TailoringRunModel.id)
+                        .where(
+                            TailoringRunModel.owner_id == campaign.owner_id,
+                            TailoringRunModel.job_posting_id == job_id,
+                            TailoringRunModel.run_status == "completed",
+                        )
+                        .order_by(
+                            desc(TailoringRunModel.pdf_ready),
+                            desc(TailoringRunModel.started_at),
+                        )
+                        .limit(1)
+                    )
+                ).scalar_one_or_none()
+            if not run_id:
+                continue
+            msg.tailoring_run_id = run_id
+        elif pdf_warning and not msg.tailoring_run_id:
             continue
         msg.status = "approved"
         msg.execution_mode = "authorized_automatic"

@@ -8,7 +8,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import desc, select
+from sqlalchemy import desc, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings as env_settings
@@ -30,9 +30,44 @@ from app.outreach.models import (
     OutreachMessage,
     OutreachRecipient,
 )
-from app.outreach.policy_engine import TRANSIENT_POLICY_CODES, OutreachPolicyEngine
+from app.outreach.policy_engine import (
+    OUTREACH_PROVIDER_QUOTA,
+    OUTREACH_SENDER_UNAVAILABLE,
+    TRANSIENT_POLICY_CODES,
+    OutreachPolicyEngine,
+)
 
 MAX_SEND_ATTEMPTS = 3
+_TRANSIENT_BLOCK_PREFIXES = (OUTREACH_PROVIDER_QUOTA, OUTREACH_SENDER_UNAVAILABLE)
+
+
+async def resurrect_transient_blocked_messages(
+    db: AsyncSession,
+    *,
+    owner_id: int | None = None,
+    limit: int = 200,
+    now: datetime | None = None,
+) -> int:
+    """Move legacy quota/sender blocks back onto the retry sweep."""
+    current_now = ensure_utc(now) or utcnow()
+    stmt = select(OutreachMessage).where(
+        OutreachMessage.status == "blocked",
+        or_(
+            *(
+                OutreachMessage.error_message.startswith(prefix)
+                for prefix in _TRANSIENT_BLOCK_PREFIXES
+            )
+        ),
+    )
+    if owner_id is not None:
+        stmt = stmt.where(OutreachMessage.owner_id == owner_id)
+    rows = (await db.execute(stmt.order_by(OutreachMessage.id.asc()).limit(limit))).scalars().all()
+    for msg in rows:
+        msg.status = "retry_pending"
+        msg.next_retry_at = current_now
+    if rows:
+        await db.flush()
+    return len(rows)
 
 
 def _resolve_tailored_pdf_path(run_id: str | None) -> tuple[str | None, str | None]:

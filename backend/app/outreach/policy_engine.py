@@ -69,17 +69,22 @@ async def resolve_sender_account(
         acct = await db.get(EmailAccount, preferred_account_id)
         if acct is not None and acct.owner_id == owner_id and acct.status == "active":
             return acct
-        return None
 
     stmt = select(EmailAccount).where(
         EmailAccount.owner_id == owner_id,
         EmailAccount.status == "active",
     )
+    scoped = stmt
     if allowed_account_ids:
-        stmt = stmt.where(EmailAccount.id.in_(allowed_account_ids))
+        scoped = stmt.where(EmailAccount.id.in_(allowed_account_ids))
     candidates = list(
-        (await db.execute(stmt.order_by(EmailAccount.id.asc()))).scalars().all()
+        (await db.execute(scoped.order_by(EmailAccount.id.asc()))).scalars().all()
     )
+    # Dedicated mailbox auth_error should not freeze the whole campaign.
+    if not candidates and allowed_account_ids:
+        candidates = list(
+            (await db.execute(stmt.order_by(EmailAccount.id.asc()))).scalars().all()
+        )
     if not candidates:
         return None
     if len(candidates) == 1:

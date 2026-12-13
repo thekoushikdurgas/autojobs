@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 from datetime import timedelta
 from typing import Any
 
@@ -110,6 +111,21 @@ from app.outreach.schemas import (
 )
 
 router = APIRouter(prefix="/api/v1/outreach", tags=["outreach"])
+logger = logging.getLogger(__name__)
+
+
+def _try_enqueue_outreach_deliveries(message_ids: list[int]) -> int:
+    if env_settings.APP_ENV == "test" or not message_ids:
+        return 0
+    try:
+        from app.workers.outreach_tasks import deliver_outreach_message_task
+
+        for mid in message_ids:
+            deliver_outreach_message_task.delay(int(mid))
+        return len(message_ids)
+    except Exception as exc:
+        logger.debug("Skipping outreach delivery enqueue: %s", exc)
+        return 0
 
 
 async def _get_owned_campaign(
@@ -1946,7 +1962,10 @@ async def process_due_followups_endpoint(
 ) -> dict[str, Any]:
     if campaign_id is not None:
         await _get_owned_campaign(db, campaign_id, user.id)
-    return await process_due_followups(db, campaign_id=campaign_id, owner_id=user.id)
+    res = await process_due_followups(db, campaign_id=campaign_id, owner_id=user.id)
+    queued = _try_enqueue_outreach_deliveries(list(res.get("prepared_message_ids") or []))
+    res["queued_deliveries"] = queued
+    return res
 
 
 @router.post("/followups/{followup_id}/cancel")

@@ -23,7 +23,11 @@ from app.outreach.models import (
     OutreachRecipient,
 )
 from app.outreach.personalizer import _render_html_from_text
-from app.outreach.policy_engine import OutreachPolicyEngine, compute_payload_hash
+from app.outreach.policy_engine import (
+    TRANSIENT_POLICY_CODES,
+    OutreachPolicyEngine,
+    compute_payload_hash,
+)
 
 
 async def schedule_followups_for_recipient(
@@ -291,6 +295,10 @@ async def process_due_followups(
             now=current_now,
         )
         if not decision.allowed:
+            if decision.code in TRANSIENT_POLICY_CODES:
+                fu.stop_reason = decision.code or "policy_blocked"
+                blocked += 1
+                continue
             fu.status = "blocked"
             fu.stop_reason = decision.code or "policy_blocked"
             blocked += 1

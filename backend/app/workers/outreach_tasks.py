@@ -14,7 +14,10 @@ from app.mail.models import EmailAccount
 from app.mail.sync_service import sync_email_account
 from app.models.base import ensure_utc, utcnow
 from app.outreach.campaign_service import expire_campaign
-from app.outreach.delivery_service import deliver_outreach_message
+from app.outreach.delivery_service import (
+    deliver_outreach_message,
+    resurrect_transient_blocked_messages,
+)
 from app.outreach.followup_engine import process_due_followups
 from app.outreach.models import OutreachCampaign, OutreachMessage
 from app.outreach.referral_engine import run_referral_discovery
@@ -135,6 +138,8 @@ async def _deliver_message_async(message_id: int) -> dict[str, Any]:
 async def _sweep_deliveries_async() -> int:
     now = utcnow()
     async with AsyncSessionLocal() as db:
+        await resurrect_transient_blocked_messages(db)
+        await db.commit()
         rows = (
             await db.execute(
                 select(OutreachMessage)
@@ -168,8 +173,8 @@ def sync_due_email_accounts() -> dict[str, Any]:
 
 @celery_app.task(
     name="app.workers.outreach_tasks.sync_email_account_task",
-    soft_time_limit=180,
-    time_limit=240,
+    soft_time_limit=540,
+    time_limit=600,
 )
 def sync_email_account_task(
     account_id: int, max_messages_per_folder: int = 75
