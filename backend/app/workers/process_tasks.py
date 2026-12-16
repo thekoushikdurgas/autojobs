@@ -487,3 +487,66 @@ async def _recover_pending_jobs_async() -> int:
 @celery_app.task(name="app.workers.process_tasks.recover_pending_jobs")
 def recover_pending_jobs() -> int:
     return asyncio.run(_recover_pending_jobs_async())
+
+
+async def _process_unscored_jobs_batch_async(limit: int = 100, concurrency: int = 10) -> dict[str, int]:
+    """Score up to `limit` unscored open jobs in parallel (default 100 jobs/batch)."""
+    from app.models.matching import JobMatch
+
+    async with AsyncSessionLocal() as db:
+        matched_subq = select(JobMatch.job_posting_id).distinct()
+        res = await db.execute(
+            select(JobPosting.id)
+            .where(
+                JobPosting.status == "open",
+                ~JobPosting.id.in_(matched_subq),
+            )
+            .order_by(desc(JobPosting.first_seen_at))
+            .limit(limit)
+        )
+        job_ids = list(res.scalars().all())
+        event_ids: list[int] = []
+        for job_id in job_ids:
+            ev_id = (
+                await db.execute(
+                    select(JobEvent.id)
+                    .where(
+                        JobEvent.job_posting_id == job_id,
+                        JobEvent.event_type.in_(("new", "repost", "update")),
+                    )
+                    .order_by(desc(JobEvent.created_at))
+                    .limit(1)
+                )
+            ).scalar_one_or_none()
+            if ev_id is not None:
+                event_ids.append(ev_id)
+
+    if not event_ids:
+        return {"queued": 0, "processed": 0, "errors": 0}
+
+    sem = asyncio.Semaphore(max(1, concurrency))
+
+    async def _run_one(ev_id: int) -> bool:
+        async with sem:
+            try:
+                await _process_job_event_async(ev_id)
+                return True
+            except Exception as exc:
+                logger.warning("[BatchScore] Failed job_event_id=%s: %s", ev_id, exc)
+                return False
+
+    results = await asyncio.gather(*(_run_one(ev_id) for ev_id in event_ids))
+    processed = sum(1 for ok in results if ok)
+    errors = len(results) - processed
+    logger.info(
+        "[BatchScore] Batch complete: queued=%s processed=%s errors=%s",
+        len(event_ids),
+        processed,
+        errors,
+    )
+    return {"queued": len(event_ids), "processed": processed, "errors": errors}
+
+
+@celery_app.task(name="app.workers.process_tasks.process_unscored_jobs_batch")
+def process_unscored_jobs_batch(limit: int = 100, concurrency: int = 10) -> dict[str, int]:
+    return asyncio.run(_process_unscored_jobs_batch_async(limit=limit, concurrency=concurrency))

@@ -545,7 +545,7 @@ export default function OverviewPage() {
                   />
                 ) : (
                   <div className="divide-y divide-[var(--border)]">
-                    {recentJobs.map((job) => (
+                    {Array.from(new Map(recentJobs.map((j) => [j.id, j])).values()).map((job) => (
                       <Link
                         key={job.id}
                         href={`/jobs/${job.id}`}
