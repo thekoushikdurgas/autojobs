@@ -353,6 +353,8 @@ export interface ProviderSummary {
   structured_output: string;
   has_api_key: boolean;
   masked_api_key?: string;
+  masked_api_keys?: string[];
+  api_key_count?: number;
   models: string[];
 }
 

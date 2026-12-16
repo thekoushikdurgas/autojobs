@@ -33,7 +33,10 @@ export function ForgeLLMSettingsCard() {
   const [refreshingProvider, setRefreshingProvider] = useState<string | null>(null);
   const [testingLLM, setTestingLLM] = useState(false);
   const [testResult, setTestResult] = useState<LLMTestResponse | null>(null);
-  const [confirmClearProvider, setConfirmClearProvider] = useState<string | null>(null);
+  const [confirmClearProvider, setConfirmClearProvider] = useState<{
+    provider: string;
+    index?: number;
+  } | null>(null);
   const [clearingKey, setClearingKey] = useState(false);
   const [warn, setWarn] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -165,9 +168,16 @@ export function ForgeLLMSettingsCard() {
     setWarn(null);
     setErr(null);
     try {
-      const updated = await forgeApi.clearProviderKey(confirmClearProvider);
+      const updated = await forgeApi.clearProviderKey(
+        confirmClearProvider.provider,
+        confirmClearProvider.index
+      );
       setSettings(updated);
-      toast.success(`Cleared stored API key for "${confirmClearProvider}".`);
+      toast.success(
+        confirmClearProvider.index !== undefined
+          ? `Removed API key #${confirmClearProvider.index + 1} for "${confirmClearProvider.provider}".`
+          : `Cleared all stored API keys for "${confirmClearProvider.provider}".`
+      );
       setConfirmClearProvider(null);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Failed to clear key");
@@ -294,10 +304,38 @@ export function ForgeLLMSettingsCard() {
                       {p.models.length} model(s) •{" "}
                       {p.api_key_env
                         ? p.has_api_key
-                          ? `Key: ${p.masked_api_key}`
+                          ? `${p.api_key_count ?? (p.masked_api_keys?.length || 1)} key(s)`
                           : `Missing ${p.api_key_env}`
                         : "Local (no key)"}
                     </div>
+                    {p.api_key_env && p.has_api_key && (
+                      <div className="flex flex-wrap gap-1 pt-1">
+                        {(p.masked_api_keys && p.masked_api_keys.length > 0
+                          ? p.masked_api_keys
+                          : p.masked_api_key
+                            ? [p.masked_api_key]
+                            : []
+                        ).map((mk, idx) => (
+                          <span
+                            key={`${p.name}-key-${idx}`}
+                            className="inline-flex items-center gap-1 rounded bg-[var(--surface-2)] px-1.5 py-0.5 font-mono text-[11px] text-[var(--ink-secondary)] border border-[var(--border)]"
+                          >
+                            {mk}
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setConfirmClearProvider({ provider: p.name, index: idx })
+                              }
+                              aria-label={`Remove ${p.name} API key ${idx + 1}`}
+                              title={`Remove key ${mk}`}
+                              className="text-[var(--ink-muted)] hover:text-[var(--status-danger)] ml-0.5"
+                            >
+                              ×
+                            </button>
+                          </span>
+                        ))}
+                      </div>
+                    )}
                   </div>
                   <div className="flex items-center gap-1 shrink-0">
                     {(p.has_api_key || !p.api_key_env) && (
@@ -323,8 +361,9 @@ export function ForgeLLMSettingsCard() {
                         type="button"
                         variant="ghost"
                         size="sm"
-                        onClick={() => setConfirmClearProvider(p.name)}
-                        aria-label={`Clear ${p.name} API key`}
+                        onClick={() => setConfirmClearProvider({ provider: p.name })}
+                        aria-label={`Clear all ${p.name} API keys`}
+                        title={`Clear all ${p.name} API keys`}
                         className="px-2"
                       >
                         <Trash2 className="w-3.5 h-3.5 text-[var(--status-danger)]" />
@@ -365,7 +404,7 @@ export function ForgeLLMSettingsCard() {
                 />
               </div>
               <div>
-                <FieldLabel htmlFor="rf-apikey">API key (leave blank to keep current)</FieldLabel>
+                <FieldLabel htmlFor="rf-apikey">Add API key (appends to provider key pool)</FieldLabel>
                 <Input
                   id="rf-apikey"
                   type="password"
@@ -406,9 +445,13 @@ export function ForgeLLMSettingsCard() {
         open={Boolean(confirmClearProvider)}
         onClose={() => setConfirmClearProvider(null)}
         onConfirm={handleConfirmClearKey}
-        title={`Clear API key for ${confirmClearProvider || "provider"}?`}
-        description="The stored API key will be removed from the backend configuration. Models requiring this key will no longer be callable until a new key is saved."
-        confirmLabel="Clear API key"
+        title={
+          confirmClearProvider?.index !== undefined
+            ? `Remove API key #${confirmClearProvider.index + 1} for ${confirmClearProvider.provider}?`
+            : `Clear all API keys for ${confirmClearProvider?.provider || "provider"}?`
+        }
+        description="The selected API key(s) will be removed from the backend configuration."
+        confirmLabel={confirmClearProvider?.index !== undefined ? "Remove key" : "Clear all keys"}
         tone="danger"
         busy={clearingKey}
       />

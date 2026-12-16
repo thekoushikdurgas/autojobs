@@ -416,11 +416,12 @@ async def api_test_llm(
 @router.delete("/settings/providers/{provider}/key")
 async def api_delete_provider_key(
     provider: str,
+    index: int | None = None,
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
     try:
-        res = await remove_provider_key(db, provider, user_id=user.id)
+        res = await remove_provider_key(db, provider, user_id=user.id, index=index)
         await db.commit()
         return res
     except KeyError as exc:

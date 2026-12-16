@@ -179,15 +179,52 @@ async def _get_secrets_map(db: AsyncSession, *, user_id: int | None = None) -> d
     return out
 
 
+async def _get_key_pool_map(db: AsyncSession, *, user_id: int | None = None) -> dict[str, list[str]]:
+    """Return decrypted key pools per env_key, merging legacy single-key and __KEYS list."""
+    row = (
+        await db.get(UserSetting, (user_id, FORGE_LLM_SECRETS_KEY))
+        if user_id is not None
+        else await db.get(AppSetting, FORGE_LLM_SECRETS_KEY)
+    )
+    if not row or not isinstance(row.value_json, dict):
+        return {}
+    out: dict[str, list[str]] = {}
+    for k, enc_val in row.value_json.items():
+        if k.endswith("__KEYS") and isinstance(enc_val, list):
+            env_key = k[:-6]
+            pool = out.setdefault(env_key, [])
+            for item in enc_val:
+                if isinstance(item, str):
+                    dec = _decrypt_secret(item)
+                    if dec and dec not in pool:
+                        pool.append(dec)
+        elif not k.endswith("__KEYS") and isinstance(enc_val, str):
+            dec = _decrypt_secret(enc_val)
+            if dec:
+                pool = out.setdefault(k, [])
+                if dec not in pool:
+                    pool.append(dec)
+    return out
+
+
 async def save_provider_secret(
     db: AsyncSession, env_key: str, raw_secret: str, *, user_id: int | None = None
 ) -> None:
+    secret = raw_secret.strip()
+    if not secret:
+        return
     if user_id is not None:
         u_row = await db.get(UserSetting, (user_id, FORGE_LLM_SECRETS_KEY))
         current: dict[str, Any] = (
             dict(u_row.value_json) if u_row and isinstance(u_row.value_json, dict) else {}
         )
-        current[env_key] = _encrypt_secret(raw_secret.strip())
+        pool_key = f"{env_key}__KEYS"
+        existing_pool = await _get_key_pool_map(db, user_id=user_id)
+        keys = list(existing_pool.get(env_key, []))
+        if secret not in keys:
+            keys.append(secret)
+        current[pool_key] = [_encrypt_secret(k) for k in keys]
+        current[env_key] = _encrypt_secret(keys[0])
         if u_row is None:
             db.add(
                 UserSetting(
@@ -205,7 +242,13 @@ async def save_provider_secret(
 
     row = await db.get(AppSetting, FORGE_LLM_SECRETS_KEY)
     current = dict(row.value_json) if row and isinstance(row.value_json, dict) else {}
-    current[env_key] = _encrypt_secret(raw_secret.strip())
+    pool_key = f"{env_key}__KEYS"
+    existing_pool = await _get_key_pool_map(db)
+    keys = list(existing_pool.get(env_key, []))
+    if secret not in keys:
+        keys.append(secret)
+    current[pool_key] = [_encrypt_secret(k) for k in keys]
+    current[env_key] = _encrypt_secret(keys[0])
     if row is None:
         db.add(AppSetting(key=FORGE_LLM_SECRETS_KEY, value_json=current, updated_at=utcnow()))
     else:
@@ -215,7 +258,11 @@ async def save_provider_secret(
 
 
 async def delete_provider_secret(
-    db: AsyncSession, env_key: str, *, user_id: int | None = None
+    db: AsyncSession,
+    env_key: str,
+    *,
+    user_id: int | None = None,
+    index: int | None = None,
 ) -> None:
     row = (
         await db.get(UserSetting, (user_id, FORGE_LLM_SECRETS_KEY))
@@ -225,23 +272,56 @@ async def delete_provider_secret(
     if not row or not isinstance(row.value_json, dict):
         return
     current = dict(row.value_json)
-    current.pop(env_key, None)
+    pool_key = f"{env_key}__KEYS"
+    if index is not None:
+        existing_pool = await _get_key_pool_map(db, user_id=user_id)
+        keys = list(existing_pool.get(env_key, []))
+        if 0 <= index < len(keys):
+            keys.pop(index)
+        if keys:
+            current[pool_key] = [_encrypt_secret(k) for k in keys]
+            current[env_key] = _encrypt_secret(keys[0])
+        else:
+            current.pop(env_key, None)
+            current.pop(pool_key, None)
+    else:
+        current.pop(env_key, None)
+        current.pop(pool_key, None)
     row.value_json = current
     row.updated_at = utcnow()
     await db.flush()
 
 
-async def resolve_api_key(db: AsyncSession, api_key_env: str, *, user_id: int | None = None) -> str:
+async def resolve_api_keys(
+    db: AsyncSession, api_key_env: str, *, user_id: int | None = None
+) -> list[str]:
     if not api_key_env:
-        return ""
+        return []
+    merged: list[str] = []
     if user_id is not None:
-        user_secrets = await _get_secrets_map(db, user_id=user_id)
-        if user_secrets.get(api_key_env):
-            return user_secrets[api_key_env]
-    secrets_map = await _get_secrets_map(db)
-    if secrets_map.get(api_key_env):
-        return secrets_map[api_key_env]
-    return os.environ.get(api_key_env, "").strip()
+        user_pool = await _get_key_pool_map(db, user_id=user_id)
+        for k in user_pool.get(api_key_env, []):
+            if k not in merged:
+                merged.append(k)
+    global_pool = await _get_key_pool_map(db)
+    for k in global_pool.get(api_key_env, []):
+        if k not in merged:
+            merged.append(k)
+    env_val = os.environ.get(api_key_env, "").strip()
+    if env_val and env_val not in merged:
+        merged.append(env_val)
+    env_multi = os.environ.get(f"{api_key_env}S", "").strip()
+    if env_multi:
+        for k in env_multi.split(","):
+            k = k.strip()
+            if k and k not in merged:
+                merged.append(k)
+    return merged
+
+
+async def resolve_api_key(db: AsyncSession, api_key_env: str, *, user_id: int | None = None) -> str:
+    keys = await resolve_api_keys(db, api_key_env, user_id=user_id)
+    return keys[0] if keys else ""
 
 
 async def build_settings_response(
@@ -260,10 +340,9 @@ async def build_settings_response(
 
     for prov_name, prov in sorted(providers_dict.items()):
         api_key_env = str(prov.get("api_key_env") or "")
-        key_val = ""
-        if api_key_env:
-            key_val = secrets_map.get(api_key_env) or os.environ.get(api_key_env, "").strip()
-        has_key = (not api_key_env) or bool(key_val)
+        keys = await resolve_api_keys(db, api_key_env, user_id=user_id) if api_key_env else []
+        key_val = keys[0] if keys else ""
+        has_key = (not api_key_env) or bool(keys)
 
         prov_model_names: list[str] = []
         for m_name, m_params in sorted((prov.get("models") or {}).items()):
@@ -284,8 +363,10 @@ async def build_settings_response(
                 "base_url": prov.get("base_url", ""),
                 "api_key_env": api_key_env,
                 "structured_output": prov.get("structured_output", "json_schema"),
-                "has_api_key": bool(key_val),
+                "has_api_key": bool(keys),
                 "masked_api_key": mask_secret(key_val),
+                "masked_api_keys": [mask_secret(k) for k in keys],
+                "api_key_count": len(keys),
                 "models": prov_model_names,
             }
         )
@@ -568,12 +649,12 @@ async def sync_provider_models(
 
 
 async def remove_provider_key(
-    db: AsyncSession, provider: str, *, user_id: int | None = None
+    db: AsyncSession, provider: str, *, user_id: int | None = None, index: int | None = None
 ) -> dict[str, Any]:
     prov_name = provider.strip().lower()
     cfg = await get_providers_config(db, user_id=user_id)
     entry = cfg.get("providers", {}).get(prov_name)
     if not entry or not entry.get("api_key_env"):
         raise KeyError(f"provider {prov_name!r} has no api_key_env configured")
-    await delete_provider_secret(db, entry["api_key_env"], user_id=user_id)
+    await delete_provider_secret(db, entry["api_key_env"], user_id=user_id, index=index)
     return await build_settings_response(db, user_id=user_id)

@@ -27,7 +27,7 @@ from app.forge.schemas import (
     VerifiedCareerProfile,
     utc_iso,
 )
-from app.forge.settings_store import get_providers_config, resolve_api_key
+from app.forge.settings_store import get_providers_config, resolve_api_keys
 
 TraceHook = Callable[[TraceEvent], Awaitable[None] | None]
 
@@ -45,6 +45,7 @@ class ResolvedModel:
     model_name: str
     base_url: str
     api_key: str
+    api_keys: list[str] = field(default_factory=list)
     structured_output: str = "json_schema"
     params: dict[str, Any] = field(default_factory=dict)
     extra_body: dict[str, Any] = field(default_factory=dict)
@@ -95,12 +96,14 @@ async def resolve_model_from_db(
                 continue
             api_key_env = str(prov.get("api_key_env") or "")
             api_key = ""
+            api_keys: list[str] = []
             if api_key_env:
-                api_key = await resolve_api_key(db, api_key_env, user_id=user_id)
-                if not api_key:
+                api_keys = await resolve_api_keys(db, api_key_env, user_id=user_id)
+                if not api_keys:
                     raise ValueError(
                         f"Model {target!r} requires API key ({api_key_env}) to be configured in Settings"
                     )
+                api_key = api_keys[0]
             structured = str(prov.get("structured_output") or "json_schema")
             extra = dict(prov.get("extra_body") or {})
             params: dict[str, Any] = {}
@@ -116,6 +119,7 @@ async def resolve_model_from_db(
                 model_name=m_name,
                 base_url=str(prov.get("base_url") or "").rstrip("/"),
                 api_key=api_key,
+                api_keys=api_keys,
                 structured_output=structured,
                 params=params,
                 extra_body=extra,
@@ -271,8 +275,8 @@ class OpenAICompatibleClient:
             payload["response_format"] = {"type": "json_object"}
 
         headers = {"Content-Type": "application/json"}
-        if self.resolved.api_key:
-            headers["Authorization"] = f"Bearer {self.resolved.api_key}"
+        keys = list(self.resolved.api_keys or ([self.resolved.api_key] if self.resolved.api_key else []))
+        key_idx = 0
 
         url = f"{self.resolved.base_url}/chat/completions"
         last_err: Exception | None = None
@@ -280,6 +284,8 @@ class OpenAICompatibleClient:
 
         async with httpx.AsyncClient(timeout=self.timeout_s) as client:
             for attempt in range(1, self.max_retries + 1):
+                if keys:
+                    headers["Authorization"] = f"Bearer {keys[key_idx]}"
                 try:
                     resp = await client.post(url, json=payload, headers=headers)
                     if resp.status_code >= 400:
@@ -291,6 +297,25 @@ class OpenAICompatibleClient:
                         ):
                             payload.pop("response_format", None)
                             stripped_response_format = True
+                            continue
+                        if (
+                            resp.status_code in (401, 403, 429)
+                            and key_idx + 1 < len(keys)
+                            and attempt < self.max_retries
+                        ):
+                            key_idx += 1
+                            await emit_trace(
+                                trace_hook,
+                                TraceEvent(
+                                    phase="llm_retry",
+                                    step=step,
+                                    title=title,
+                                    status="running",
+                                    schema_name=req.schema_name,
+                                    model=self.resolved.model_name,
+                                    detail=f"HTTP {resp.status_code}, rotating to API key #{key_idx + 1}",
+                                ),
+                            )
                             continue
                         if (
                             resp.status_code in (429, 500, 502, 503, 504)

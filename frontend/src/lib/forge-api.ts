@@ -60,11 +60,13 @@ export const forgeApi = {
       body: JSON.stringify({ model: model || null }),
     }),
 
-  clearProviderKey: (provider: string) =>
-    apiFetch<ForgeSettingsResponse>(
-      `${BASE}/settings/providers/${encodeURIComponent(provider)}/key`,
+  clearProviderKey: (provider: string, index?: number) => {
+    const qs = index !== undefined ? `?index=${index}` : "";
+    return apiFetch<ForgeSettingsResponse>(
+      `${BASE}/settings/providers/${encodeURIComponent(provider)}/key${qs}`,
       { method: "DELETE" }
-    ),
+    );
+  },
 
   listProfiles: async (): Promise<VerifiedCareerProfile[]> => {
     const data = await apiFetch<{ profiles: VerifiedCareerProfile[] | null }>(`${BASE}/profiles`);
