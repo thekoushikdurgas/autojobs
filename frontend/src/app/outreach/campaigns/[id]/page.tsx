@@ -342,6 +342,25 @@ export default function CampaignDetailPage() {
               </div>
 
               <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  disabled={
+                    busy ||
+                    approvableMessages.length === 0 ||
+                    ["cancelled", "expired"].includes(campaign.status)
+                  }
+                  onClick={() =>
+                    void runAction(
+                      () => outreachApi.approveBatch(approvableMessages.map((m) => m.id)),
+                      `Auto-approved ${approvableMessages.length} pending message${approvableMessages.length === 1 ? "" : "s"} for this campaign.`
+                    )
+                  }
+                >
+                  <CheckCheck className="w-3.5 h-3.5" aria-hidden="true" />
+                  Auto Approve ({approvableMessages.length})
+                </Button>
                 {campaign.auto_send_authorized ? (
                   <Button
                     type="button"
