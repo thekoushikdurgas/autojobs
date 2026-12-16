@@ -2,7 +2,6 @@ import pytest
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 from sqlalchemy.orm import sessionmaker
 
-from app.models import Base
 from app.forge.settings_store import (
     build_settings_response,
     delete_provider_secret,
@@ -10,6 +9,7 @@ from app.forge.settings_store import (
     resolve_api_keys,
     save_provider_secret,
 )
+from app.models import Base
 
 
 @pytest.fixture

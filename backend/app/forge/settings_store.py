@@ -328,7 +328,6 @@ async def build_settings_response(
     db: AsyncSession, *, user_id: int | None = None
 ) -> dict[str, Any]:
     cfg = await get_providers_config(db, user_id=user_id)
-    secrets_map = await _get_secrets_map(db, user_id=user_id)
     providers_dict: dict[str, Any] = cfg.get("providers", {})
 
     ollama = providers_dict.get("ollama", {})
