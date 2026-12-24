@@ -537,21 +537,36 @@ async def sync_email_account(
                 if is_sent_folder or parsed.from_email == account.email_address
                 else "inbound"
             )
-            msg_row, created = await persist_parsed_email(
-                db,
-                account=account,
-                parsed=parsed,
-                folder_name=folder,
-                imap_uid=raw_item.uid,
-                direction=direction,
-            )
+            try:
+                async with db.begin_nested():
+                    msg_row, created = await persist_parsed_email(
+                        db,
+                        account=account,
+                        parsed=parsed,
+                        folder_name=folder,
+                        imap_uid=raw_item.uid,
+                        direction=direction,
+                    )
+                    if created:
+                        if on_message_synced is not None:
+                            await on_message_synced(db, msg_row, parsed, account)
+                        if direction == "inbound" and on_inbound_reply is not None:
+                            await on_inbound_reply(db, msg_row, parsed, account)
+            except Exception as exc:
+                logger.warning(
+                    "Skipping failed IMAP message persistence account_id=%s folder=%s uid=%s: %s",
+                    account.id,
+                    folder,
+                    raw_item.uid,
+                    redact_secrets(str(exc), extra_secrets=(cfg.secret,)),
+                )
+                total_skipped += 1
+                folder_skipped += 1
+                continue
+
             if created:
                 total_synced += 1
                 folder_synced += 1
-                if on_message_synced is not None:
-                    await on_message_synced(db, msg_row, parsed, account)
-                if direction == "inbound" and on_inbound_reply is not None:
-                    await on_inbound_reply(db, msg_row, parsed, account)
             else:
                 total_skipped += 1
                 folder_skipped += 1

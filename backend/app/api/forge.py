@@ -525,6 +525,12 @@ async def api_list_profiles(
         (
             await db.execute(
                 select(VerifiedCareerProfileModel)
+                .options(
+                    load_only(
+                        VerifiedCareerProfileModel.profile_json,
+                        VerifiedCareerProfileModel.is_active,
+                    )
+                )
                 .where(VerifiedCareerProfileModel.owner_id == user.id)
                 .order_by(
                     desc(VerifiedCareerProfileModel.is_active),
@@ -611,6 +617,12 @@ async def api_delete_profile(
         next_row = (
             await db.execute(
                 select(VerifiedCareerProfileModel)
+                .options(
+                    load_only(
+                        VerifiedCareerProfileModel.profile_json,
+                        VerifiedCareerProfileModel.is_active,
+                    )
+                )
                 .where(VerifiedCareerProfileModel.owner_id == user.id)
                 .order_by(desc(VerifiedCareerProfileModel.updated_at))
                 .limit(1)
@@ -1021,6 +1033,7 @@ async def api_list_runs(
             JobPosting.apply_url.label("job_apply_url"),
             JobPosting.job_url.label("job_url"),
             JobPosting.locations_json.label("job_locations"),
+            TailoringRunModel.result_json["remaining_gaps"].label("remaining_gaps"),
         )
         .options(
             load_only(
@@ -1043,7 +1056,6 @@ async def api_list_runs(
                 TailoringRunModel.pdf_ready,
                 TailoringRunModel.pdf_page_count,
                 TailoringRunModel.error_message,
-                TailoringRunModel.result_json,
             )
         )
         .outerjoin(JobPosting, JobPosting.id == TailoringRunModel.job_posting_id)
@@ -1089,7 +1101,7 @@ async def api_list_runs(
 
     q_low = (q or "").strip().lower()
     items: list[dict[str, Any]] = []
-    for r, job_status, job_apply_url, job_url, job_locations in rows:
+    for r, job_status, job_apply_url, job_url, job_locations, raw_gaps in rows:
         if q_low:
             hay = f"{r.company} {r.title} {r.id}".lower()
             if q_low not in hay:
@@ -1104,9 +1116,7 @@ async def api_list_runs(
             effective_score is None or effective_score < min_match_score
         ):
             continue
-        remaining_gaps: list[str] = []
-        if isinstance(r.result_json, dict):
-            remaining_gaps = list(r.result_json.get("remaining_gaps") or [])
+        remaining_gaps: list[str] = list(raw_gaps) if isinstance(raw_gaps, list) else []
         clean_pdf_exists = bool(r.pdf_ready) or (_run_dir(r.id) / "resume.clean.pdf").exists()
         items.append(
             {

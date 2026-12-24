@@ -16,6 +16,7 @@ from app.models.auth import User
 from app.models.base import utcnow
 from app.models.job import JobEvent, JobPosting
 from app.models.matching import ResumeProfile
+from app.models.notification import NotificationOutbox
 from app.services.location_filter_service import evaluate_location
 from app.services.matching_service import score_and_persist_job
 from app.services.notification_service import enqueue_job_notification_if_eligible
@@ -118,16 +119,33 @@ async def _process_job_event_async(job_event_id: int) -> dict[str, object]:
                     threshold=float(user_cfg["match_threshold"]),
                 )
                 # Step 3: Enqueue per-user idempotent Telegram notification if eligible
-                outbox = await enqueue_job_notification_if_eligible(
-                    db,
-                    job=job,
-                    event=event,
-                    match=match,
-                    owner_id=owner_id,
-                    threshold=float(user_cfg["match_threshold"]),
-                    notify_on_update=bool(user_cfg.get("notify_on_material_update", False)),
-                    display_timezone=str(user_cfg.get("display_timezone", "Asia/Kolkata")),
+                # Guard against duplicate outbox rows for the same (owner_id, job_posting_id)
+                dup_stmt = select(NotificationOutbox.id).where(
+                    NotificationOutbox.job_posting_id == job.id,
+                    NotificationOutbox.channel == "telegram",
+                    NotificationOutbox.status.in_(("pending", "processing", "sent")),
                 )
+                if owner_id is None:
+                    dup_stmt = dup_stmt.where(NotificationOutbox.owner_id.is_(None))
+                else:
+                    dup_stmt = dup_stmt.where(NotificationOutbox.owner_id == owner_id)
+                if event.event_type == "repost":
+                    dup_stmt = dup_stmt.where(
+                        NotificationOutbox.updated_at >= utcnow() - timedelta(hours=24)
+                    )
+                already_queued = (await db.execute(dup_stmt.limit(1))).scalar_one_or_none()
+                outbox = None
+                if already_queued is None:
+                    outbox = await enqueue_job_notification_if_eligible(
+                        db,
+                        job=job,
+                        event=event,
+                        match=match,
+                        owner_id=owner_id,
+                        threshold=float(user_cfg["match_threshold"]),
+                        notify_on_update=bool(user_cfg.get("notify_on_material_update", False)),
+                        display_timezone=str(user_cfg.get("display_timezone", "Asia/Kolkata")),
+                    )
                 if outbox is not None:
                     outbox_ids.append(outbox.id)
 

@@ -63,8 +63,22 @@ def is_automated_email_address(email_addr: str | None) -> bool:
     return local in _AUTOMATED_LOCAL_PARTS or local.startswith(("noreply", "no-reply", "donotreply", "mailer-daemon", "bounce+"))
 
 
+def _strip_nul(value: str | None) -> str:
+    """Remove NUL bytes (0x00) that PostgreSQL UTF-8 text columns reject."""
+    if not value:
+        return ""
+    return value.replace("\x00", "")
+
+
+def _strip_nul_opt(value: str | None) -> str | None:
+    if value is None:
+        return None
+    cleaned = value.replace("\x00", "")
+    return cleaned if cleaned else None
+
+
 def _clean_plain_body(raw: str) -> str:
-    text = raw
+    text = _strip_nul(raw)
     if _RAW_QP_RE.search(text):
         try:
             decoded = quopri.decodestring(text.encode("utf-8", errors="replace")).decode("utf-8", errors="replace")
@@ -74,6 +88,7 @@ def _clean_plain_body(raw: str) -> str:
             pass
     if _HTML_FRAGMENT_RE.search(text):
         text = BeautifulSoup(text, "html.parser").get_text(" ", strip=True)
+    text = _strip_nul(text)
     text = re.sub(r"[ \t]{2,}", " ", text)
     return re.sub(r"\n{3,}", "\n\n", text).strip()
 
@@ -132,10 +147,10 @@ _CAREERS_SUBDOMAIN_PREFIXES = ("careers.", "jobs.", "apply.", "boards.", "talent
 
 
 def _strip_header_newlines(value: str | None) -> str:
-    """Remove CR/LF (and unicode line separators) that break RFC address parsers."""
+    """Remove CR/LF (and unicode line separators) and NUL bytes that break RFC/DB parsers."""
     if not value:
         return ""
-    return re.sub(r"[\r\n\u2028\u2029\x0b\x0c]+", " ", value).strip()
+    return re.sub(r"[\r\n\u2028\u2029\x0b\x0c]+", " ", _strip_nul(value)).strip()
 
 
 def _decode_header_value(value: str | None) -> str:
@@ -258,10 +273,10 @@ def parse_references(raw: str | None) -> list[str]:
 
 
 def sanitize_email_html(raw_html: str | None) -> str | None:
-    """Strip unsafe tags and inline event handlers from email HTML."""
+    """Strip unsafe tags, inline event handlers, and NUL bytes from email HTML."""
     if not raw_html or not raw_html.strip():
         return None
-    soup = BeautifulSoup(raw_html[:MAX_BODY_HTML_CHARS], "html.parser")
+    soup = BeautifulSoup(_strip_nul(raw_html)[:MAX_BODY_HTML_CHARS], "html.parser")
     for tag in soup(["script", "style", "iframe", "object", "embed", "form", "meta", "link"]):
         tag.decompose()
     for el in soup.find_all(True):
@@ -273,7 +288,7 @@ def sanitize_email_html(raw_html: str | None) -> str | None:
                 val = str(el.attrs.get(attr) or "").strip().lower()
                 if val.startswith(("javascript:", "vbscript:", "data:text/html")):
                     del el.attrs[attr]
-    cleaned = str(soup).strip()
+    cleaned = _strip_nul(str(soup)).strip()
     return cleaned[:MAX_BODY_HTML_CHARS] if cleaned else None
 
 
@@ -395,8 +410,8 @@ def parse_rfc_email_message(raw_bytes: bytes) -> ParsedEmail:
     return_path_list = _extract_addresses(msg, "Return-Path")
     return_path_email = return_path_list[0][1] if return_path_list else None
 
-    subject = str(msg.get("Subject") or "").strip()[:1024]
-    subject_norm = normalize_subject(subject)[:512]
+    subject = _strip_nul(str(msg.get("Subject") or "")).strip()[:1024]
+    subject_norm = _strip_nul(normalize_subject(subject))[:512]
 
     sent_at: datetime | None = None
     raw_date = msg.get("Date")
@@ -425,8 +440,8 @@ def parse_rfc_email_message(raw_bytes: bytes) -> ParsedEmail:
                 payload = part.get_payload(decode=True) or b""
                 attachments.append(
                     ParsedAttachment(
-                        filename=str(filename or f"attachment-{idx}")[:512],
-                        content_type=ctype[:160],
+                        filename=_strip_nul(str(filename or f"attachment-{idx}"))[:512],
+                        content_type=_strip_nul(ctype)[:160],
                         size_bytes=len(payload),
                         imap_part_id=str(idx),
                     )
@@ -465,8 +480,8 @@ def parse_rfc_email_message(raw_bytes: bytes) -> ParsedEmail:
         body_text = BeautifulSoup(sanitized_html, "html.parser").get_text(" ", strip=True)
     elif body_text:
         body_text = _clean_plain_body(body_text)
-    body_text = body_text[:MAX_BODY_TEXT_CHARS]
-    snippet = re.sub(r"\s+", " ", body_text).strip()[:MAX_SNIPPET_CHARS]
+    body_text = _strip_nul(body_text)[:MAX_BODY_TEXT_CHARS]
+    snippet = _strip_nul(re.sub(r"\s+", " ", body_text).strip())[:MAX_SNIPPET_CHARS]
 
     participants: list[ParsedParticipant] = []
     seen_role_email: set[tuple[str, str]] = set()
@@ -518,17 +533,17 @@ def parse_rfc_email_message(raw_bytes: bytes) -> ParsedEmail:
     ):
         v = msg.get(h)
         if v is not None:
-            raw_headers[h] = str(v)[:1000]
+            raw_headers[h] = _strip_nul(str(v))[:1000]
 
     return ParsedEmail(
-        rfc_message_id=rfc_message_id,
+        rfc_message_id=_strip_nul_opt(rfc_message_id),
         fallback_fingerprint=fallback_fp,
-        in_reply_to=in_reply_to,
-        references=references,
-        from_email=from_email,
-        from_name=from_name[:255] if from_name else None,
-        reply_to_email=reply_to_email,
-        return_path_email=return_path_email,
+        in_reply_to=_strip_nul_opt(in_reply_to),
+        references=[_strip_nul(r) for r in references if _strip_nul(r)],
+        from_email=_strip_nul(from_email),
+        from_name=_strip_nul_opt(from_name[:255] if from_name else None),
+        reply_to_email=_strip_nul_opt(reply_to_email),
+        return_path_email=_strip_nul_opt(return_path_email),
         subject=subject,
         subject_normalized=subject_norm,
         snippet=snippet,

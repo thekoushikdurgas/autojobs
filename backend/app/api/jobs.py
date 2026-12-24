@@ -6,14 +6,15 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, Field
-from sqlalchemy import String, asc, cast, desc, func, or_, select
+from sqlalchemy import String, and_, asc, cast, desc, exists, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import joinedload, load_only, selectinload
+from sqlalchemy.orm import aliased, joinedload, load_only, selectinload
 
 from app.adapters.base import clean_html_text
 from app.api.deps import get_current_user
 from app.database import get_db
 from app.models.auth import User
+from app.models.company import Company
 from app.models.forge import TailoringRunModel
 from app.models.job import JobPosting
 from app.models.matching import JobMatch, ResumeProfile
@@ -306,7 +307,9 @@ async def list_jobs(
     if prefer_score_first:
 
         async def _load_score_first() -> dict[str, object] | None:
-            # Pin to the single active resume (highest version) via scalar subquery.
+            # Pin to the single active resume (highest version) via scalar subquery,
+            # and keep only the latest JobMatch per (job_posting_id, resume_profile_id)
+            # so duplicate JobMatch rows never emit duplicate JobPosting items.
             active_resume_id = (
                 select(ResumeProfile.id)
                 .where(
@@ -317,7 +320,24 @@ async def list_jobs(
                 .limit(1)
                 .scalar_subquery()
             )
-            score_filters = [JobMatch.resume_profile_id == active_resume_id]
+            newer_match = aliased(JobMatch)
+            no_newer_match = ~exists(
+                select(1).where(
+                    newer_match.job_posting_id == JobMatch.job_posting_id,
+                    newer_match.resume_profile_id == JobMatch.resume_profile_id,
+                    or_(
+                        newer_match.scored_at > JobMatch.scored_at,
+                        and_(
+                            newer_match.scored_at == JobMatch.scored_at,
+                            newer_match.id > JobMatch.id,
+                        ),
+                    ),
+                )
+            )
+            score_filters = [
+                JobMatch.resume_profile_id == active_resume_id,
+                no_newer_match,
+            ]
             if min_score is not None:
                 score_filters.append(JobMatch.total_score >= min_score)
             score_filters.extend(base_filters)
@@ -325,7 +345,10 @@ async def list_jobs(
             rows = (
                 await db.execute(
                     select(JobPosting, JobMatch.total_score, JobMatch.is_eligible_for_alert)
-                    .options(job_list_load_only, joinedload(JobPosting.company))
+                    .options(
+                        job_list_load_only,
+                        joinedload(JobPosting.company).load_only(Company.id, Company.name),
+                    )
                     .join(JobMatch, JobMatch.job_posting_id == JobPosting.id)
                     .where(*score_filters)
                     .order_by(

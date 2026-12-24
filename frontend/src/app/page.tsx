@@ -65,6 +65,7 @@ export default function OverviewPage() {
   const [profiles, setProfiles] = useState<VerifiedCareerProfile[]>([]);
   const [forgeHealth, setForgeHealth] = useState<ForgeHealthResponse | null>(null);
   const [loading, setLoading] = useState(true);
+  const [jobsLoading, setJobsLoading] = useState(true);
   const [forgeRunsLoading, setForgeRunsLoading] = useState(true);
   const [forgeRunsError, setForgeRunsError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -95,7 +96,12 @@ export default function OverviewPage() {
 
   const loadCore = useCallback(
     async (forceRefresh = false) => {
-      setLoading(true);
+      if (forceRefresh || !snapshotRef.current.overview) {
+        setLoading(true);
+      }
+      if (forceRefresh || !snapshotRef.current.recentJobs) {
+        setJobsLoading(true);
+      }
       setError(null);
       const reqOpts: RequestInit = forceRefresh ? { cache: "reload" } : {};
       await Promise.allSettled([
@@ -109,7 +115,8 @@ export default function OverviewPage() {
             setError(
               "Could not load monitoring overview. The database is busy — click Refresh to retry."
             );
-          }),
+          })
+          .finally(() => setLoading(false)),
         apiFetch<{ total: number; items: JobListItem[] }>(
           "/api/v1/jobs?limit=8&sort_by=score&include_total=false",
           reqOpts
@@ -119,9 +126,9 @@ export default function OverviewPage() {
             setRecentJobs(jobsRes.items);
             persistSnapshot();
           })
-          .catch(() => {}),
+          .catch(() => {})
+          .finally(() => setJobsLoading(false)),
       ]);
-      setLoading(false);
     },
     [persistSnapshot]
   );
@@ -218,8 +225,14 @@ export default function OverviewPage() {
           forgeHealth?: ForgeHealthResponse | null;
         };
         snapshotRef.current = { ...cached };
-        if (cached.overview) setOverview(cached.overview);
-        if (cached.recentJobs) setRecentJobs(cached.recentJobs);
+        if (cached.overview) {
+          setOverview(cached.overview);
+          setLoading(false);
+        }
+        if (cached.recentJobs) {
+          setRecentJobs(cached.recentJobs);
+          setJobsLoading(false);
+        }
         if (cached.recentRuns) {
           setRecentRuns(cached.recentRuns);
           monitoringLoaded.current = true;
@@ -231,7 +244,6 @@ export default function OverviewPage() {
         }
         if (cached.profiles) setProfiles(cached.profiles);
         if (cached.forgeHealth !== undefined) setForgeHealth(cached.forgeHealth);
-        if (cached.overview) setLoading(false);
       }
     } catch {
       /* ignore storage errors */
@@ -527,7 +539,7 @@ export default function OverviewPage() {
                 }
               />
               <div className="px-5 py-2">
-                {loading && recentJobs.length === 0 ? (
+                {jobsLoading && recentJobs.length === 0 ? (
                   <div className="py-4 space-y-3">
                     {Array.from({ length: 4 }).map((_, i) => (
                       <Skeleton key={i} className="h-12 w-full" />

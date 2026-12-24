@@ -8,7 +8,7 @@ from datetime import timedelta
 from typing import Literal
 
 from fastapi import APIRouter, Depends, Query
-from sqlalchemy import and_, asc, case, desc, func, select
+from sqlalchemy import asc, desc, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -48,69 +48,48 @@ async def api_overview(
         since_24h = utcnow() - timedelta(hours=24)
 
         # Short-lived session: release the pool connection BEFORE Redis/Celery probes.
+        # Combine all aggregate counts into a single SQL round-trip to minimize WAN/pool latency.
         async with db_module.AsyncSessionLocal() as db:
-            comp_row = (
+            row = (
                 await db.execute(
                     select(
-                        func.count(Company.id),
-                        func.count(case((Company.is_enabled.is_(True), 1))),
-                    )
-                )
-            ).one()
-            total_companies = int(comp_row[0] or 0)
-            active_companies = int(comp_row[1] or 0)
-
-            job_row = (
-                await db.execute(
-                    select(
-                        func.count(JobPosting.id),
-                        func.count(case((JobPosting.status == "open", 1))),
-                        func.count(
-                            case(
-                                (
-                                    and_(
-                                        JobPosting.status == "open",
-                                        JobPosting.location_eligibility == "eligible",
-                                    ),
-                                    1,
-                                )
-                            )
-                        ),
-                    )
-                )
-            ).one()
-            total_jobs = int(job_row[0] or 0)
-            open_jobs = int(job_row[1] or 0)
-            eligible_jobs = int(job_row[2] or 0)
-
-            high_match_jobs = int(
-                (
-                    await db.execute(
+                        select(func.count(Company.id))
+                        .scalar_subquery()
+                        .label("total_companies"),
+                        select(func.count(Company.id))
+                        .where(Company.is_enabled.is_(True))
+                        .scalar_subquery()
+                        .label("active_companies"),
+                        select(func.count(JobPosting.id))
+                        .scalar_subquery()
+                        .label("total_jobs"),
+                        select(func.count(JobPosting.id))
+                        .where(JobPosting.status == "open")
+                        .scalar_subquery()
+                        .label("open_jobs"),
+                        select(func.count(JobPosting.id))
+                        .where(
+                            JobPosting.status == "open",
+                            JobPosting.location_eligibility == "eligible",
+                        )
+                        .scalar_subquery()
+                        .label("eligible_jobs"),
                         select(func.count(func.distinct(JobMatch.job_posting_id)))
                         .join(ResumeProfile, JobMatch.resume_profile_id == ResumeProfile.id)
                         .where(
                             ResumeProfile.owner_id == user.id,
                             JobMatch.is_eligible_for_alert.is_(True),
                         )
-                    )
-                ).scalar()
-                or 0
-            )
-            alerts_24h = int(
-                (
-                    await db.execute(
-                        select(func.count(NotificationLog.id)).where(
+                        .scalar_subquery()
+                        .label("high_match_jobs"),
+                        select(func.count(NotificationLog.id))
+                        .where(
                             NotificationLog.owner_id == user.id,
                             NotificationLog.status == "sent",
                             NotificationLog.sent_at >= since_24h,
                         )
-                    )
-                ).scalar()
-                or 0
-            )
-            failing_sources = int(
-                (
-                    await db.execute(
+                        .scalar_subquery()
+                        .label("alerts_24h"),
                         select(func.count(CompanySource.id))
                         .join(Company, CompanySource.company_id == Company.id)
                         .where(
@@ -118,20 +97,34 @@ async def api_overview(
                             CompanySource.is_enabled.is_(True),
                             CompanySource.consecutive_failures > 0,
                         )
+                        .scalar_subquery()
+                        .label("failing_sources"),
                     )
-                ).scalar()
-                or 0
-            )
+                )
+            ).one()
+            total_companies = int(row.total_companies or 0)
+            active_companies = int(row.active_companies or 0)
+            total_jobs = int(row.total_jobs or 0)
+            open_jobs = int(row.open_jobs or 0)
+            eligible_jobs = int(row.eligible_jobs or 0)
+            high_match_jobs = int(row.high_match_jobs or 0)
+            alerts_24h = int(row.alerts_24h or 0)
+            failing_sources = int(row.failing_sources or 0)
             await db.commit()
 
-        heartbeat = await asyncio.to_thread(get_worker_heartbeat)
-        try:
-            active_workers = await asyncio.wait_for(
-                asyncio.to_thread(_inspect_active_workers),
-                timeout=0.6,
-            )
-        except Exception:
-            active_workers = 0
+        async def _get_active_workers() -> int:
+            try:
+                return await asyncio.wait_for(
+                    asyncio.to_thread(_inspect_active_workers),
+                    timeout=0.6,
+                )
+            except Exception:
+                return 0
+
+        heartbeat, active_workers = await asyncio.gather(
+            asyncio.to_thread(get_worker_heartbeat),
+            _get_active_workers(),
+        )
 
         return {
             "total_companies": total_companies,
@@ -165,7 +158,10 @@ async def api_monitoring_runs(
     db: AsyncSession = Depends(get_db),
 ) -> list[MonitoringRunResponse]:
     stmt = select(MonitoringRun).options(
-        selectinload(MonitoringRun.company_source).selectinload(CompanySource.company)
+        selectinload(MonitoringRun.company_source)
+        .load_only(CompanySource.id, CompanySource.company_id, CompanySource.source_type)
+        .selectinload(CompanySource.company)
+        .load_only(Company.id, Company.name)
     )
     if status_filter:
         stmt = stmt.where(MonitoringRun.status == status_filter)

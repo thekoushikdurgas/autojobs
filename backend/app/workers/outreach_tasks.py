@@ -56,9 +56,12 @@ async def _sync_single_account_async(
             return {"account_id": acct.id, **res}
         except Exception as exc:
             logger.warning("Failed email sync for account_id=%s: %s", account_id, exc)
+            await db.rollback()
             try:
-                acct.last_error = str(exc)[:1000]
-                await db.commit()
+                refreshed = await db.get(EmailAccount, account_id)
+                if refreshed is not None:
+                    refreshed.last_error = str(exc)[:1000]
+                    await db.commit()
             except Exception:
                 await db.rollback()
             return {"account_id": account_id, "error": str(exc)}

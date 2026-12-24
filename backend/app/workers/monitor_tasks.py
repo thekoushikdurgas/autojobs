@@ -30,7 +30,37 @@ logger = logging.getLogger(__name__)
 # Keep adapter HTTP/browser fetch safely below Celery's 120s soft time limit
 # so timeouts are caught cleanly inside the coroutine instead of interrupting
 # the asyncio event loop and leaving MonitoringRun rows stuck in "running".
-ADAPTER_FETCH_TIMEOUT_SECONDS = 95
+ADAPTER_FETCH_TIMEOUT_SECONDS = 75
+
+
+async def _mark_source_run_failed_async(
+    company_source_id: int,
+    error_msg: str,
+    *,
+    run_id: int | None = None,
+) -> int:
+    """Mark orphaned 'running' MonitoringRun row(s) for a source as 'failed'."""
+    now = utcnow()
+    updated = 0
+    async with AsyncSessionLocal() as db:
+        stmt = select(MonitoringRun).where(
+            MonitoringRun.company_source_id == company_source_id,
+            MonitoringRun.status == "running",
+        )
+        if run_id is not None:
+            stmt = stmt.where(MonitoringRun.id == run_id)
+        runs = list((await db.execute(stmt)).scalars().all())
+        for run in runs:
+            run.status = "failed"
+            run.finished_at = now
+            run.error_message = error_msg[:2000]
+            updated += 1
+        source = await db.get(CompanySource, company_source_id)
+        if source is not None:
+            source.last_error = error_msg[:2000]
+            source.consecutive_failures = (source.consecutive_failures or 0) + 1
+        await db.commit()
+    return updated
 
 
 async def _monitor_source_async(company_source_id: int) -> dict[str, int | str]:
@@ -203,6 +233,16 @@ async def _monitor_source_async(company_source_id: int) -> dict[str, int | str]:
                     err_msg,
                 )
                 return {"status": "failed", "error": err_msg}
+    except SoftTimeLimitExceeded:
+        await _mark_source_run_failed_async(
+            company_source_id,
+            "SoftTimeLimitExceeded",
+            run_id=run_id,
+        )
+        from app.workers.scheduler_tasks import clear_source_dispatch_lock
+
+        clear_source_dispatch_lock(company_source_id)
+        raise
     finally:
         from app.workers.scheduler_tasks import clear_source_dispatch_lock
 
@@ -228,6 +268,18 @@ def monitor_company_source(self, company_source_id: int) -> dict[str, int | str]
         from app.workers.scheduler_tasks import clear_source_dispatch_lock
 
         clear_source_dispatch_lock(company_source_id)
+        try:
+            asyncio.run(
+                _mark_source_run_failed_async(
+                    company_source_id,
+                    "SoftTimeLimitExceeded",
+                )
+            )
+        except Exception:
+            logger.exception(
+                "[Monitor] Failed marking MonitoringRun failed after SoftTimeLimitExceeded for source %s",
+                company_source_id,
+            )
         logger.error(
             "[Monitor] Source %s hit Celery SoftTimeLimitExceeded",
             company_source_id,

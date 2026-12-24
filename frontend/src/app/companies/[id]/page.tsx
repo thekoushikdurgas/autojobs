@@ -79,10 +79,18 @@ function formatNextRunRelative(
   nextRunAt: string | null | undefined,
   isEnabled: boolean,
   lastAttemptAt: string | null | undefined,
-  nowMs: number
+  nowMs: number,
+  hasSource = true
 ): { primary: string; secondary: string | null; tone: "neutral" | "success" | "warning" } {
   if (!isEnabled) {
     return { primary: "Paused", secondary: "Enable monitoring to resume", tone: "warning" };
+  }
+  if (!hasSource) {
+    return {
+      primary: "No source",
+      secondary: "Edit company to configure a source",
+      tone: "neutral",
+    };
   }
   if (!lastAttemptAt || !nextRunAt) {
     return { primary: "Due on next tick", secondary: "Awaiting first scheduled check", tone: "success" };
@@ -114,6 +122,7 @@ export default function CompanyDetailPage() {
   const [runs, setRuns] = useState<MonitoringRun[]>([]);
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState<string | null>(null);
+  const [runsErr, setRunsErr] = useState<string | null>(null);
 
   const [sort, setSort] = useState<SortState<RunSortKey> | null>({
     key: "started_at",
@@ -163,6 +172,7 @@ export default function CompanyDetailPage() {
   }
 
   async function loadRuns(id: string, activeSort: SortState<RunSortKey> | null) {
+    setRunsErr(null);
     try {
       const sp = new URLSearchParams();
       sp.set("sort_by", activeSort?.key ?? "started_at");
@@ -170,8 +180,10 @@ export default function CompanyDetailPage() {
       const r = await apiFetch<MonitoringRun[]>(`/api/v1/companies/${id}/runs?${sp.toString()}`);
       setRuns(r);
       setSelectedIds(new Set());
-    } catch {
-      /* handled by company load */
+    } catch (error) {
+      setRunsErr(
+        error instanceof ApiError ? error.message : "Could not load monitoring run history."
+      );
     }
   }
 
@@ -470,11 +482,14 @@ export default function CompanyDetailPage() {
                 null;
               const mult = primarySource?.backoff_multiplier ?? 1;
               const streak = primarySource?.unproductive_streak ?? 0;
+              const hasSource = Boolean(primarySource);
+              const isMonitoringActive = Boolean(company.is_enabled && primarySource?.is_enabled);
               const nextRun = formatNextRunRelative(
                 primarySource?.next_run_at,
-                Boolean(company.is_enabled && primarySource?.is_enabled),
+                Boolean(company.is_enabled && (primarySource ? primarySource.is_enabled : true)),
                 primarySource?.last_attempt_at,
-                nowMs
+                nowMs,
+                hasSource
               );
 
               return (
@@ -551,8 +566,16 @@ export default function CompanyDetailPage() {
                     <div className="text-xs text-[var(--ink-muted)]">Monitoring status</div>
                     <div className="flex flex-wrap items-center gap-2 mt-1">
                       <StatusPill
-                        status={company.is_enabled && primarySource?.is_enabled ? "active" : "paused"}
-                        label={company.is_enabled && primarySource?.is_enabled ? "Active" : "Paused"}
+                        status={!hasSource && company.is_enabled ? "default" : isMonitoringActive ? "active" : "paused"}
+                        label={
+                          !company.is_enabled
+                            ? "Paused"
+                            : !hasSource
+                              ? "No source"
+                              : primarySource?.is_enabled
+                                ? "Active"
+                                : "Paused"
+                        }
                       />
                       {streak > 0 && mult === 1 && (
                         <span className="text-xs text-[var(--ink-muted)] tabular-nums">
@@ -584,6 +607,11 @@ export default function CompanyDetailPage() {
                 title="Monitoring run history"
                 description="Recent poll results and job delta counts for this company"
               />
+              {runsErr && (
+                <StatusBanner tone="danger" className="mx-5 mt-4">
+                  {runsErr}
+                </StatusBanner>
+              )}
               <SelectionActionBar
                 selectedCount={selectedRuns.length}
                 onClear={() => setSelectedIds(new Set())}

@@ -5,16 +5,19 @@ from __future__ import annotations
 import asyncio
 import logging
 import random
+import time
 from datetime import timedelta
 
 import redis
-from sqlalchemy import select
+from billiard.exceptions import SoftTimeLimitExceeded
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import selectinload
 
 from app.config import settings
 from app.database import AsyncSessionLocal
 from app.models.base import utcnow
 from app.models.company import Company, CompanySource
+from app.models.job import JobPosting
 from app.models.monitoring import MonitoringRun
 from app.services.maintenance_service import compute_effective_interval_seconds
 from app.services.settings_service import get_all_settings
@@ -154,7 +157,8 @@ async def _dispatch_due_checks_async() -> int:
                 if not acquired:
                     continue
             except Exception:
-                pass
+                # Avoid blocking 40 * socket_timeout if Redis is unreachable
+                redis_client = None
         monitor_company_source.apply_async(args=[src.id], countdown=countdown)
         dispatched += 1
 
@@ -188,7 +192,11 @@ async def _reap_stale_runs_async() -> int:
 
 @celery_app.task(name="app.workers.scheduler_tasks.dispatch_due_checks")
 def dispatch_due_checks() -> int:
-    return _run_async(_dispatch_due_checks_async())
+    try:
+        return _run_async(_dispatch_due_checks_async())
+    except SoftTimeLimitExceeded:
+        logger.warning("[Scheduler] dispatch_due_checks hit SoftTimeLimitExceeded")
+        return 0
 
 
 @celery_app.task(name="app.workers.scheduler_tasks.reap_stale_monitoring_runs")
@@ -196,22 +204,56 @@ def reap_stale_monitoring_runs() -> int:
     return _run_async(_reap_stale_runs_async())
 
 
-async def _purge_expired_jobs_async() -> int:
-    from app.services.maintenance_service import purge_expired_jobs
+async def _purge_expired_jobs_async(
+    batch_size: int = 250,
+    max_batches: int = 20,
+    max_seconds: float = 80.0,
+) -> int:
+    t0 = time.monotonic()
+    total_deleted = 0
+    retention_days = 30
 
     async with AsyncSessionLocal() as db:
         app_cfg = await get_all_settings(db)
-        retention_days = int(app_cfg.get("job_retention_days", 30))
-        deleted = await purge_expired_jobs(db, retention_days=retention_days)
-        await db.commit()
-    if deleted:
-        logger.info("[Maintenance] Purged %s jobs older than %s days", deleted, retention_days)
-    return deleted
+        retention_days = max(1, int(app_cfg.get("job_retention_days", 30)))
+
+    cutoff = utcnow() - timedelta(days=retention_days)
+    age_expr = func.coalesce(JobPosting.source_published_at, JobPosting.first_seen_at)
+
+    for _ in range(max_batches):
+        if (time.monotonic() - t0) >= max_seconds:
+            break
+        async with AsyncSessionLocal() as db:
+            id_rows = list(
+                (
+                    await db.execute(
+                        select(JobPosting.id)
+                        .where(age_expr < cutoff, JobPosting.status != "open")
+                        .order_by(JobPosting.id)
+                        .limit(batch_size)
+                    )
+                )
+                .scalars()
+                .all()
+            )
+            if not id_rows:
+                break
+            await db.execute(delete(JobPosting).where(JobPosting.id.in_(id_rows)))
+            await db.commit()
+            total_deleted += len(id_rows)
+
+    if total_deleted:
+        logger.info("[Maintenance] Purged %s jobs older than %s days", total_deleted, retention_days)
+    return total_deleted
 
 
 @celery_app.task(name="app.workers.scheduler_tasks.purge_expired_jobs_task")
 def purge_expired_jobs_task() -> int:
-    return _run_async(_purge_expired_jobs_async())
+    try:
+        return _run_async(_purge_expired_jobs_async())
+    except SoftTimeLimitExceeded:
+        logger.warning("[Maintenance] purge_expired_jobs_task hit SoftTimeLimitExceeded")
+        return 0
 
 
 @celery_app.task(name="app.workers.scheduler_tasks.record_heartbeat")

@@ -43,10 +43,55 @@ export function CompanyContactsPanel({
       ]);
       setDomains(domRows);
       setContacts(contactRows);
-    } catch {
-      // ignore initial error inside secondary card
+    } catch (err) {
+      setBanner({
+        tone: "danger",
+        text: err instanceof ApiError ? err.message : "Failed to load domains and referral contacts.",
+      });
     }
   }, [companyId]);
+
+  async function handleDeleteDomain(domainId: number) {
+    setSaving(true);
+    setBanner(null);
+    try {
+      await mailApi.deleteDomain(domainId);
+      setBanner({ tone: "ok", text: "Corporate domain removed." });
+      await loadData();
+    } catch (err) {
+      setBanner({
+        tone: "danger",
+        text: err instanceof ApiError ? err.message : "Failed to remove domain.",
+      });
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleContactDecision(contactId: number, action: "promote" | "reject") {
+    setSaving(true);
+    setBanner(null);
+    try {
+      if (action === "promote") {
+        await outreachApi.promoteContact(contactId, companyId);
+        setBanner({ tone: "ok", text: "Contact verified for referral campaigns." });
+      } else {
+        await outreachApi.rejectContact(contactId);
+        setBanner({ tone: "info", text: "Contact rejected." });
+      }
+      await loadData();
+    } catch (err) {
+      setBanner({
+        tone: "danger",
+        text:
+          err instanceof ApiError
+            ? err.message
+            : `Failed to ${action === "promote" ? "verify" : "reject"} contact.`,
+      });
+    } finally {
+      setSaving(false);
+    }
+  }
 
   useEffect(() => {
     void loadData();
@@ -150,11 +195,9 @@ export function CompanyContactsPanel({
                   <button
                     type="button"
                     aria-label={`Remove domain ${d.domain}`}
-                    onClick={async () => {
-                      await mailApi.deleteDomain(d.id);
-                      await loadData();
-                    }}
-                    className="text-[var(--ink-muted)] hover:text-[var(--status-danger)]"
+                    disabled={saving}
+                    onClick={() => void handleDeleteDomain(d.id)}
+                    className="text-[var(--ink-muted)] hover:text-[var(--status-danger)] disabled:opacity-50"
                   >
                     <Trash2 className="w-3 h-3" />
                   </button>
@@ -184,9 +227,12 @@ export function CompanyContactsPanel({
         </div>
 
         {/* Add employee contact / CSV upload */}
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 items-end border-t border-[var(--border)] pt-4">
-          <form onSubmit={handleAddContact} className="lg:col-span-2 grid grid-cols-1 sm:grid-cols-4 gap-2 items-end mwg-field">
-            <div className="sm:col-span-2">
+        <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 border-t border-[var(--border)] pt-4">
+          <form
+            onSubmit={handleAddContact}
+            className="flex-1 min-w-0 grid grid-cols-1 sm:grid-cols-[minmax(0,2fr)_minmax(0,1.2fr)_minmax(0,1.2fr)_auto] gap-2 items-end mwg-field"
+          >
+            <div>
               <FieldLabel htmlFor="comp-emp-email">Add verified employee email</FieldLabel>
               <Input
                 id="comp-emp-email"
@@ -209,24 +255,22 @@ export function CompanyContactsPanel({
                 placeholder="Alex Verma"
               />
             </div>
-            <div className="flex gap-2">
-              <div className="flex-1 min-w-0">
-                <FieldLabel htmlFor="comp-emp-role">Role</FieldLabel>
-                <Input
-                  id="comp-emp-role"
-                  value={newRole}
-                  onChange={(e) => setNewRole(e.target.value)}
-                  placeholder="Staff SWE"
-                />
-              </div>
-              <Button type="submit" size="sm" variant="primary" disabled={saving} className="shrink-0 self-end">
-                <UserPlus className="w-3.5 h-3.5" />
-                Add
-              </Button>
+            <div>
+              <FieldLabel htmlFor="comp-emp-role">Role</FieldLabel>
+              <Input
+                id="comp-emp-role"
+                value={newRole}
+                onChange={(e) => setNewRole(e.target.value)}
+                placeholder="Staff SWE"
+              />
             </div>
+            <Button type="submit" size="sm" variant="primary" disabled={saving} className="shrink-0">
+              <UserPlus className="w-3.5 h-3.5" />
+              Add
+            </Button>
           </form>
 
-          <div className="flex items-center justify-start lg:justify-end gap-2">
+          <div className="flex items-center justify-start lg:justify-end gap-2 shrink-0">
             <label className={`${buttonClasses("secondary", "sm")} cursor-pointer`}>
               <Upload className="w-3.5 h-3.5" />
               Import CSV / JSON
@@ -293,10 +337,8 @@ export function CompanyContactsPanel({
                             type="button"
                             size="sm"
                             variant="primary"
-                            onClick={async () => {
-                              await outreachApi.promoteContact(c.id, companyId);
-                              await loadData();
-                            }}
+                            disabled={saving}
+                            onClick={() => void handleContactDecision(c.id, "promote")}
                           >
                             <Check className="w-3.5 h-3.5" />
                             Verify
@@ -305,10 +347,9 @@ export function CompanyContactsPanel({
                             type="button"
                             size="sm"
                             variant="ghost"
-                            onClick={async () => {
-                              await outreachApi.rejectContact(c.id);
-                              await loadData();
-                            }}
+                            disabled={saving}
+                            aria-label={`Reject ${c.full_name || "contact"}`}
+                            onClick={() => void handleContactDecision(c.id, "reject")}
                           >
                             <X className="w-3.5 h-3.5" />
                           </Button>

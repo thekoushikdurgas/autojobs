@@ -340,7 +340,7 @@ function JobsPageInner() {
         header: "Role",
         accessorFn: (row) => `${row.title} ${row.company_name}`,
         cell: ({ row }) => (
-          <div className="min-w-[160px] max-w-[240px]">
+          <div className="min-w-0 max-w-[190px]">
             <Link
               href={`/jobs/${row.original.id}`}
               title={row.original.title}
@@ -368,7 +368,7 @@ function JobsPageInner() {
         cell: ({ row }) => {
           const locText = row.original.locations.join(", ") || "Unknown";
           return (
-            <div className="text-xs max-w-[140px]">
+            <div className="text-xs max-w-[115px]">
               <div className="text-[var(--ink)] truncate" title={locText}>
                 {locText}
               </div>
@@ -387,7 +387,7 @@ function JobsPageInner() {
       },
       {
         id: "latest_score",
-        header: "Match score",
+        header: "Score",
         accessorKey: "latest_score",
         cell: ({ row }) => <ScoreBadge score={row.original.latest_score} />,
       },
@@ -399,7 +399,7 @@ function JobsPageInner() {
       },
       {
         id: "first_seen_at",
-        header: "First seen (IST)",
+        header: "Seen (IST)",
         accessorKey: "first_seen_at",
         cell: ({ row }) => (
           <span className="text-xs font-mono text-[var(--ink-muted)] tabular-nums whitespace-nowrap">
@@ -923,7 +923,7 @@ function JobsPageInner() {
                         key={header.id}
                         scope="col"
                         aria-sort={ariaSort}
-                        className={`px-2.5 py-2.5 font-medium whitespace-nowrap ${header.id === "select" ? "w-9 min-w-[36px] max-w-[36px]" : ""
+                        className={`px-2 py-2.5 font-medium whitespace-nowrap ${header.id === "select" ? "w-9 min-w-[36px] max-w-[36px]" : ""
                           }`}
                       >
                         {canSort ? (
@@ -978,7 +978,7 @@ function JobsPageInner() {
                       }`}
                   >
                     {row.getVisibleCells().map((cell) => (
-                      <td key={cell.id} className="px-2.5 py-3 align-middle">
+                      <td key={cell.id} className="px-2 py-3 align-middle">
                         {flexRender(cell.column.columnDef.cell, cell.getContext())}
                       </td>
                     ))}

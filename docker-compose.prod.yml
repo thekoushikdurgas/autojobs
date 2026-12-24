@@ -25,7 +25,7 @@ services:
     env_file:
       - ./backend/.env
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     command:
       - postgres
       - -c
@@ -53,7 +53,7 @@ services:
     image: redis:7-alpine
     container_name: autojobs_redis
     ports:
-      - "6379:6379"
+      - "127.0.0.1:6379:6379"
     command:
       - redis-server
       - --save
@@ -123,6 +123,7 @@ services:
     environment:
       RUNNING_IN_DOCKER: "true"
       RUN_DB_MIGRATIONS: "0"
+      MALLOC_ARENA_MAX: "2"
     volumes:
       - autojobs_forge_data:/srv/autojobs/data/forge
     mem_limit: 320m
@@ -137,8 +138,9 @@ services:
       - -Q
       - monitor,process,notify,forge,outreach
       - --loglevel=info
-      - --autoscale=${CELERY_AUTOSCALE_MAX:-4},${CELERY_AUTOSCALE_MIN:-1}
-      - --max-tasks-per-child=50
+      - --concurrency=${CELERY_WORKER_CONCURRENCY:-1}
+      - --max-tasks-per-child=25
+      - --max-memory-per-child=180000
 
   beat:
     <<: *backend-common

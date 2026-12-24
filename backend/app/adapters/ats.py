@@ -260,7 +260,7 @@ class SmartRecruitersAdapter(BaseCareerAdapter):
         async with sem:
             try:
                 await _asyncio.sleep(0.1)
-                resp = await safe_request("GET", ref_url, client=client)
+                resp = await safe_request("GET", ref_url, timeout=15.0, client=client)
                 data = resp.json()
                 return data if isinstance(data, dict) else None
             except Exception:
@@ -274,8 +274,8 @@ class SmartRecruitersAdapter(BaseCareerAdapter):
         fetch_details = bool(self.config.get("fetch_details", True))
         max_detail_fetches = int(self.config.get("max_detail_fetches", 40))
 
-        async with create_safe_client() as client:
-            resp = await safe_request("GET", self._resolve_api_url(), client=client)
+        async with create_safe_client(timeout=15.0) as client:
+            resp = await safe_request("GET", self._resolve_api_url(), timeout=15.0, client=client)
             payload = resp.json()
             raw_hash = hashlib.sha256(resp.content).hexdigest()
 
@@ -288,9 +288,21 @@ class SmartRecruitersAdapter(BaseCareerAdapter):
                 ]
                 if targets:
                     sem = _asyncio.Semaphore(4)
-                    details = await _asyncio.gather(
-                        *(self._fetch_posting_detail(client, str(p["ref"]), sem) for p in targets)
-                    )
+                    tasks = [
+                        _asyncio.create_task(self._fetch_posting_detail(client, str(p["ref"]), sem))
+                        for p in targets
+                    ]
+                    try:
+                        details = await _asyncio.wait_for(
+                            _asyncio.gather(*tasks, return_exceptions=True),
+                            timeout=45.0,
+                        )
+                    except _asyncio.TimeoutError:
+                        for t in tasks:
+                            if not t.done():
+                                t.cancel()
+                        await _asyncio.gather(*tasks, return_exceptions=True)
+                        details = []
                     for posting, detail in zip(targets, details):
                         if isinstance(detail, dict):
                             posting["_detail"] = detail
