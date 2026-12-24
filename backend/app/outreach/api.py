@@ -354,115 +354,93 @@ async def outreach_overview(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
-    active_accounts = int(
-        (
-            await db.execute(
-                select(func.count(EmailAccount.id)).where(
-                    EmailAccount.owner_id == user.id, EmailAccount.status == "active"
+    counts = (
+        await db.execute(
+            select(
+                select(func.count(EmailAccount.id))
+                .where(
+                    EmailAccount.owner_id == user.id,
+                    EmailAccount.status == "active",
                 )
-            )
-        ).scalar()
-        or 0
-    )
-    active_campaigns = int(
-        (
-            await db.execute(
-                select(func.count(OutreachCampaign.id)).where(
+                .scalar_subquery()
+                .label("active_accounts"),
+                select(func.count(OutreachCampaign.id))
+                .where(
                     OutreachCampaign.owner_id == user.id,
                     OutreachCampaign.status == "active",
                 )
-            )
-        ).scalar()
-        or 0
-    )
-    pending_approvals = int(
-        (
-            await db.execute(
-                select(func.count(OutreachMessage.id)).where(
+                .scalar_subquery()
+                .label("active_campaigns"),
+                select(func.count(OutreachMessage.id))
+                .where(
                     OutreachMessage.owner_id == user.id,
                     OutreachMessage.status == "needs_approval",
                 )
-            )
-        ).scalar()
-        or 0
-    )
-    pending_review_contacts = int(
-        (
-            await db.execute(
-                select(func.count(Contact.id)).where(
+                .scalar_subquery()
+                .label("pending_approvals"),
+                select(func.count(Contact.id))
+                .where(
                     Contact.owner_id == user.id,
                     Contact.eligibility_status == "pending_review",
                 )
-            )
-        ).scalar()
-        or 0
-    )
-    verified_contacts = int(
-        (
-            await db.execute(
-                select(func.count(Contact.id)).where(
+                .scalar_subquery()
+                .label("pending_review_contacts"),
+                select(func.count(Contact.id))
+                .where(
                     Contact.owner_id == user.id,
                     Contact.eligibility_status == "verified",
                 )
-            )
-        ).scalar()
-        or 0
-    )
-    sent_messages = int(
-        (
-            await db.execute(
-                select(func.count(OutreachMessage.id)).where(
+                .scalar_subquery()
+                .label("verified_contacts"),
+                select(func.count(OutreachMessage.id))
+                .where(
                     OutreachMessage.owner_id == user.id,
                     OutreachMessage.status == "sent",
                 )
-            )
-        ).scalar()
-        or 0
-    )
-    replies_received = int(
-        (
-            await db.execute(
-                select(func.count(OutreachRecipient.id)).where(
+                .scalar_subquery()
+                .label("sent_messages"),
+                select(func.count(OutreachRecipient.id))
+                .where(
                     OutreachRecipient.owner_id == user.id,
                     OutreachRecipient.reply_received_at.isnot(None),
                 )
-            )
-        ).scalar()
-        or 0
-    )
-    due_followups = int(
-        (
-            await db.execute(
-                select(func.count(OutreachFollowup.id)).where(
+                .scalar_subquery()
+                .label("replies_received"),
+                select(func.count(OutreachFollowup.id))
+                .where(
                     OutreachFollowup.owner_id == user.id,
                     OutreachFollowup.status.in_(("planned", "due", "needs_approval")),
                 )
-            )
-        ).scalar()
-        or 0
-    )
-    referrals_recorded = int(
-        (
-            await db.execute(
-                select(func.count(OutreachOutcome.id)).where(
+                .scalar_subquery()
+                .label("due_followups"),
+                select(func.count(OutreachOutcome.id))
+                .where(
                     OutreachOutcome.owner_id == user.id,
                     OutreachOutcome.outcome_type.in_(("referral_offered", "referral_submitted")),
                 )
-            )
-        ).scalar()
-        or 0
-    )
-    ambiguous_email_links = int(
-        (
-            await db.execute(
-                select(func.count(EmailJobAssociation.id)).where(
+                .scalar_subquery()
+                .label("referrals_recorded"),
+                select(func.count(EmailJobAssociation.id))
+                .where(
                     EmailJobAssociation.owner_id == user.id,
                     EmailJobAssociation.review_status == "pending_review",
                 )
+                .scalar_subquery()
+                .label("ambiguous_email_links"),
             )
-        ).scalar()
-        or 0
-    )
+        )
+    ).one()
+
+    active_accounts = int(counts.active_accounts or 0)
+    active_campaigns = int(counts.active_campaigns or 0)
+    pending_approvals = int(counts.pending_approvals or 0)
+    pending_review_contacts = int(counts.pending_review_contacts or 0)
+    verified_contacts = int(counts.verified_contacts or 0)
+    sent_messages = int(counts.sent_messages or 0)
+    replies_received = int(counts.replies_received or 0)
+    due_followups = int(counts.due_followups or 0)
+    referrals_recorded = int(counts.referrals_recorded or 0)
+    ambiguous_email_links = int(counts.ambiguous_email_links or 0)
 
     recent_audit = (
         (

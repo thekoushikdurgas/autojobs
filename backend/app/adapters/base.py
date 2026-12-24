@@ -207,6 +207,11 @@ class FetchResult:
     raw_html_hash: str
 
 
+def _clean_location(loc: str) -> str:
+    parts = [" ".join(part.split()) for part in loc.split(",")]
+    return ", ".join(part for part in parts if part)
+
+
 @dataclass
 class NormalizedJob:
     source_job_id: str | None
@@ -228,6 +233,14 @@ class NormalizedJob:
     content_hash: str = ""
 
     def finalize(self, company_slug: str) -> "NormalizedJob":
+        if self.title:
+            self.title = " ".join(self.title.split())
+        if self.locations:
+            self.locations = [
+                cleaned
+                for loc in self.locations
+                if loc and (cleaned := _clean_location(loc))
+            ]
         if not self.work_mode or self.work_mode == "unknown":
             self.work_mode = detect_work_mode(self.title, self.locations, self.description)
         if self.experience_min_years is None and self.description:

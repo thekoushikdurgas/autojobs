@@ -16,6 +16,7 @@ from app.models.monitoring import MonitoringRun
 from app.schemas import (
     CompanyCreateRequest,
     CompanyResponse,
+    CompanySourceResponse,
     CompanyUpdateRequest,
     MonitoringRunResponse,
 )
@@ -33,8 +34,42 @@ from app.services.url_safety import UnsafeURLError
 router = APIRouter(prefix="/api/v1/companies", tags=["companies"])
 
 
-def _company_to_response(company: Any, global_interval_sec: int) -> CompanyResponse:
+def _company_to_response(
+    company: Any, global_interval_sec: int, *, include_config: bool = True
+) -> CompanyResponse:
     """Serialize Company while injecting global default base interval for sources without one."""
+    if not include_config:
+        sources = [
+            CompanySourceResponse(
+                id=src.id,
+                company_id=src.company_id,
+                source_type=src.source_type,
+                source_url=src.source_url,
+                config_json={
+                    "_adaptive_backoff": {"base_interval_seconds": global_interval_sec}
+                },
+                is_enabled=src.is_enabled,
+                last_attempt_at=src.last_attempt_at,
+                last_success_at=src.last_success_at,
+                last_error=src.last_error,
+                consecutive_failures=src.consecutive_failures,
+                last_raw_html_hash=src.last_raw_html_hash,
+                last_listing_hash=src.last_listing_hash,
+            )
+            for src in (getattr(company, "sources", []) or [])
+        ]
+        return CompanyResponse(
+            id=company.id,
+            name=company.name,
+            slug=company.slug,
+            careers_url=company.careers_url,
+            is_enabled=company.is_enabled,
+            notes=company.notes,
+            created_at=company.created_at,
+            updated_at=company.updated_at,
+            sources=sources,
+        )
+
     for src in getattr(company, "sources", []) or []:
         cfg = dict(src.config_json or {})
         backoff = (
@@ -52,16 +87,21 @@ def _company_to_response(company: Any, global_interval_sec: int) -> CompanyRespo
 
 @router.get("", response_model=list[CompanyResponse])
 async def api_list_companies(
+    include_config: bool = Query(default=False),
     _user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> list[CompanyResponse]:
     async def _load() -> list[CompanyResponse]:
         app_cfg = await get_all_settings(db)
         global_interval = int(app_cfg.get("monitoring_interval_seconds", 300))
-        companies = await list_companies(db)
-        return [_company_to_response(c, global_interval) for c in companies]
+        companies = await list_companies(db, include_config=include_config)
+        return [
+            _company_to_response(c, global_interval, include_config=include_config)
+            for c in companies
+        ]
 
-    return await api_cache.get_or_load("companies:list", 300.0, _load)
+    cache_key = "companies:list:full" if include_config else "companies:list"
+    return await api_cache.get_or_load(cache_key, 300.0, _load)
 
 
 @router.post("", response_model=CompanyResponse, status_code=status.HTTP_201_CREATED)

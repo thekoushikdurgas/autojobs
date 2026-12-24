@@ -10,7 +10,7 @@ from typing import Any
 from slugify import slugify
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload
+from sqlalchemy.orm import load_only, selectinload
 
 from app.models.company import Company, CompanySource
 from app.services.maintenance_service import (
@@ -62,9 +62,41 @@ def _infer_source_type(name: str, url: str, explicit: str | None = None) -> str:
     return "generic_html"
 
 
-async def list_companies(db: AsyncSession) -> list[Company]:
+async def list_companies(
+    db: AsyncSession, *, include_config: bool = False
+) -> list[Company]:
+    source_cols = [
+        CompanySource.id,
+        CompanySource.company_id,
+        CompanySource.source_type,
+        CompanySource.source_url,
+        CompanySource.is_enabled,
+        CompanySource.last_attempt_at,
+        CompanySource.last_success_at,
+        CompanySource.last_error,
+        CompanySource.consecutive_failures,
+        CompanySource.last_raw_html_hash,
+        CompanySource.last_listing_hash,
+    ]
+    if include_config:
+        source_cols.append(CompanySource.config_json)
+
     result = await db.execute(
-        select(Company).options(selectinload(Company.sources)).order_by(Company.name.asc())
+        select(Company)
+        .options(
+            load_only(
+                Company.id,
+                Company.name,
+                Company.slug,
+                Company.careers_url,
+                Company.is_enabled,
+                Company.notes,
+                Company.created_at,
+                Company.updated_at,
+            ),
+            selectinload(Company.sources).load_only(*source_cols),
+        )
+        .order_by(Company.name.asc())
     )
     return list(result.scalars().all())
 

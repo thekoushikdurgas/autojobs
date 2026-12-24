@@ -255,3 +255,127 @@ async def test_forge_runs_and_profiles_and_company_edge_cases(
 
     missing_resp = await api_client.get("/api/v1/companies/999999")
     assert missing_resp.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_companies_list_defers_config_json_unless_requested(
+    api_client: AsyncClient, db_session: AsyncSession
+) -> None:
+    await _login_admin(api_client)
+
+    company = Company(
+        name="Config Heavy Co",
+        slug="config-heavy-co",
+        careers_url="https://example.com/heavy",
+        is_enabled=True,
+    )
+    db_session.add(company)
+    await db_session.flush()
+
+    source = CompanySource(
+        company_id=company.id,
+        source_type="greenhouse",
+        source_url="https://boards.greenhouse.io/heavy",
+        config_json={"custom_headers": {"X-Heavy": "a" * 500}, "poll_interval_seconds": 600},
+    )
+    db_session.add(source)
+    await db_session.commit()
+
+    from app.services.cache import api_cache
+
+    api_cache.invalidate_prefix("companies:")
+
+    list_resp = await api_client.get("/api/v1/companies")
+    assert list_resp.status_code == 200, list_resp.text
+    items = [c for c in list_resp.json() if c["slug"] == "config-heavy-co"]
+    assert len(items) == 1
+    src_data = items[0]["sources"][0]
+    assert src_data["source_type"] == "greenhouse"
+    assert "custom_headers" not in src_data["config_json"]
+    assert src_data["base_interval_seconds"] == 300
+
+    full_resp = await api_client.get("/api/v1/companies?include_config=true")
+    assert full_resp.status_code == 200, full_resp.text
+    full_items = [c for c in full_resp.json() if c["slug"] == "config-heavy-co"]
+    assert len(full_items) == 1
+    full_src = full_items[0]["sources"][0]
+    assert full_src["config_json"]["custom_headers"]["X-Heavy"] == "a" * 500
+    assert full_src["poll_interval_seconds"] == 600
+
+
+@pytest.mark.asyncio
+async def test_outreach_overview_consolidated_counts(
+    api_client: AsyncClient, db_session: AsyncSession
+) -> None:
+    await _login_admin(api_client)
+    admin = (await db_session.execute(select(User).where(User.username == "admin"))).scalar_one()
+
+    from app.mail.models import EmailAccount
+    from app.outreach.models import Contact, OutreachCampaign
+
+    db_session.add(
+        EmailAccount(
+            owner_id=admin.id,
+            provider="gmail",
+            email_address="sender@example.com",
+            encrypted_credential="dummy-encrypted",
+            status="active",
+        )
+    )
+    db_session.add(
+        Contact(
+            owner_id=admin.id,
+            full_name="Jane Doe",
+            eligibility_status="verified",
+        )
+    )
+    db_session.add(
+        Contact(
+            owner_id=admin.id,
+            full_name="John Pending",
+            eligibility_status="pending_review",
+        )
+    )
+    db_session.add(
+        OutreachCampaign(
+            owner_id=admin.id,
+            name="Spring Referrals",
+            status="active",
+        )
+    )
+    await db_session.commit()
+
+    resp = await api_client.get("/api/v1/outreach/overview")
+    assert resp.status_code == 200, resp.text
+    data = resp.json()
+    assert data["active_email_accounts"] >= 1
+    assert data["active_campaigns"] >= 1
+    assert data["verified_contacts"] >= 1
+    assert data["pending_review_contacts"] >= 1
+    assert "recent_audit" in data
+
+
+@pytest.mark.asyncio
+async def test_monitoring_overview_active_workers_timeout_and_fallback(
+    api_client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await _login_admin(api_client)
+
+    from app.api import monitoring as monitoring_api
+    from app.services.cache import api_cache
+
+    api_cache.clear()
+    monkeypatch.setattr(monitoring_api, "_inspect_active_workers", lambda: 3)
+    resp = await api_client.get("/api/v1/monitoring/overview")
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["worker_scaling"]["active_workers"] == 3
+
+    api_cache.clear()
+
+    def _boom() -> int:
+        raise RuntimeError("redis unavailable")
+
+    monkeypatch.setattr(monitoring_api, "_inspect_active_workers", _boom)
+    resp_err = await api_client.get("/api/v1/monitoring/overview")
+    assert resp_err.status_code == 200, resp_err.text
+    assert resp_err.json()["worker_scaling"]["active_workers"] == 0

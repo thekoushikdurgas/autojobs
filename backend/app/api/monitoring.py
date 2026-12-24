@@ -32,7 +32,7 @@ def _inspect_active_workers() -> int:
     try:
         from app.workers.celery_app import celery_app
 
-        inspected = celery_app.control.inspect(timeout=0.3).active() or {}
+        inspected = celery_app.control.inspect(timeout=1.2).active() or {}
         return sum(len(tasks or []) for tasks in inspected.values())
     except Exception:
         return 0
@@ -116,7 +116,7 @@ async def api_overview(
             try:
                 return await asyncio.wait_for(
                     asyncio.to_thread(_inspect_active_workers),
-                    timeout=0.6,
+                    timeout=1.5,
                 )
             except Exception:
                 return 0

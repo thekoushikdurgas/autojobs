@@ -90,10 +90,14 @@ class GenericJsonAdapter(BaseCareerAdapter):
 
 _JUNK_TITLES = {
     "view details",
+    "get details",
     "learn more",
     "read more",
     "apply",
     "apply now",
+    "advt",
+    "advt.",
+    "the tenneco way",
     "careers",
     "jobs",
     "search jobs",
@@ -282,7 +286,7 @@ class GenericHtmlAdapter(BaseCareerAdapter):
             if not title or len(title) < 3:
                 continue
             if using_default_selector:
-                low_title = title.lower().strip(" .:-–—•|")
+                low_title = " ".join(title.lower().split()).strip(" .:-–—•|")
                 if low_title in _JUNK_TITLES or len(title) < 5 or len(title) > 140:
                     continue
                 if "jobfamilygroup=" in full_url.lower() or full_url.rstrip(

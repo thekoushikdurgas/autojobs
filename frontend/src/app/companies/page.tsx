@@ -43,6 +43,19 @@ const PAGE_SIZE = 50;
 
 type CompanySortKey = "name" | "adapter" | "status" | "last_success_at" | "last_error";
 
+function getCompanyStatus(company: Company): {
+  status: "active" | "paused" | "no_source";
+  label: string;
+} {
+  if (!company.is_enabled) {
+    return { status: "paused", label: "Paused" };
+  }
+  if (company.sources.length === 0) {
+    return { status: "no_source", label: "No source" };
+  }
+  return { status: "active", label: "Active" };
+}
+
 export default function CompaniesPage() {
   const { isAdmin } = useAuthOrFetch();
   const [companies, setCompanies] = useState<Company[]>([]);
@@ -160,7 +173,7 @@ export default function CompaniesPage() {
     return sortRows(base, sort, {
       name: (c) => c.name,
       adapter: (c) => c.sources[0]?.source_type || "",
-      status: (c) => (c.is_enabled ? "active" : "paused"),
+      status: (c) => getCompanyStatus(c).label,
       last_success_at: (c) => c.sources[0]?.last_success_at ?? null,
       last_error: (c) => c.sources[0]?.last_error ?? null,
     });
@@ -313,7 +326,7 @@ export default function CompaniesPage() {
           c.name,
           c.careers_url,
           src?.source_type || "",
-          c.is_enabled ? "Active" : "Paused",
+          getCompanyStatus(c).label,
           formatIST(src?.last_success_at),
           src?.last_error || "",
         ];
@@ -605,7 +618,7 @@ export default function CompaniesPage() {
                         {src?.source_type || "—"}
                       </td>
                       <td className="px-2.5 py-3">
-                        <StatusPill status={c.is_enabled ? "active" : "paused"} />
+                        <StatusPill {...getCompanyStatus(c)} />
                       </td>
                       <td className="px-2.5 py-3 font-mono text-xs text-[var(--ink-muted)] tabular-nums whitespace-nowrap">
                         {formatIST(src?.last_success_at)}
