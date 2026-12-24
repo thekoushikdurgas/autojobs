@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import re
 from dataclasses import dataclass
+from datetime import timedelta
 from typing import Any
 
 from sqlalchemy import select
@@ -13,11 +14,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.forge.llm_client import ChatRequest, OpenAICompatibleClient, resolve_model_from_db
 from app.mail.models import EmailAccount, EmailMessage
 from app.mail.parser import ParsedEmail, normalize_email
-from app.models.base import utcnow
+from app.models.base import ensure_utc, utcnow
 from app.outreach.campaign_service import record_audit
 from app.outreach.contact_service import add_suppression, record_relationship_event
 from app.outreach.followup_engine import cancel_pending_followups
-from app.outreach.models import Contact, OutreachOutcome, OutreachRecipient
+from app.outreach.models import Contact, OutreachFollowup, OutreachOutcome, OutreachRecipient
 
 VALID_REPLY_INTENTS = frozenset(
     {
@@ -318,17 +319,42 @@ async def handle_inbound_reply_or_bounce(
     email_message.classification_status = classification.intent
 
     cancelled_total = 0
+    deferred_total = 0
     for rec in recipients:
-        rec.reply_received_at = now
-        rec.status = "replied"
         if rec.email_thread_id is None:
             rec.email_thread_id = email_message.thread_id
-        cancelled_total += await cancel_pending_followups(
-            db,
-            recipient_id=rec.id,
-            reason=f"reply_{classification.intent}",
-            now=now,
-        )
+        if classification.intent == "ooo":
+            pending_fus = (
+                (
+                    await db.execute(
+                        select(OutreachFollowup).where(
+                            OutreachFollowup.recipient_id == rec.id,
+                            OutreachFollowup.status.in_(("planned", "due")),
+                        )
+                    )
+                )
+                .scalars()
+                .all()
+            )
+            rescheduled_dates = []
+            for fu in pending_fus:
+                base_due = ensure_utc(fu.due_at) or now
+                new_due = max(base_due, now) + timedelta(days=7)
+                fu.due_at = new_due
+                fu.status = "planned"
+                rescheduled_dates.append(new_due)
+                deferred_total += 1
+            if rescheduled_dates:
+                rec.next_followup_at = min(rescheduled_dates)
+        else:
+            rec.reply_received_at = now
+            rec.status = "replied"
+            cancelled_total += await cancel_pending_followups(
+                db,
+                recipient_id=rec.id,
+                reason=f"reply_{classification.intent}",
+                now=now,
+            )
 
         contact = await db.get(Contact, rec.contact_id)
         if contact is not None:
@@ -396,4 +422,5 @@ async def handle_inbound_reply_or_bounce(
         "intent": classification.intent,
         "confidence": classification.confidence,
         "cancelled_followups": cancelled_total,
+        "deferred_followups": deferred_total,
     }

@@ -6,8 +6,10 @@ import re
 from dataclasses import dataclass, field
 from typing import Any
 
+from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.models.base import utcnow
 from app.models.job import JobPosting
 from app.models.matching import JobMatch, ResumeProfile
 from app.services.skill_taxonomy import (
@@ -600,21 +602,52 @@ async def score_and_persist_job(
         weights=weights,
     )
     is_eligible = job.location_eligibility == "eligible" and breakdown.total_score >= threshold
-    match = JobMatch(
-        job_posting_id=job.id,
-        resume_profile_id=resume.id,
-        profile_version=resume.version,
-        total_score=breakdown.total_score,
-        skills_score=breakdown.skills_score,
-        responsibilities_score=breakdown.responsibilities_score,
-        experience_score=breakdown.experience_score,
-        title_score=breakdown.title_score,
-        matched_skills_json=breakdown.matched_skills,
-        missing_skills_json=breakdown.missing_skills,
-        mandatory_blockers_json=breakdown.mandatory_blockers,
-        explanation_json=breakdown.explanation,
-        is_eligible_for_alert=is_eligible,
+    existing_rows = list(
+        (
+            await db.execute(
+                select(JobMatch)
+                .where(
+                    JobMatch.job_posting_id == job.id,
+                    JobMatch.resume_profile_id == resume.id,
+                )
+                .order_by(desc(JobMatch.scored_at), desc(JobMatch.id))
+            )
+        )
+        .scalars()
+        .all()
     )
-    db.add(match)
+    if existing_rows:
+        match = existing_rows[0]
+        match.profile_version = resume.version
+        match.total_score = breakdown.total_score
+        match.skills_score = breakdown.skills_score
+        match.responsibilities_score = breakdown.responsibilities_score
+        match.experience_score = breakdown.experience_score
+        match.title_score = breakdown.title_score
+        match.matched_skills_json = breakdown.matched_skills
+        match.missing_skills_json = breakdown.missing_skills
+        match.mandatory_blockers_json = breakdown.mandatory_blockers
+        match.explanation_json = breakdown.explanation
+        match.is_eligible_for_alert = is_eligible
+        match.scored_at = utcnow()
+        for dup in existing_rows[1:]:
+            await db.delete(dup)
+    else:
+        match = JobMatch(
+            job_posting_id=job.id,
+            resume_profile_id=resume.id,
+            profile_version=resume.version,
+            total_score=breakdown.total_score,
+            skills_score=breakdown.skills_score,
+            responsibilities_score=breakdown.responsibilities_score,
+            experience_score=breakdown.experience_score,
+            title_score=breakdown.title_score,
+            matched_skills_json=breakdown.matched_skills,
+            missing_skills_json=breakdown.missing_skills,
+            mandatory_blockers_json=breakdown.mandatory_blockers,
+            explanation_json=breakdown.explanation,
+            is_eligible_for_alert=is_eligible,
+        )
+        db.add(match)
     await db.flush()
     return match

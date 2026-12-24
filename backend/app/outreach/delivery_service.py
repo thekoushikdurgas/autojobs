@@ -15,7 +15,7 @@ from app.config import settings as env_settings
 from app.forge.latex import compile_to_pdf, render_latex
 from app.forge.schemas import TailoredResume
 from app.mail.adapters import MailProviderAdapter
-from app.mail.models import EmailMessage
+from app.mail.models import EmailAttachment, EmailMessage
 from app.mail.send_service import generate_rfc_message_id, send_and_record_email
 from app.models.base import ensure_utc, utcnow
 from app.models.forge import TailoringRunModel
@@ -38,7 +38,12 @@ from app.outreach.policy_engine import (
 )
 
 MAX_SEND_ATTEMPTS = 3
-_TRANSIENT_BLOCK_PREFIXES = (OUTREACH_PROVIDER_QUOTA, OUTREACH_SENDER_UNAVAILABLE)
+TAILORED_PDF_NOT_READY = "TAILORED_PDF_NOT_READY"
+_TRANSIENT_BLOCK_PREFIXES = (
+    OUTREACH_PROVIDER_QUOTA,
+    OUTREACH_SENDER_UNAVAILABLE,
+    TAILORED_PDF_NOT_READY,
+)
 
 
 async def resurrect_transient_blocked_messages(
@@ -283,6 +288,24 @@ async def deliver_outreach_message(
 
     if send_outcome.ok and send_outcome.email_message is not None:
         em = send_outcome.email_message
+        if attach_path:
+            att_rows = (
+                (
+                    await db.execute(
+                        select(EmailAttachment)
+                        .where(EmailAttachment.email_message_id == em.id)
+                        .order_by(EmailAttachment.id.asc())
+                    )
+                )
+                .scalars()
+                .all()
+            )
+            seen_att: set[str] = set()
+            for att in att_rows:
+                if att.filename in seen_att:
+                    await db.delete(att)
+                else:
+                    seen_att.add(att.filename)
         message.status = "sent"
         message.sent_at = current_now
         message.error_message = None

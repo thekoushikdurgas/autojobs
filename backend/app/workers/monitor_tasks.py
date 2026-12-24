@@ -239,10 +239,11 @@ async def _monitor_source_async(company_source_id: int) -> dict[str, int | str]:
             "SoftTimeLimitExceeded",
             run_id=run_id,
         )
-        from app.workers.scheduler_tasks import clear_source_dispatch_lock
-
-        clear_source_dispatch_lock(company_source_id)
-        raise
+        logger.error(
+            "[Monitor] Source %s hit Celery SoftTimeLimitExceeded",
+            company_source_id,
+        )
+        return {"status": "failed", "error": "SoftTimeLimitExceeded"}
     finally:
         from app.workers.scheduler_tasks import clear_source_dispatch_lock
 

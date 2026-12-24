@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 from datetime import timedelta
@@ -2286,7 +2287,15 @@ async def opensearch_status_endpoint(
     user: User = Depends(get_current_user),
 ) -> dict[str, Any]:
     _ = user
-    return await get_opensearch_status()
+    try:
+        return await asyncio.wait_for(get_opensearch_status(), timeout=1.8)
+    except TimeoutError:
+        return {
+            "configured": True,
+            "connected": False,
+            "error": "OpenSearch status check timed out",
+            "indexes": [],
+        }
 
 
 @router.get("/opensearch/contacts")

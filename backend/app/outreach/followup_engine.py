@@ -199,6 +199,7 @@ async def process_due_followups(
             OutreachFollowup.due_at <= current_now,
         )
         .order_by(OutreachFollowup.due_at.asc(), OutreachFollowup.id.asc())
+        .with_for_update(skip_locked=True)
         .limit(100)
     )
     if campaign_id is not None:
@@ -334,7 +335,17 @@ async def process_due_followups(
         ).scalar_one_or_none()
         if existing_msg is not None:
             fu.outreach_message_id = existing_msg.id
-            fu.status = "queued" if existing_msg.status in ("approved", "queued") else "needs_approval"
+            status_map = {
+                "sent": "sent",
+                "failed": "failed",
+                "cancelled": "cancelled",
+                "blocked": "blocked",
+                "approved": "queued",
+                "queued": "queued",
+                "sending": "queued",
+                "retry_pending": "queued",
+            }
+            fu.status = status_map.get(existing_msg.status, "needs_approval")
             continue
 
         initial_status = "approved" if exec_mode == "authorized_automatic" else "needs_approval"

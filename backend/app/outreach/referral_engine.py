@@ -447,26 +447,54 @@ async def run_referral_discovery(
             if decision.email_account is not None and rec.sender_email_account_id is None:
                 rec.sender_email_account_id = decision.email_account.id
 
-            msg = OutreachMessage(
-                owner_id=campaign.owner_id,
-                campaign_id=campaign.id,
-                recipient_id=rec.id,
-                email_account_id=decision.email_account.id if decision.email_account else None,
-                job_posting_id=top_job.id,
-                tailoring_run_id=tailor_run_id,
-                sequence_step=0,
-                message_kind="initial",
-                execution_mode=exec_mode,
-                status=msg_status,
-                subject=draft.subject,
-                body_text=draft.body_text,
-                body_html=draft.body_html,
-                fact_refs_json=draft.fact_refs,
-                warnings_json=draft_warnings,
-                payload_hash=compute_payload_hash(draft.subject, draft.body_text),
-                idempotency_key=msg_idem,
-            )
-            db.add(msg)
+            existing_by_idem = (
+                await db.execute(
+                    select(OutreachMessage).where(OutreachMessage.idempotency_key == msg_idem)
+                )
+            ).scalar_one_or_none()
+            if existing_by_idem is not None:
+                if existing_by_idem.status != "cancelled":
+                    continue
+                existing_by_idem.email_account_id = (
+                    decision.email_account.id if decision.email_account else None
+                )
+                existing_by_idem.job_posting_id = top_job.id
+                existing_by_idem.tailoring_run_id = tailor_run_id
+                existing_by_idem.execution_mode = exec_mode
+                existing_by_idem.status = msg_status
+                existing_by_idem.subject = draft.subject
+                existing_by_idem.body_text = draft.body_text
+                existing_by_idem.body_html = draft.body_html
+                existing_by_idem.fact_refs_json = draft.fact_refs
+                existing_by_idem.warnings_json = draft_warnings
+                existing_by_idem.payload_hash = compute_payload_hash(
+                    draft.subject, draft.body_text
+                )
+                existing_by_idem.error_message = None
+                existing_by_idem.attempt_count = 0
+                existing_by_idem.next_retry_at = None
+                msg = existing_by_idem
+            else:
+                msg = OutreachMessage(
+                    owner_id=campaign.owner_id,
+                    campaign_id=campaign.id,
+                    recipient_id=rec.id,
+                    email_account_id=decision.email_account.id if decision.email_account else None,
+                    job_posting_id=top_job.id,
+                    tailoring_run_id=tailor_run_id,
+                    sequence_step=0,
+                    message_kind="initial",
+                    execution_mode=exec_mode,
+                    status=msg_status,
+                    subject=draft.subject,
+                    body_text=draft.body_text,
+                    body_html=draft.body_html,
+                    fact_refs_json=draft.fact_refs,
+                    warnings_json=draft_warnings,
+                    payload_hash=compute_payload_hash(draft.subject, draft.body_text),
+                    idempotency_key=msg_idem,
+                )
+                db.add(msg)
             await db.flush()
             rec.status = "drafted"
             messages_created += 1

@@ -7,7 +7,7 @@ import logging
 from datetime import timedelta
 
 import redis
-from sqlalchemy import desc, or_, select
+from sqlalchemy import desc, func, or_, select
 from sqlalchemy.orm import selectinload
 
 from app.config import settings
@@ -507,17 +507,39 @@ def recover_pending_jobs() -> int:
     return asyncio.run(_recover_pending_jobs_async())
 
 
-async def _process_unscored_jobs_batch_async(limit: int = 100, concurrency: int = 10) -> dict[str, int]:
+async def _process_unscored_jobs_batch_async(
+    limit: int = 100,
+    concurrency: int = 10,
+    resume_profile_id: int | None = None,
+) -> dict[str, int]:
     """Score up to `limit` unscored open jobs in parallel (default 100 jobs/batch)."""
     from app.models.matching import JobMatch
 
     async with AsyncSessionLocal() as db:
-        matched_subq = select(JobMatch.job_posting_id).distinct()
+        if resume_profile_id is not None:
+            target_resume_ids = [resume_profile_id]
+        else:
+            resumes = await _load_active_resumes_for_fanout(db)
+            target_resume_ids = [r.id for r in resumes]
+
+        if not target_resume_ids:
+            return {"queued": 0, "processed": 0, "errors": 0}
+
+        fully_scored_subq = (
+            select(JobMatch.job_posting_id)
+            .where(JobMatch.resume_profile_id.in_(target_resume_ids))
+            .group_by(JobMatch.job_posting_id)
+            .having(
+                func.count(func.distinct(JobMatch.resume_profile_id))
+                >= len(target_resume_ids)
+            )
+        )
         res = await db.execute(
             select(JobPosting.id)
             .where(
                 JobPosting.status == "open",
-                ~JobPosting.id.in_(matched_subq),
+                JobPosting.location_eligibility.in_(("eligible", "pending")),
+                ~JobPosting.id.in_(fully_scored_subq),
             )
             .order_by(desc(JobPosting.first_seen_at))
             .limit(limit)

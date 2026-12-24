@@ -2,16 +2,80 @@
 
 from __future__ import annotations
 
+import re
 from datetime import datetime, timezone
-from typing import Literal
+from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 Importance = Literal["critical", "high", "meaningful", "preferred", "low_signal"]
 EvidenceTier = Literal["stated", "structural", "inferred"]
 ChangeType = Literal["unchanged", "reworded", "removed"]
 FactualStatus = Literal["PASS", "REVIEW_REQUIRED", "REJECTED"]
 ApplicationStatus = Literal["Saved", "Applied", "Interview", "Offer", "Rejected"]
+
+_VALID_IMPORTANCE = {"critical", "high", "meaningful", "preferred", "low_signal"}
+_IMPORTANCE_ALIASES = {
+    "medium": "meaningful",
+    "moderate": "meaningful",
+    "normal": "meaningful",
+    "required": "critical",
+    "must_have": "critical",
+    "must-have": "critical",
+    "essential": "critical",
+    "nice_to_have": "preferred",
+    "nice-to-have": "preferred",
+    "optional": "preferred",
+    "bonus": "preferred",
+    "low": "low_signal",
+}
+_VALID_EVIDENCE_TIERS = {"stated", "structural", "inferred"}
+_EVIDENCE_TIER_ALIASES = {
+    "preferred": "inferred",
+    "optional": "inferred",
+    "implied": "inferred",
+    "explicit": "stated",
+    "direct": "stated",
+    "required": "stated",
+}
+
+
+def _coerce_importance(value: Any) -> str:
+    if not isinstance(value, str):
+        return "meaningful"
+    norm = value.strip().lower()
+    if norm in _VALID_IMPORTANCE:
+        return norm
+    if norm in _IMPORTANCE_ALIASES:
+        return _IMPORTANCE_ALIASES[norm]
+    if "|" in norm or "/" in norm:
+        parts = [p.strip() for p in re.split(r"[|/]", norm) if p.strip()]
+        if len(parts) >= 4:
+            return "meaningful"
+        for part in parts:
+            if part in _VALID_IMPORTANCE:
+                return part
+            if part in _IMPORTANCE_ALIASES:
+                return _IMPORTANCE_ALIASES[part]
+    return "meaningful"
+
+
+def _coerce_evidence_tier(value: Any) -> str:
+    if not isinstance(value, str):
+        return "structural"
+    norm = value.strip().lower()
+    if norm in _VALID_EVIDENCE_TIERS:
+        return norm
+    if norm in _EVIDENCE_TIER_ALIASES:
+        return _EVIDENCE_TIER_ALIASES[norm]
+    if "|" in norm or "/" in norm:
+        parts = [p.strip() for p in re.split(r"[|/]", norm) if p.strip()]
+        for part in parts:
+            if part in _VALID_EVIDENCE_TIERS:
+                return part
+            if part in _EVIDENCE_TIER_ALIASES:
+                return _EVIDENCE_TIER_ALIASES[part]
+    return "structural"
 
 
 def utc_iso() -> str:
@@ -167,6 +231,16 @@ class JobRequirement(BaseModel):
     jd_signal: str = ""
     category: str = "other"
 
+    @field_validator("importance", mode="before")
+    @classmethod
+    def _validate_importance(cls, v: Any) -> str:
+        return _coerce_importance(v)
+
+    @field_validator("evidence_tier", mode="before")
+    @classmethod
+    def _validate_evidence_tier(cls, v: Any) -> str:
+        return _coerce_evidence_tier(v)
+
 
 class JobAnalysis(BaseModel):
     job_id: str = ""
@@ -208,6 +282,11 @@ class EvaluatorFinding(BaseModel):
     action_note: str = ""
     fixable_by_ai: bool = True
 
+    @field_validator("importance", mode="before")
+    @classmethod
+    def _validate_importance(cls, v: Any) -> str:
+        return _coerce_importance(v)
+
 
 class ClarificationQuestion(BaseModel):
     id: str
@@ -215,6 +294,11 @@ class ClarificationQuestion(BaseModel):
     question: str
     related_skills: list[str] = Field(default_factory=list)
     target_entry_id: str = ""
+
+    @field_validator("target_entry_id", mode="before")
+    @classmethod
+    def _coerce_target_entry_id(cls, v: Any) -> str:
+        return "" if v is None else str(v)
 
 
 class ClarificationAnswer(BaseModel):
@@ -225,6 +309,11 @@ class ClarificationAnswer(BaseModel):
     confirmed_skills: list[str] = Field(default_factory=list)
     impact_metric: str = ""
 
+    @field_validator("target_entry_id", mode="before")
+    @classmethod
+    def _coerce_target_entry_id(cls, v: Any) -> str:
+        return "" if v is None else str(v)
+
 
 class EvaluatorReport(BaseModel):
     stage: str = "initial"
@@ -232,6 +321,50 @@ class EvaluatorReport(BaseModel):
     strengths: list[str] = Field(default_factory=list)
     findings: list[EvaluatorFinding] = Field(default_factory=list)
     clarification_questions: list[ClarificationQuestion] = Field(default_factory=list)
+
+    @field_validator("strengths", mode="before")
+    @classmethod
+    def _coerce_strengths(cls, v: Any) -> list[str]:
+        if v is None:
+            return []
+        if isinstance(v, str):
+            text = v.strip()
+            return [text] if text else []
+        if not isinstance(v, list):
+            return [str(v)]
+        out: list[str] = []
+        for item in v:
+            if isinstance(item, str):
+                if item.strip():
+                    out.append(item.strip())
+            elif isinstance(item, dict):
+                parts: list[str] = []
+                for key in (
+                    "title",
+                    "strength",
+                    "text",
+                    "point",
+                    "summary",
+                    "description",
+                    "detail",
+                    "evidence",
+                    "reason",
+                    "note",
+                ):
+                    val = item.get(key)
+                    if isinstance(val, str) and val.strip() and val.strip() not in parts:
+                        parts.append(val.strip())
+                if not parts:
+                    parts = [
+                        str(val).strip()
+                        for val in item.values()
+                        if val is not None and str(val).strip()
+                    ]
+                if parts:
+                    out.append(": ".join(parts))
+            elif item is not None:
+                out.append(str(item))
+        return out
 
 
 class TailoredBullet(BaseModel):
