@@ -57,16 +57,46 @@ async def _fetch_once(url: str, client: httpx.AsyncClient | None = None) -> http
         raise ValueError(f"Invalid or unsafe careers URL {url!r}: {exc}") from exc
 
 
-async def fetch_html_response(url: str) -> httpx.Response:
-    """GET with clean errors, www-toggle on 3xx failures, and CA-chain-tolerant SSL retry."""
-    try:
+_MAX_REDIRECT_HOPS = 10
+
+
+async def _fetch_with_redirects(
+    url: str, client: httpx.AsyncClient | None = None
+) -> httpx.Response:
+    """Fetch URL, following 3xx Location headers with SSRF checks, then falling back to www-toggle."""
+    current_url = url
+    seen: set[str] = {current_url}
+    for _ in range(_MAX_REDIRECT_HOPS):
         try:
-            return await _fetch_once(url)
-        except (httpx.TooManyRedirects, httpx.HTTPStatusError) as exc:
-            if isinstance(exc, httpx.HTTPStatusError) and not exc.response.is_redirect:
+            return await _fetch_once(current_url, client=client)
+        except httpx.TooManyRedirects:
+            break
+        except httpx.HTTPStatusError as exc:
+            if not exc.response.is_redirect:
                 raise
-            logger.warning("Redirect failure for %s; retrying with www toggled", url)
-            return await _fetch_once(_toggle_www(url))
+            location = (exc.response.headers.get("location") or "").strip()
+            if not location:
+                break
+            base_url = str(exc.response.url) if exc.response.url else current_url
+            next_url = urljoin(base_url, location)
+            if next_url in seen:
+                break
+            seen.add(next_url)
+            logger.info(
+                "Following %s redirect from %s to %s",
+                exc.response.status_code,
+                current_url,
+                next_url,
+            )
+            current_url = next_url
+    logger.warning("Redirect failure for %s; retrying with www toggled", url)
+    return await _fetch_once(_toggle_www(url), client=client)
+
+
+async def fetch_html_response(url: str) -> httpx.Response:
+    """GET with clean errors, Location/www-toggle on 3xx failures, and CA-chain-tolerant SSL retry."""
+    try:
+        return await _fetch_with_redirects(url)
     except Exception as exc:
         if not _is_missing_issuer(exc):
             raise
@@ -82,7 +112,7 @@ async def fetch_html_response(url: str) -> httpx.Response:
         )
         await base.aclose()
         async with client:
-            return await _fetch_once(url, client)
+            return await _fetch_with_redirects(url, client)
 
 
 def _dig(obj: Any, dotted_path: str | None) -> Any:

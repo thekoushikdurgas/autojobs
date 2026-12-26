@@ -10,9 +10,14 @@ from app.adapters.generic import GenericHtmlAdapter, fetch_html_response
 OK = httpx.Response(200, text="<html></html>", request=httpx.Request("GET", "https://a.com"))
 
 
-def _redirect_err():
-    req = httpx.Request("GET", "https://a.com")
-    return httpx.HTTPStatusError("307", request=req, response=httpx.Response(307, request=req))
+def _redirect_err(status_code: int = 307, url: str = "https://a.com", location: str | None = None):
+    req = httpx.Request("GET", url)
+    headers = {"Location": location} if location is not None else {}
+    return httpx.HTTPStatusError(
+        str(status_code),
+        request=req,
+        response=httpx.Response(status_code, headers=headers, request=req),
+    )
 
 
 async def test_redirect_failure_retries_www_toggled():
@@ -20,6 +25,35 @@ async def test_redirect_failure_retries_www_toggled():
     with patch.object(generic, "safe_request", m):
         assert await fetch_html_response("https://a.com/c") is OK
     assert m.call_args_list[1].args[1] == "https://www.a.com/c"
+
+
+async def test_307_redirect_follows_location_with_ssrf_check():
+    m = AsyncMock(
+        side_effect=[
+            _redirect_err(307, "https://www.cooperstandard.com/careers", "/careers/"),
+            _redirect_err(308, "https://www.cooperstandard.com/careers/", "https://jobs.cooperstandard.com/"),
+            OK,
+        ]
+    )
+    with patch.object(generic, "safe_request", m):
+        assert await fetch_html_response("https://www.cooperstandard.com/careers") is OK
+    assert [c.args[1] for c in m.call_args_list] == [
+        "https://www.cooperstandard.com/careers",
+        "https://www.cooperstandard.com/careers/",
+        "https://jobs.cooperstandard.com/",
+    ]
+
+
+async def test_307_redirect_loop_falls_back_to_www_toggle():
+    m = AsyncMock(
+        side_effect=[
+            _redirect_err(307, "https://www.cooperstandard.com/careers", "https://www.cooperstandard.com/careers"),
+            OK,
+        ]
+    )
+    with patch.object(generic, "safe_request", m):
+        assert await fetch_html_response("https://www.cooperstandard.com/careers") is OK
+    assert m.call_args_list[1].args[1] == "https://cooperstandard.com/careers"
 
 
 async def test_exception_group_unwrapped():
