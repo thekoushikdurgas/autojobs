@@ -4,14 +4,85 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import re
+import ssl
 from typing import Any
 from urllib.parse import urljoin, urlparse
 
+import httpx
 from bs4 import BeautifulSoup
 
 from app.adapters.base import BaseCareerAdapter, FetchResult, NormalizedJob
-from app.services.http_client import safe_request
+from app.services.http_client import create_safe_client, safe_request
+from app.services.url_safety import UnsafeURLError
+
+logger = logging.getLogger(__name__)
+
+_ISSUER_ERR = "unable to get local issuer certificate"
+
+
+def _is_missing_issuer(exc: BaseException) -> bool:
+    cur: BaseException | None = exc
+    while cur is not None:
+        if _ISSUER_ERR in str(cur) and isinstance(
+            cur, (ssl.SSLCertVerificationError, httpx.ConnectError)
+        ):
+            return True
+        cur = cur.__cause__ or cur.__context__
+    return False
+
+
+def _toggle_www(url: str) -> str:
+    p = urlparse(url)
+    host = p.netloc
+    host = host[4:] if host.lower().startswith("www.") else "www." + host
+    return p._replace(netloc=host).geturl()
+
+
+def _unwrap(exc: BaseException) -> BaseException:
+    while isinstance(exc, BaseExceptionGroup) and exc.exceptions:
+        exc = exc.exceptions[0]
+    return exc
+
+
+async def _fetch_once(url: str, client: httpx.AsyncClient | None = None) -> httpx.Response:
+    try:
+        return await safe_request("GET", url, client=client)
+    except BaseExceptionGroup as eg:  # asyncio.TaskGroup leak
+        raise _unwrap(eg) from None
+    except httpx.InvalidURL as exc:
+        raise ValueError(f"Invalid careers URL {url!r}: {exc}") from exc
+    except UnsafeURLError as exc:
+        raise ValueError(f"Invalid or unsafe careers URL {url!r}: {exc}") from exc
+
+
+async def fetch_html_response(url: str) -> httpx.Response:
+    """GET with clean errors, www-toggle on 3xx failures, and CA-chain-tolerant SSL retry."""
+    try:
+        try:
+            return await _fetch_once(url)
+        except (httpx.TooManyRedirects, httpx.HTTPStatusError) as exc:
+            if isinstance(exc, httpx.HTTPStatusError) and not exc.response.is_redirect:
+                raise
+            logger.warning("Redirect failure for %s; retrying with www toggled", url)
+            return await _fetch_once(_toggle_www(url))
+    except Exception as exc:
+        if not _is_missing_issuer(exc):
+            raise
+        logger.warning("Missing intermediate CA for %s; retrying once with verify=False", url)
+        base = create_safe_client()
+        client = httpx.AsyncClient(
+            verify=False,  # noqa: S501  only for 'unable to get local issuer certificate'
+            follow_redirects=True,
+            max_redirects=10,
+            timeout=base.timeout,
+            headers=base.headers,
+            event_hooks=base.event_hooks,
+        )
+        await base.aclose()
+        async with client:
+            return await _fetch_once(url, client)
 
 
 def _dig(obj: Any, dotted_path: str | None) -> Any:
@@ -240,7 +311,7 @@ class GenericHtmlAdapter(BaseCareerAdapter):
     source_type = "generic_html"
 
     async def fetch_jobs(self) -> FetchResult:
-        resp = await safe_request("GET", self.source_url)
+        resp = await fetch_html_response(self.source_url)
         raw_hash = hashlib.sha256(resp.content).hexdigest()
         return FetchResult(raw_content=resp.text, raw_html_hash=raw_hash)
 

@@ -2,16 +2,21 @@
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
+import logging
 import re
+import time
 from typing import Any
 from urllib.parse import parse_qsl, urlencode, urljoin, urlparse, urlunparse
 
 from bs4 import BeautifulSoup
 
 from app.adapters.base import BaseCareerAdapter, FetchResult, NormalizedJob
-from app.services.http_client import create_safe_client, safe_request
+from app.services.http_client import TransientHTTPError, create_safe_client, safe_request
+
+logger = logging.getLogger(__name__)
 
 _GOOGLE_JOB_ID_RE = re.compile(r"/jobs/results/(\d+)")
 _AF_INIT_DATA_RE = re.compile(
@@ -109,15 +114,41 @@ class GoogleCareerAdapter(BaseCareerAdapter):
 
     async def fetch_jobs(self) -> FetchResult:
         target_url = self.config.get("api_url") or self.source_url
-        max_pages = max(1, int(self.config.get("max_pages", 3)))
+        max_pages = max(1, min(int(self.config.get("max_pages", 3)), 10))
+        deadline = time.monotonic() + float(self.config.get("time_budget_seconds", 55.0))
+
+        def remaining() -> float:
+            return max(0.0, deadline - time.monotonic())
 
         pages_content: list[Any] = []
         hasher = hashlib.sha256()
 
         async with create_safe_client() as client:
             for page in range(1, max_pages + 1):
+                if page > 1 and remaining() < 5.0:
+                    logger.warning(
+                        "[Google] Time budget hit on page %d for %s; returning %d page(s)",
+                        page,
+                        target_url,
+                        len(pages_content),
+                    )
+                    break
                 page_url = _with_page_param(target_url, page)
-                resp = await safe_request("GET", page_url, client=client)
+                try:
+                    resp = await asyncio.wait_for(
+                        safe_request("GET", page_url, client=client),
+                        timeout=max(1.0, remaining()),
+                    )
+                except (asyncio.TimeoutError, TransientHTTPError):
+                    if pages_content:
+                        logger.warning(
+                            "[Google] Timeout/transient error on page %d for %s; keeping %d page(s)",
+                            page,
+                            target_url,
+                            len(pages_content),
+                        )
+                        break
+                    raise
                 text = resp.text
                 hasher.update(text.encode("utf-8", errors="ignore"))
                 content_type = resp.headers.get("content-type", "").lower()

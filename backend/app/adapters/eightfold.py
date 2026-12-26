@@ -6,12 +6,13 @@ import asyncio
 import hashlib
 import json
 import logging
+import time
 from datetime import datetime, timezone
 from typing import Any
 from urllib.parse import parse_qs, urlencode, urljoin, urlparse
 
 from app.adapters.base import BaseCareerAdapter, FetchResult, NormalizedJob
-from app.services.http_client import create_safe_client, safe_request
+from app.services.http_client import TransientHTTPError, create_safe_client, safe_request
 
 logger = logging.getLogger(__name__)
 
@@ -88,7 +89,7 @@ class EightfoldCareerAdapter(BaseCareerAdapter):
 
     async def fetch_jobs(self) -> FetchResult:
         origin, domain = _derive_eightfold_params(self.source_url, self.config)
-        max_pages = int(self.config.get("max_pages", 5))
+        max_pages = max(1, min(int(self.config.get("max_pages", 5)), 15))
         query = str(self.config.get("query", ""))
         location = str(self.config.get("location", ""))
         sort_by = str(self.config.get("sort_by", "relevance"))
@@ -98,7 +99,11 @@ class EightfoldCareerAdapter(BaseCareerAdapter):
             fetch_details = bool(self.config.get("enrich_details"))
         else:
             fetch_details = bool(self.config.get("fetch_details", True))
-        max_detail_fetches = int(self.config.get("max_detail_fetches", 25))
+        max_detail_fetches = max(0, int(self.config.get("max_detail_fetches", 25)))
+        deadline = time.monotonic() + float(self.config.get("time_budget_seconds", 55.0))
+
+        def remaining() -> float:
+            return max(0.0, deadline - time.monotonic())
 
         positions: list[dict[str, Any]] = []
         seen_ids: set[str] = set()
@@ -107,6 +112,13 @@ class EightfoldCareerAdapter(BaseCareerAdapter):
         async with create_safe_client() as client:
             for page in range(max_pages):
                 if page > 0:
+                    if remaining() < 5.0:
+                        logger.warning(
+                            "[Eightfold] Time budget hit for %s; keeping %d positions",
+                            origin,
+                            len(positions),
+                        )
+                        break
                     await asyncio.sleep(0.2)
                 params = urlencode(
                     {
@@ -118,12 +130,26 @@ class EightfoldCareerAdapter(BaseCareerAdapter):
                     }
                 )
                 search_url = f"{origin}/api/pcsx/search?{params}"
-                resp = await safe_request(
-                    "GET",
-                    search_url,
-                    headers={"Accept": "application/json"},
-                    client=client,
-                )
+                try:
+                    resp = await asyncio.wait_for(
+                        safe_request(
+                            "GET",
+                            search_url,
+                            headers={"Accept": "application/json"},
+                            client=client,
+                        ),
+                        timeout=max(1.0, remaining()),
+                    )
+                except (asyncio.TimeoutError, TransientHTTPError):
+                    if positions:
+                        logger.warning(
+                            "[Eightfold] Timeout/transient error on page %d for %s; keeping %d positions",
+                            page,
+                            origin,
+                            len(positions),
+                        )
+                        break
+                    raise
                 payload = resp.json()
                 data = payload.get("data") if isinstance(payload, dict) else None
                 if not isinstance(data, dict):
@@ -145,11 +171,11 @@ class EightfoldCareerAdapter(BaseCareerAdapter):
                 if total and len(positions) >= total:
                     break
 
-            if fetch_details and positions:
+            if fetch_details and positions and max_detail_fetches > 0 and remaining() > 6.0:
                 sem = asyncio.Semaphore(4)
                 targets = positions[:max_detail_fetches]
-                details = await asyncio.gather(
-                    *(
+                detail_tasks = [
+                    asyncio.create_task(
                         self._fetch_detail(
                             client,
                             origin,
@@ -157,12 +183,27 @@ class EightfoldCareerAdapter(BaseCareerAdapter):
                             str(p.get("id") or ""),
                             sem,
                         )
-                        for p in targets
                     )
+                    for p in targets
+                ]
+                _, pending = await asyncio.wait(
+                    detail_tasks,
+                    timeout=max(1.0, remaining() - 3.0),
                 )
-                for pos, detail in zip(targets, details):
-                    if isinstance(detail, dict):
-                        pos["_detail"] = detail
+                if pending:
+                    logger.warning(
+                        "[Eightfold] Detail enrichment time budget hit (%d/%d pending)",
+                        len(pending),
+                        len(detail_tasks),
+                    )
+                    for t in pending:
+                        t.cancel()
+                    await asyncio.gather(*pending, return_exceptions=True)
+                for pos, task in zip(targets, detail_tasks):
+                    if task.done() and not task.cancelled() and not task.exception():
+                        detail = task.result()
+                        if isinstance(detail, dict):
+                            pos["_detail"] = detail
 
         raw_hash = hashlib.sha256(
             json.dumps(positions, sort_keys=True, default=str).encode("utf-8")

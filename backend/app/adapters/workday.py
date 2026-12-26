@@ -6,6 +6,7 @@ import asyncio
 import hashlib
 import json
 import logging
+import time
 from datetime import datetime
 from typing import Any
 from urllib.parse import urljoin, urlparse
@@ -116,52 +117,88 @@ class WorkdayCareerAdapter(BaseCareerAdapter):
                 logger.debug("[Workday] Detail fetch skipped for %s: %s", external_path, exc)
                 return None
 
+    async def _warmup(self, client, warmup_url: str) -> None:
+        """GET the careers page so Cloudflare/Workday session cookies are set."""
+        if not warmup_url:
+            return
+        try:
+            resp = await asyncio.wait_for(
+                client.get(
+                    warmup_url,
+                    headers={
+                        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+                        "Accept-Language": "en-US",
+                    },
+                ),
+                timeout=15.0,
+            )
+            if resp.status_code == 429:
+                retry_after_raw = resp.headers.get("Retry-After")
+                try:
+                    pause = min(float(retry_after_raw), 10.0) if retry_after_raw else 3.0
+                except ValueError:
+                    pause = 3.0
+                await asyncio.sleep(max(1.0, pause))
+            else:
+                await asyncio.sleep(0.3)
+        except Exception as exc:
+            logger.debug("[Workday] Session warmup skipped for %s: %s", warmup_url, exc)
+
     async def fetch_jobs(self) -> FetchResult:
         api_url, detail_api_base, portal_base = self._resolve_endpoints()
         parsed_api = urlparse(api_url)
         origin = f"{parsed_api.scheme}://{parsed_api.netloc}" if parsed_api.netloc else ""
-        wd_headers: dict[str, str] = {"Accept-Language": "en-US"}
+        wd_headers: dict[str, str] = {
+            "Accept-Language": "en-US,en;q=0.9",
+            "X-Requested-With": "XMLHttpRequest",
+        }
         if origin:
             wd_headers["Origin"] = origin
             wd_headers["Referer"] = portal_base or origin
 
         page_size = int(self.config.get("page_size", 20))
-        max_pages = int(self.config.get("max_pages", 3))
+        max_pages = max(1, min(int(self.config.get("max_pages", 3)), 25))
         search_text = str(self.config.get("search_text", ""))
         if "enrich_details" in self.config:
             fetch_details = bool(self.config.get("enrich_details"))
         else:
             fetch_details = bool(self.config.get("fetch_details", True))
-        max_detail_fetches = int(self.config.get("max_detail_fetches", 20))
+        max_detail_fetches = max(0, int(self.config.get("max_detail_fetches", 20)))
+
+        # Hard wall-clock budget so Celery's soft limit is never hit; return partial jobs.
+        deadline = time.monotonic() + float(self.config.get("time_budget_seconds", 55.0))
+
+        def remaining() -> float:
+            return max(0.0, deadline - time.monotonic())
+
+        async def post(client, payload, req_headers):
+            try:
+                return await asyncio.wait_for(
+                    safe_request(
+                        "POST", api_url, json_body=payload, headers=req_headers, client=client
+                    ),
+                    timeout=max(1.0, remaining()),
+                )
+            except asyncio.TimeoutError as exc:
+                raise TransientHTTPError(
+                    f"Workday request exceeded time budget for {api_url}"
+                ) from exc
 
         postings: list[dict[str, Any]] = []
         async with create_safe_client() as client:
             # Warm up Cloudflare/Workday session cookies (__cf_bm, PLAY_SESSION, wday_vps_cookie)
             # before posting to the CXS JSON endpoint; even a non-200 warmup can establish __cf_bm.
-            warmup_url = portal_base or origin
-            if warmup_url:
-                try:
-                    warmup_resp = await client.get(
-                        warmup_url,
-                        headers={
-                            "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-                            "Accept-Language": "en-US",
-                        },
-                    )
-                    if warmup_resp.status_code == 429:
-                        retry_after_raw = warmup_resp.headers.get("Retry-After")
-                        try:
-                            pause = min(float(retry_after_raw), 60.0) if retry_after_raw else 5.0
-                        except ValueError:
-                            pause = 5.0
-                        await asyncio.sleep(max(1.0, pause))
-                    else:
-                        await asyncio.sleep(0.3)
-                except Exception as exc:
-                    logger.debug("[Workday] Session warmup skipped for %s: %s", warmup_url, exc)
+            await self._warmup(client, portal_base or origin)
 
             for page in range(max_pages):
                 if page > 0:
+                    if remaining() < 5.0:
+                        logger.warning(
+                            "[Workday] time budget hit for %s; keeping %d jobs",
+                            api_url,
+                            len(postings),
+                        )
+                        break
                     await asyncio.sleep(0.5)
                 payload = {
                     "appliedFacets": self.config.get("applied_facets", {}),
@@ -171,13 +208,25 @@ class WorkdayCareerAdapter(BaseCareerAdapter):
                 }
                 req_headers = {"Content-Type": "application/json", "Accept": "application/json"}
                 req_headers.update(wd_headers)
-                resp = await safe_request(
-                    "POST",
-                    api_url,
-                    json_body=payload,
-                    headers=req_headers,
-                    client=client,
+                csrf_token = (
+                    client.cookies.get("CALYPSO_CSRF_TOKEN")
+                    if hasattr(client, "cookies")
+                    else None
                 )
+                if csrf_token:
+                    req_headers["X-CALYPSO-CSRF-TOKEN"] = csrf_token
+                try:
+                    resp = await post(client, payload, req_headers)
+                except TransientHTTPError:
+                    if postings:
+                        logger.warning(
+                            "[Workday] Transient error on page %d for %s; keeping %d jobs",
+                            page,
+                            api_url,
+                            len(postings),
+                        )
+                        break
+                    raise
                 try:
                     data = resp.json() if resp.content and resp.content.strip() else None
                 except ValueError:
@@ -191,22 +240,28 @@ class WorkdayCareerAdapter(BaseCareerAdapter):
                             len(postings),
                         )
                         break
-                    # Retry once after polite pause when Workday returns transient empty 200
-                    await asyncio.sleep(1.5)
-                    resp = await safe_request(
-                        "POST",
-                        api_url,
-                        json_body=payload,
-                        headers=req_headers,
-                        client=client,
-                    )
-                    try:
-                        data = resp.json() if resp.content and resp.content.strip() else None
-                    except ValueError:
-                        data = None
+                    # Retry once after polite pause + fresh warmup when Workday returns transient empty 200
+                    if remaining() > 5.0:
+                        await asyncio.sleep(1.5)
+                        await self._warmup(client, portal_base or origin)
+                        csrf_token = (
+                            client.cookies.get("CALYPSO_CSRF_TOKEN")
+                            if hasattr(client, "cookies")
+                            else None
+                        )
+                        if csrf_token:
+                            req_headers["X-CALYPSO-CSRF-TOKEN"] = csrf_token
+                        resp = await post(client, payload, req_headers)
+                        try:
+                            data = resp.json() if resp.content and resp.content.strip() else None
+                        except ValueError:
+                            data = None
                     if not isinstance(data, dict):
+                        ctype = resp.headers.get("content-type", "unknown")
+                        body_len = len(resp.content or b"")
                         raise TransientHTTPError(
-                            f"Workday returned empty or non-JSON response (HTTP {resp.status_code}) from {api_url}"
+                            f"Workday returned empty or non-JSON response (HTTP {resp.status_code}, "
+                            f"content-type={ctype}, bytes={body_len}) from {api_url}"
                         )
                 batch = data.get("jobPostings") or []
                 if not batch:
@@ -216,12 +271,12 @@ class WorkdayCareerAdapter(BaseCareerAdapter):
                 if len(postings) >= total or len(batch) < page_size:
                     break
 
-            if fetch_details and postings:
+            if fetch_details and postings and max_detail_fetches > 0 and remaining() > 6.0:
                 sem = asyncio.Semaphore(2)
                 rate_limited_event = asyncio.Event()
                 targets = postings[:max_detail_fetches]
-                detail_results = await asyncio.gather(
-                    *(
+                detail_tasks = [
+                    asyncio.create_task(
                         self._fetch_detail(
                             client,
                             detail_api_base,
@@ -230,12 +285,28 @@ class WorkdayCareerAdapter(BaseCareerAdapter):
                             extra_headers=wd_headers,
                             rate_limited_event=rate_limited_event,
                         )
-                        for p in targets
                     )
+                    for p in targets
+                ]
+                _, pending = await asyncio.wait(
+                    detail_tasks,
+                    timeout=max(1.0, remaining() - 3.0),
                 )
-                for posting, detail in zip(targets, detail_results):
-                    if isinstance(detail, dict):
-                        posting["_detail"] = detail
+                if pending:
+                    logger.warning(
+                        "[Workday] Detail enrichment time budget hit for %s (%d/%d pending)",
+                        api_url,
+                        len(pending),
+                        len(detail_tasks),
+                    )
+                    for t in pending:
+                        t.cancel()
+                    await asyncio.gather(*pending, return_exceptions=True)
+                for posting, task in zip(targets, detail_tasks):
+                    if task.done() and not task.cancelled() and not task.exception():
+                        detail = task.result()
+                        if isinstance(detail, dict):
+                            posting["_detail"] = detail
 
         raw_hash = hashlib.sha256(
             json.dumps(postings, sort_keys=True, default=str).encode("utf-8")

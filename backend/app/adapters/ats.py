@@ -2,13 +2,18 @@
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
+import logging
+import time
 from datetime import datetime, timezone
 from typing import Any
 from urllib.parse import urlparse
 
 from app.adapters.base import BaseCareerAdapter, FetchResult, NormalizedJob, clean_html_text
-from app.services.http_client import safe_request
+from app.services.http_client import TransientHTTPError, safe_request
+
+logger = logging.getLogger(__name__)
 
 
 def _strip_html(val: str | None) -> str | None:
@@ -46,7 +51,38 @@ class GreenhouseAdapter(BaseCareerAdapter):
         return f"https://boards-api.greenhouse.io/v1/boards/{token}/jobs?content=true"
 
     async def fetch_jobs(self) -> FetchResult:
-        resp = await safe_request("GET", self._resolve_api_url())
+        api_url = self._resolve_api_url()
+        time_budget = float(self.config.get("time_budget_seconds", 55.0))
+        deadline = time.monotonic() + time_budget
+
+        if "content=true" in api_url:
+            primary_timeout = max(5.0, time_budget * 0.7)
+            try:
+                resp = await asyncio.wait_for(
+                    safe_request("GET", api_url, timeout=min(30.0, primary_timeout)),
+                    timeout=primary_timeout,
+                )
+            except (asyncio.TimeoutError, TransientHTTPError) as exc:
+                remaining = max(1.0, deadline - time.monotonic())
+                if remaining <= 2.0:
+                    raise TimeoutError(
+                        f"Greenhouse fetch exceeded {time_budget}s time budget for {api_url}"
+                    ) from exc
+                fallback_url = api_url.replace("content=true", "content=false")
+                logger.warning(
+                    "[Greenhouse] Full-content fetch timed out/failed (%s); falling back to %s",
+                    exc,
+                    fallback_url,
+                )
+                resp = await asyncio.wait_for(
+                    safe_request("GET", fallback_url, timeout=remaining),
+                    timeout=remaining,
+                )
+        else:
+            resp = await asyncio.wait_for(
+                safe_request("GET", api_url, timeout=min(30.0, time_budget)),
+                timeout=max(1.0, time_budget),
+            )
         return FetchResult(
             raw_content=resp.json(), raw_html_hash=hashlib.sha256(resp.content).hexdigest()
         )
@@ -100,7 +136,11 @@ class LeverAdapter(BaseCareerAdapter):
         return f"https://api.lever.co/v0/postings/{slug}?mode=json"
 
     async def fetch_jobs(self) -> FetchResult:
-        resp = await safe_request("GET", self._resolve_api_url())
+        time_budget = float(self.config.get("time_budget_seconds", 55.0))
+        resp = await asyncio.wait_for(
+            safe_request("GET", self._resolve_api_url(), timeout=min(30.0, time_budget)),
+            timeout=max(1.0, time_budget),
+        )
         return FetchResult(
             raw_content=resp.json(), raw_html_hash=hashlib.sha256(resp.content).hexdigest()
         )
@@ -183,7 +223,11 @@ class AshbyAdapter(BaseCareerAdapter):
         return f"https://api.ashbyhq.com/posting-api/job-board/{org}?includeCompensation=true"
 
     async def fetch_jobs(self) -> FetchResult:
-        resp = await safe_request("GET", self._resolve_api_url())
+        time_budget = float(self.config.get("time_budget_seconds", 55.0))
+        resp = await asyncio.wait_for(
+            safe_request("GET", self._resolve_api_url(), timeout=min(30.0, time_budget)),
+            timeout=max(1.0, time_budget),
+        )
         return FetchResult(
             raw_content=resp.json(), raw_html_hash=hashlib.sha256(resp.content).hexdigest()
         )
@@ -267,19 +311,25 @@ class SmartRecruitersAdapter(BaseCareerAdapter):
                 return None
 
     async def fetch_jobs(self) -> FetchResult:
-        import asyncio as _asyncio
-
         from app.services.http_client import create_safe_client
 
         fetch_details = bool(self.config.get("fetch_details", True))
-        max_detail_fetches = int(self.config.get("max_detail_fetches", 40))
+        max_detail_fetches = max(0, int(self.config.get("max_detail_fetches", 40)))
+        deadline = time.monotonic() + float(self.config.get("time_budget_seconds", 55.0))
+
+        def remaining() -> float:
+            return max(0.0, deadline - time.monotonic())
 
         async with create_safe_client(timeout=15.0) as client:
-            resp = await safe_request("GET", self._resolve_api_url(), timeout=15.0, client=client)
+            list_timeout = max(5.0, min(25.0, remaining()))
+            resp = await asyncio.wait_for(
+                safe_request("GET", self._resolve_api_url(), timeout=15.0, client=client),
+                timeout=list_timeout,
+            )
             payload = resp.json()
             raw_hash = hashlib.sha256(resp.content).hexdigest()
 
-            if fetch_details and isinstance(payload, dict):
+            if fetch_details and isinstance(payload, dict) and max_detail_fetches > 0 and remaining() > 6.0:
                 postings = payload.get("content") or []
                 targets = [
                     p
@@ -287,25 +337,29 @@ class SmartRecruitersAdapter(BaseCareerAdapter):
                     if isinstance(p, dict) and p.get("ref") and not isinstance(p.get("jobAd"), dict)
                 ]
                 if targets:
-                    sem = _asyncio.Semaphore(4)
+                    sem = asyncio.Semaphore(4)
                     tasks = [
-                        _asyncio.create_task(self._fetch_posting_detail(client, str(p["ref"]), sem))
+                        asyncio.create_task(self._fetch_posting_detail(client, str(p["ref"]), sem))
                         for p in targets
                     ]
-                    try:
-                        details = await _asyncio.wait_for(
-                            _asyncio.gather(*tasks, return_exceptions=True),
-                            timeout=45.0,
+                    _, pending = await asyncio.wait(
+                        tasks,
+                        timeout=max(1.0, remaining() - 3.0),
+                    )
+                    if pending:
+                        logger.warning(
+                            "[SmartRecruiters] Detail enrichment time budget hit (%d/%d pending)",
+                            len(pending),
+                            len(tasks),
                         )
-                    except _asyncio.TimeoutError:
-                        for t in tasks:
-                            if not t.done():
-                                t.cancel()
-                        await _asyncio.gather(*tasks, return_exceptions=True)
-                        details = []
-                    for posting, detail in zip(targets, details):
-                        if isinstance(detail, dict):
-                            posting["_detail"] = detail
+                        for t in pending:
+                            t.cancel()
+                        await asyncio.gather(*pending, return_exceptions=True)
+                    for posting, task in zip(targets, tasks):
+                        if task.done() and not task.cancelled() and not task.exception():
+                            detail = task.result()
+                            if isinstance(detail, dict):
+                                posting["_detail"] = detail
 
         return FetchResult(raw_content=payload, raw_html_hash=raw_hash)
 
