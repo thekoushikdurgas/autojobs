@@ -329,6 +329,7 @@ class ParsedEmail:
     attachments: list[ParsedAttachment] = field(default_factory=list)
     is_bounce: bool = False
     is_auto_reply: bool = False
+    failed_recipients: list[str] = field(default_factory=list)
     raw_headers: dict[str, Any] = field(default_factory=dict)
 
 
@@ -345,19 +346,64 @@ def _extract_addresses(msg: StdEmailMessage, header_name: str) -> list[tuple[str
     return out
 
 
-def _detect_bounce(msg: StdEmailMessage, from_email: str, subject: str, body_text: str) -> bool:
+_DSN_RECIPIENT_RE = re.compile(
+    r"(?:Final|Original)-Recipient\s*:\s*(?:rfc822\s*;\s*)?<?([A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,})>?",
+    re.IGNORECASE,
+)
+
+
+def _extract_failed_recipients(msg: StdEmailMessage, body_text: str) -> list[str]:
+    found: list[str] = []
+    seen: set[str] = set()
+
+    def _add(raw_addr: str) -> None:
+        norm = normalize_email(raw_addr)
+        if norm and norm not in seen:
+            seen.add(norm)
+            found.append(norm)
+
+    for raw_hdr in msg.get_all("X-Failed-Recipients", []):
+        for part in str(raw_hdr).split(","):
+            _add(part)
+
+    for part in msg.walk():
+        if (part.get_content_type() or "").lower() == "message/delivery-status":
+            try:
+                part_text = part.as_string()
+            except Exception:
+                raw_part = part.get_payload(decode=True) or b""
+                part_text = raw_part.decode("utf-8", errors="replace")
+            for match in _DSN_RECIPIENT_RE.finditer(part_text):
+                _add(match.group(1))
+
+    if body_text:
+        for match in _DSN_RECIPIENT_RE.finditer(body_text):
+            _add(match.group(1))
+
+    return found
+
+
+def _detect_bounce(
+    msg: StdEmailMessage,
+    from_email: str,
+    subject: str,
+    body_text: str,
+    failed_recipients: list[str] | None = None,
+) -> bool:
     low_from = from_email.lower()
     low_subj = subject.lower()
     low_body = body_text[:2000].lower()
     ctype = (msg.get_content_type() or "").lower()
     if ctype == "multipart/report" and "delivery-status" in str(msg.get("Content-Type") or "").lower():
         return True
+    if any((part.get_content_type() or "").lower() == "message/delivery-status" for part in msg.walk()):
+        return True
     if any(x in low_from for x in ("mailer-daemon@", "postmaster@")) and any(
         k in low_subj or k in low_body
         for k in ("undeliverable", "delivery status", "delivery failure", "returned mail", "550 ")
     ):
         return True
-    if msg.get("X-Failed-Recipients"):
+    if msg.get("X-Failed-Recipients") or failed_recipients:
         return True
     return False
 
@@ -510,7 +556,10 @@ def parse_rfc_email_message(raw_bytes: bytes) -> ParsedEmail:
                 )
             )
 
-    is_bounce = _detect_bounce(msg, from_email, subject, body_text)
+    failed_recipients = _extract_failed_recipients(msg, body_text)
+    is_bounce = _detect_bounce(
+        msg, from_email, subject, body_text, failed_recipients=failed_recipients
+    )
     is_auto = _detect_auto_reply(msg, subject)
 
     fp_seed = f"{from_email}|{subject_norm}|{sent_at.isoformat() if sent_at else ''}|{body_text[:400]}"
@@ -554,6 +603,7 @@ def parse_rfc_email_message(raw_bytes: bytes) -> ParsedEmail:
         attachments=attachments,
         is_bounce=is_bounce,
         is_auto_reply=is_auto,
+        failed_recipients=failed_recipients,
         raw_headers=raw_headers,
     )
 

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -21,8 +22,8 @@ from app.models.base import ensure_utc, utcnow
 from app.models.forge import TailoringRunModel
 from app.models.job import JobPosting
 from app.outreach.campaign_service import record_audit
-from app.outreach.contact_service import record_relationship_event
-from app.outreach.followup_engine import schedule_followups_for_recipient
+from app.outreach.contact_service import add_suppression, record_relationship_event
+from app.outreach.followup_engine import cancel_pending_followups, schedule_followups_for_recipient
 from app.outreach.models import (
     Contact,
     OutreachCampaign,
@@ -39,6 +40,14 @@ from app.outreach.policy_engine import (
 
 MAX_SEND_ATTEMPTS = 3
 TAILORED_PDF_NOT_READY = "TAILORED_PDF_NOT_READY"
+_PERMANENT_SMTP_REJECTION_RE = re.compile(
+    r"\b55[0-4]\b|user unknown|does not exist|no such user|invalid address|recipient address rejected",
+    re.IGNORECASE,
+)
+
+
+def _is_permanent_smtp_rejection(error: str | None) -> bool:
+    return bool(error and _PERMANENT_SMTP_REJECTION_RE.search(error))
 _TRANSIENT_BLOCK_PREFIXES = (
     OUTREACH_PROVIDER_QUOTA,
     OUTREACH_SENDER_UNAVAILABLE,
@@ -371,10 +380,29 @@ async def deliver_outreach_message(
             "reconciled": send_outcome.reconciled_from_sent,
         }
 
-    # Ambiguous or transient failure
+    # Ambiguous or transient failure (or permanent 5xx recipient rejection)
     message.error_message = send_outcome.error or "SMTP send failed"
     message.failed_at = current_now
-    if message.attempt_count < MAX_SEND_ATTEMPTS:
+    is_perm_rejection = not send_outcome.ambiguous and _is_permanent_smtp_rejection(
+        send_outcome.error
+    )
+    if is_perm_rejection:
+        message.status = "failed"
+        message.next_retry_at = None
+        await add_suppression(
+            db,
+            owner_id=campaign.owner_id,
+            email=recipient.normalized_email,
+            reason="bounce",
+            source="smtp_5xx",
+            contact_id=contact.id,
+            notes=message.error_message[:500],
+        )
+        recipient.status = "suppressed"
+        await cancel_pending_followups(
+            db, recipient_id=recipient.id, reason="bounce", now=current_now
+        )
+    elif message.attempt_count < MAX_SEND_ATTEMPTS:
         message.status = "retry_pending"
         message.next_retry_at = current_now + timedelta(minutes=5 * message.attempt_count)
     else:
@@ -395,4 +423,5 @@ async def deliver_outreach_message(
         "status": message.status,
         "ambiguous": send_outcome.ambiguous,
         "error": message.error_message,
+        "suppressed": is_perm_rejection,
     }

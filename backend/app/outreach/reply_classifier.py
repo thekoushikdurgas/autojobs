@@ -211,6 +211,85 @@ async def classify_reply(
         return det
 
 
+_EMAIL_IN_TEXT_RE = re.compile(r"[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}")
+_BOUNCE_TARGET_PATTERNS = (
+    re.compile(
+        r"(?:wasn't|was not|couldn't be|could not be|not)\s+delivered\s+to\s+<?([A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,})>?",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"(?:Final|Original)-Recipient\s*:\s*(?:rfc822\s*;\s*)?<?([A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,})>?",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"\b55[0-4]\b[^\n]{0,120}?<?([A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,})>?",
+        re.IGNORECASE,
+    ),
+)
+_BOUNCE_BODY_KEYWORDS = (
+    "address not found",
+    "wasn't delivered to",
+    "undeliverable",
+    "delivery failure",
+    "delivery status",
+    "does not exist",
+    "no such user",
+    "user unknown",
+    "recipient address rejected",
+    "550 ",
+    "551 ",
+    "552 ",
+    "553 ",
+    "554 ",
+)
+
+
+def _extract_bounce_recipients(parsed: ParsedEmail, account: EmailAccount) -> set[str]:
+    excluded = {
+        addr
+        for addr in (
+            normalize_email(account.email_address),
+            normalize_email(parsed.from_email),
+        )
+        if addr
+    }
+
+    def _is_ignored(addr: str) -> bool:
+        if not addr or addr in excluded:
+            return True
+        local = addr.split("@", 1)[0]
+        return local.startswith(("mailer-daemon", "postmaster"))
+
+    failed_addrs: set[str] = set()
+    raw_x_fail = parsed.raw_headers.get("X-Failed-Recipients")
+    if raw_x_fail:
+        for part in str(raw_x_fail).split(","):
+            norm = normalize_email(part)
+            if norm and not _is_ignored(norm):
+                failed_addrs.add(norm)
+
+    for raw_addr in parsed.failed_recipients:
+        norm = normalize_email(raw_addr)
+        if norm and not _is_ignored(norm):
+            failed_addrs.add(norm)
+
+    if not failed_addrs and parsed.body_text:
+        body_slice = parsed.body_text[:4000]
+        for pattern in _BOUNCE_TARGET_PATTERNS:
+            for match in pattern.finditer(body_slice):
+                norm = normalize_email(match.group(1))
+                if norm and not _is_ignored(norm):
+                    failed_addrs.add(norm)
+
+        if not failed_addrs and any(kw in body_slice.lower() for kw in _BOUNCE_BODY_KEYWORDS):
+            for match in _EMAIL_IN_TEXT_RE.finditer(body_slice):
+                norm = normalize_email(match.group(0))
+                if norm and not _is_ignored(norm):
+                    failed_addrs.add(norm)
+
+    return failed_addrs
+
+
 async def handle_inbound_reply_or_bounce(
     db: AsyncSession,
     email_message: EmailMessage,
@@ -257,13 +336,7 @@ async def handle_inbound_reply_or_bounce(
 
     # Handle Bounce / DSN
     if parsed.is_bounce:
-        failed_addrs: set[str] = set()
-        raw_x_fail = parsed.raw_headers.get("X-Failed-Recipients")
-        if raw_x_fail:
-            for part in str(raw_x_fail).split(","):
-                norm = normalize_email(part)
-                if norm:
-                    failed_addrs.add(norm)
+        failed_addrs = _extract_bounce_recipients(parsed, account)
         for rec in recipients:
             failed_addrs.add(rec.normalized_email)
 

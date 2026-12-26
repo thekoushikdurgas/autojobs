@@ -71,17 +71,23 @@ async def add_suppression(
     if not norm:
         raise ValueError("Valid email address is required for suppression")
 
-    if contact_id is None:
-        ce = (
+    reason_norm = reason.strip().lower()
+    source_norm = source.strip().lower()
+
+    matching_ces = (
+        (
             await db.execute(
                 select(ContactEmail).where(
                     ContactEmail.owner_id == owner_id,
                     ContactEmail.normalized_email == norm,
                 )
             )
-        ).scalar_one_or_none()
-        if ce is not None:
-            contact_id = ce.contact_id
+        )
+        .scalars()
+        .all()
+    )
+    if contact_id is None and matching_ces:
+        contact_id = matching_ces[0].contact_id
 
     existing = (
         await db.execute(
@@ -97,16 +103,16 @@ async def add_suppression(
             owner_id=owner_id,
             contact_id=contact_id,
             normalized_email=norm,
-            reason=reason.strip().lower(),
-            source=source.strip().lower(),
+            reason=reason_norm,
+            source=source_norm,
             notes=notes,
             created_by_id=created_by_id,
         )
         db.add(sup)
         await db.flush()
     else:
-        existing.reason = reason.strip().lower()
-        existing.source = source.strip().lower()
+        existing.reason = reason_norm
+        existing.source = source_norm
         if contact_id is not None:
             existing.contact_id = contact_id
         if notes:
@@ -115,24 +121,52 @@ async def add_suppression(
         sup = existing
         await db.flush()
 
-    if contact_id is not None and reason.lower() in (
-        "unsubscribe",
-        "objection",
-        "do_not_contact",
-        "complaint",
-    ):
+    target_vstatus = "bounced" if reason_norm == "bounce" else "suppressed"
+    for ce in matching_ces:
+        ce.verification_status = target_vstatus
+
+    if contact_id is not None:
         contact = await db.get(Contact, contact_id)
         if contact is not None and contact.owner_id == owner_id:
-            contact.relationship_label = "do_not_contact"
-            await record_relationship_event(
-                db,
-                owner_id=owner_id,
-                contact_id=contact.id,
-                event_type="suppression_added",
-                source=source,
-                related_company_id=contact.company_id,
-                summary=f"Marked suppressed ({reason})",
+            contact_emails = (
+                (
+                    await db.execute(
+                        select(ContactEmail).where(
+                            ContactEmail.owner_id == owner_id,
+                            ContactEmail.contact_id == contact.id,
+                        )
+                    )
+                )
+                .scalars()
+                .all()
             )
+            primary_matches = any(
+                e.is_primary and e.normalized_email == norm for e in contact_emails
+            )
+            all_suppressed_or_bounced = bool(contact_emails) and all(
+                e.verification_status in ("bounced", "suppressed") for e in contact_emails
+            )
+            if primary_matches or all_suppressed_or_bounced:
+                contact.eligibility_status = "suppressed"
+
+            if reason_norm in (
+                "unsubscribe",
+                "objection",
+                "do_not_contact",
+                "complaint",
+                "bounce",
+            ):
+                contact.relationship_label = "do_not_contact"
+                await record_relationship_event(
+                    db,
+                    owner_id=owner_id,
+                    contact_id=contact.id,
+                    event_type="suppression_added",
+                    source=source,
+                    related_company_id=contact.company_id,
+                    summary=f"Marked suppressed ({reason})",
+                )
+    await db.flush()
     return sup
 
 
