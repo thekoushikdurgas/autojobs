@@ -23,6 +23,165 @@ _FALSE_RELATIONSHIP_PATTERNS = (
     "thanks for the referral",
 )
 
+_GENERIC_NOISE_TITLES: frozenset[str] = frozenset(
+    {
+        "owner",
+        "business owner",
+        "self-employed",
+        "self employed",
+        "freelance",
+        "freelancer",
+        "consultant",
+        "contractor",
+        "member",
+        "employee",
+        "staff",
+        "worker",
+        "associate",
+        "professional",
+        "individual",
+        "user",
+        "unknown",
+        "n/a",
+        "na",
+        "none",
+        "null",
+        "other",
+        "tbd",
+        "untitled",
+        "student",
+        "retired",
+        "unemployed",
+        "looking for opportunities",
+        "open to work",
+    }
+)
+
+_CANONICAL_SKILL_NAMES: dict[str, str] = {
+    "ai": "AI",
+    "airflow": "Airflow",
+    "api": "API",
+    "apis": "APIs",
+    "aws": "AWS",
+    "azure": "Azure",
+    "c#": "C#",
+    "c++": "C++",
+    "ci/cd": "CI/CD",
+    "cli": "CLI",
+    "css": "CSS",
+    "databricks": "Databricks",
+    "devops": "DevOps",
+    "docker": "Docker",
+    "elt": "ELT",
+    "etl": "ETL",
+    "fastapi": "FastAPI",
+    "gcp": "GCP",
+    "git": "Git",
+    "go": "Go",
+    "golang": "Golang",
+    "graphql": "GraphQL",
+    "grpc": "gRPC",
+    "html": "HTML",
+    "ios": "iOS",
+    "java": "Java",
+    "javascript": "JavaScript",
+    "js": "JavaScript",
+    "k8s": "Kubernetes",
+    "kafka": "Kafka",
+    "kubernetes": "Kubernetes",
+    "linux": "Linux",
+    "llm": "LLM",
+    "llms": "LLMs",
+    "macos": "macOS",
+    "ml": "ML",
+    "mongodb": "MongoDB",
+    "mysql": "MySQL",
+    "next.js": "Next.js",
+    "nextjs": "Next.js",
+    "nlp": "NLP",
+    "node.js": "Node.js",
+    "nodejs": "Node.js",
+    "nosql": "NoSQL",
+    "numpy": "NumPy",
+    "oop": "OOP",
+    "pandas": "Pandas",
+    "postgres": "PostgreSQL",
+    "postgresql": "PostgreSQL",
+    "python": "Python",
+    "pytorch": "PyTorch",
+    "qa": "QA",
+    "rdbms": "RDBMS",
+    "react": "React",
+    "reactjs": "React",
+    "redis": "Redis",
+    "rest": "REST",
+    "saas": "SaaS",
+    "sdk": "SDK",
+    "snowflake": "Snowflake",
+    "spark": "Spark",
+    "sql": "SQL",
+    "tdd": "TDD",
+    "tensorflow": "TensorFlow",
+    "terraform": "Terraform",
+    "ts": "TypeScript",
+    "typescript": "TypeScript",
+    "ui/ux": "UI/UX",
+    "vue.js": "Vue.js",
+    "vuejs": "Vue.js",
+}
+
+
+def sanitize_contact_title(job_title: str | None) -> str | None:
+    """Return a clean corporate role title or None if missing/generic noise."""
+    cleaned = re.sub(r"\s+", " ", (job_title or "").strip())
+    if len(cleaned) < 2 or len(cleaned) > 80:
+        return None
+    if not any(ch.isalpha() for ch in cleaned):
+        return None
+    if "http://" in cleaned.lower() or "https://" in cleaned.lower() or "@" in cleaned:
+        return None
+    if cleaned.lower() in _GENERIC_NOISE_TITLES:
+        return None
+    if cleaned.islower():
+        return cleaned.title()
+    return cleaned
+
+
+def format_skill_name(skill: str) -> str:
+    """Normalize a skill token to proper display casing."""
+    cleaned = re.sub(r"\s+", " ", (skill or "").strip())
+    if not cleaned:
+        return ""
+    canonical = _CANONICAL_SKILL_NAMES.get(cleaned.lower())
+    if canonical:
+        return canonical
+    # Preserve intentional mixed-case (e.g. FastAPI, GraphQL)
+    if any(c.isupper() for c in cleaned) and any(c.islower() for c in cleaned):
+        return cleaned
+    if cleaned.islower() or (cleaned.isupper() and len(cleaned) > 4):
+        return cleaned.title()
+    return cleaned
+
+
+def format_skills_list(skills: list[str] | None, *, limit: int = 4) -> list[str]:
+    """Deduplicate and format skills for outreach copy."""
+    if not skills:
+        return []
+    out: list[str] = []
+    seen: set[str] = set()
+    for raw in skills:
+        formatted = format_skill_name(str(raw))
+        if not formatted:
+            continue
+        key = formatted.lower()
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(formatted)
+        if len(out) >= limit:
+            break
+    return out
+
 _DRAFT_SCHEMA: dict[str, Any] = {
     "type": "object",
     "properties": {
@@ -104,11 +263,13 @@ def build_deterministic_draft(
 ) -> PersonalizedDraft:
     greeting_name = contact.first_name or contact.full_name or "there"
     company_name = company.name if company else "your team"
-    matched_skills = (
-        (job_match.matched_skills_json[:4] if job_match and job_match.matched_skills_json else None)
-        or (resume.skills_json[:4] if resume and resume.skills_json else [])
+    raw_skills = (
+        (job_match.matched_skills_json if job_match and job_match.matched_skills_json else None)
+        or (resume.skills_json if resume and resume.skills_json else [])
     )
+    matched_skills = format_skills_list(raw_skills, limit=4)
     skills_str = ", ".join(matched_skills) if matched_skills else "backend and distributed systems"
+    clean_title = sanitize_contact_title(contact.job_title)
     yrs_str = (
         f"{resume.years_of_experience:g}+ years of experience"
         if resume and resume.years_of_experience
@@ -128,8 +289,8 @@ def build_deterministic_draft(
         req_id = f" ({job.source_job_id})" if job.source_job_id else ""
         subject = f"Referral inquiry: {job.title}{req_id} at {company_name}"
         role_line = (
-            f"Given your work as {contact.job_title} at {company_name}, "
-            if contact.job_title
+            f"Given your work as {clean_title} at {company_name}, "
+            if clean_title
             else f"I noticed your team's work at {company_name}, and "
         )
         link_line = f"\nRole link: {job_url}\n" if job_url else "\n"
@@ -229,15 +390,16 @@ async def generate_personalized_draft(
         "objective": campaign.objective,
         "sender_name": sender_name,
         "recipient_first_name": contact.first_name or contact.full_name or "",
-        "recipient_title": contact.job_title or "",
+        "recipient_title": sanitize_contact_title(contact.job_title) or "",
         "recipient_department": contact.department or "",
         "relationship_label": contact.relationship_label,
         "company_name": company.name if company else "",
         "resume_years_experience": resume.years_of_experience if resume else None,
-        "matched_skills": (
-            job_match.matched_skills_json[:8]
-            if job_match
-            else (resume.skills_json[:8] if resume else [])
+        "matched_skills": format_skills_list(
+            job_match.matched_skills_json
+            if job_match and job_match.matched_skills_json
+            else (resume.skills_json if resume else []),
+            limit=8,
         ),
         "job_title": job.title if job else "",
         "job_req_id": job.source_job_id if job else "",

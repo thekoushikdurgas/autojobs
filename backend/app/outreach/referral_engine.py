@@ -9,6 +9,13 @@ from sqlalchemy import desc, or_, select
 from sqlalchemy.exc import DBAPIError, OperationalError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.mail.models import CompanyDomain
+from app.mail.parser import (
+    extract_company_domain_from_careers_url,
+    is_ats_host,
+    is_public_email_domain,
+    normalize_domain,
+)
 from app.models.auth import User
 from app.models.base import ensure_utc, utcnow
 from app.models.company import Company
@@ -16,6 +23,7 @@ from app.models.forge import TailoringRunModel
 from app.models.job import JobPosting
 from app.models.matching import JobMatch, ResumeProfile
 from app.outreach.campaign_service import expire_campaign, record_audit
+from app.outreach.company_domain_match import score_company_domain
 from app.outreach.models import (
     Contact,
     ContactEmail,
@@ -30,6 +38,92 @@ from app.outreach.personalizer import generate_personalized_draft
 from app.outreach.policy_engine import OutreachPolicyEngine, compute_payload_hash
 from app.services.matching_service import score_and_persist_job
 from app.services.settings_service import get_all_settings
+
+_DISPOSABLE_EMAIL_DOMAINS: frozenset[str] = frozenset(
+    {
+        "mailinator.com",
+        "guerrillamail.com",
+        "tempmail.com",
+        "10minutemail.com",
+        "yopmail.com",
+        "trashmail.com",
+        "sharklasers.com",
+        "getnada.com",
+        "dispostable.com",
+        "throwawaymail.com",
+    }
+)
+
+
+def _extract_email_domain(email: str | None) -> str:
+    if not email or "@" not in email:
+        return ""
+    raw_dom = email.rsplit("@", 1)[-1].strip().lower()
+    return normalize_domain(raw_dom) or raw_dom
+
+
+def _is_freemail_or_disposable(domain: str) -> bool:
+    dom = normalize_domain(domain) or domain.strip().lower()
+    if not dom:
+        return True
+    return is_public_email_domain(dom) or dom in _DISPOSABLE_EMAIL_DOMAINS
+
+
+def _email_matches_allowed_domains(email_domain: str, allowed_domains: set[str]) -> bool:
+    return any(
+        email_domain == allowed or email_domain.endswith(f".{allowed}")
+        for allowed in allowed_domains
+    )
+
+
+async def _resolve_allowed_company_domains(
+    db: AsyncSession,
+    *,
+    company_id: int,
+    company: Company | None,
+) -> set[str]:
+    """Return trusted corporate domains for a company from CompanyDomain and careers_url."""
+    domain_rows = (
+        await db.execute(
+            select(CompanyDomain).where(
+                CompanyDomain.company_id == company_id,
+                CompanyDomain.is_active.is_(True),
+            )
+        )
+    ).scalars().all()
+
+    allowed: set[str] = set()
+    inferred_candidates: list[CompanyDomain] = []
+    for row in domain_rows:
+        dom = normalize_domain(row.domain)
+        if not dom or _is_freemail_or_disposable(dom) or is_ats_host(dom):
+            continue
+        if row.verification_status == "verified" or row.domain_type == "primary":
+            allowed.add(dom)
+        else:
+            inferred_candidates.append(row)
+
+    careers_dom = extract_company_domain_from_careers_url(company.careers_url if company else None)
+    if careers_dom and not _is_freemail_or_disposable(careers_dom) and not is_ats_host(careers_dom):
+        allowed.add(careers_dom)
+
+    # Fallback only to high-confidence name-matched inferred domains when no verified/primary/careers domain exists.
+    if not allowed and company is not None:
+        for row in inferred_candidates:
+            dom = normalize_domain(row.domain)
+            if not dom:
+                continue
+            sc = score_company_domain(
+                company.name,
+                dom,
+                domain_type=row.domain_type or "",
+                verification_status=row.verification_status or "",
+                confidence_score=float(row.confidence_score or 0.0),
+            )
+            if sc >= 40.0:
+                allowed.add(dom)
+
+    return allowed
 
 
 async def run_referral_discovery(
@@ -330,6 +424,10 @@ async def run_referral_discovery(
         if not contacts:
             continue
 
+        allowed_domains = await _resolve_allowed_company_domains(
+            db, company_id=cid, company=comp
+        )
+
         tailor_run_id: str | None = None
         if campaign.attach_tailored_pdf:
             tailor_run_id = (
@@ -346,14 +444,22 @@ async def run_referral_discovery(
             ).scalar_one_or_none()
 
         for contact in contacts:
-            primary_email = (
+            candidate_emails = (
                 await db.execute(
                     select(ContactEmail.normalized_email)
                     .where(ContactEmail.contact_id == contact.id)
                     .order_by(desc(ContactEmail.is_primary), ContactEmail.id.asc())
-                    .limit(1)
                 )
-            ).scalar_one_or_none()
+            ).scalars().all()
+            primary_email: str | None = None
+            for cand in candidate_emails:
+                dom = _extract_email_domain(cand)
+                if not dom or _is_freemail_or_disposable(dom):
+                    continue
+                if allowed_domains and not _email_matches_allowed_domains(dom, allowed_domains):
+                    continue
+                primary_email = cand
+                break
             if not primary_email:
                 continue
 
