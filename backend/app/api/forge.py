@@ -15,9 +15,9 @@ from typing import Any
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
-from sqlalchemy import desc, func, select, update
+from sqlalchemy import and_, desc, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import load_only, selectinload
+from sqlalchemy.orm import aliased, load_only, selectinload
 
 from app.api.deps import get_current_user
 from app.config import settings as env_settings
@@ -1035,6 +1035,35 @@ async def _cleanup_stale_running_runs(db: AsyncSession, owner_id: int) -> None:
     await db.commit()
 
 
+async def _supersede_resolved_failed_runs(db: AsyncSession, owner_id: int) -> None:
+    """Mark failed tailoring runs as superseded when a completed run exists for the same job/profile."""
+    completed = aliased(TailoringRunModel)
+    resolved_exists = (
+        select(completed.id)
+        .where(
+            completed.owner_id == TailoringRunModel.owner_id,
+            completed.job_posting_id == TailoringRunModel.job_posting_id,
+            or_(
+                completed.profile_id == TailoringRunModel.profile_id,
+                and_(completed.profile_id.is_(None), TailoringRunModel.profile_id.is_(None)),
+            ),
+            completed.run_status == "completed",
+        )
+        .exists()
+    )
+    await db.execute(
+        update(TailoringRunModel)
+        .where(
+            TailoringRunModel.owner_id == owner_id,
+            TailoringRunModel.run_status == "failed",
+            TailoringRunModel.job_posting_id.is_not(None),
+            resolved_exists,
+        )
+        .values(run_status="superseded")
+    )
+    await db.commit()
+
+
 @router.get("/runs")
 async def api_list_runs(
     status_filter: str | None = Query(default=None, alias="status"),
@@ -1048,6 +1077,7 @@ async def api_list_runs(
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
     await _cleanup_stale_running_runs(db, user.id)
+    await _supersede_resolved_failed_runs(db, user.id)
     stmt = (
         select(
             TailoringRunModel,

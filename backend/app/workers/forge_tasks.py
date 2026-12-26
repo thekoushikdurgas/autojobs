@@ -12,7 +12,7 @@ from pathlib import Path
 
 import redis
 from billiard.exceptions import SoftTimeLimitExceeded
-from sqlalchemy import desc, func, select, update
+from sqlalchemy import desc, func, or_, select, update
 from sqlalchemy.orm import selectinload
 
 from app.config import settings as env_settings
@@ -499,6 +499,27 @@ model_override: str | None,
         row.result_json = res.model_dump()
         row.events_json = events
         row.finished_at = utcnow()
+        supersede_stmt = (
+            update(TailoringRunModel)
+            .where(
+                TailoringRunModel.job_posting_id == posting.id,
+                TailoringRunModel.profile_id == prof.id,
+                TailoringRunModel.run_status == "failed",
+                TailoringRunModel.id != run_id,
+                or_(
+                    TailoringRunModel.finished_at.is_(None),
+                    TailoringRunModel.finished_at < now,
+                ),
+            )
+            .values(run_status="superseded")
+        )
+        if effective_owner_id is not None:
+            supersede_stmt = supersede_stmt.where(
+                TailoringRunModel.owner_id == effective_owner_id
+            )
+        else:
+            supersede_stmt = supersede_stmt.where(TailoringRunModel.owner_id.is_(None))
+        await db.execute(supersede_stmt)
         await db.commit()
 
         # Deliver tailored resume PDF & LaTeX (.tex) to Telegram if enabled in settings
