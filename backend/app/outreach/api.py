@@ -1679,6 +1679,7 @@ async def list_outreach_messages(
     campaign_id: int | None = None,
     status: str | None = None,
     limit: int = Query(default=100, ge=1, le=300),
+    offset: int = Query(0, ge=0),
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> list[OutreachMessageResponse]:
@@ -1687,7 +1688,7 @@ async def list_outreach_messages(
         stmt = stmt.where(OutreachMessage.campaign_id == campaign_id)
     if status:
         stmt = stmt.where(OutreachMessage.status == status)
-    stmt = stmt.order_by(desc(OutreachMessage.id)).limit(limit)
+    stmt = stmt.order_by(desc(OutreachMessage.id)).offset(offset).limit(limit)
     rows = (await db.execute(stmt)).scalars().all()
     return await _hydrate_messages(db, list(rows))
 

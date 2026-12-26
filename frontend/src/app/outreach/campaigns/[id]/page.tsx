@@ -35,7 +35,7 @@ import {
   Textarea,
   buttonClasses,
 } from "@/components/ui/primitives";
-import { ApiError } from "@/lib/api";
+import { ApiError, apiFetch } from "@/lib/api";
 import { formatIST } from "@/lib/format";
 import { outreachApi } from "@/lib/outreach-api";
 import { sortRows, toggleSort, type SortState } from "@/lib/table";
@@ -124,12 +124,15 @@ export default function CampaignDetailPage() {
 
   const load = useCallback(async () => {
     if (!Number.isFinite(campaignId)) return;
-    const [cRes, mRes, recsRes, msgsRes, repliesRes, rnsRes, audRes, outsRes] =
+    const [cRes, mRes, recsRes, msgsRes, pendingMsgsRes, repliesRes, rnsRes, audRes, outsRes] =
       await Promise.allSettled([
         outreachApi.getCampaign(campaignId),
         outreachApi.listCampaignMatches(campaignId),
         outreachApi.listCampaignRecipients(campaignId),
         outreachApi.listMessages({ campaign_id: campaignId }),
+        apiFetch<OutreachMessage[]>(
+          `/api/v1/outreach/messages?campaign_id=${campaignId}&status=needs_approval&limit=200`
+        ),
         outreachApi.listCampaignReplies(campaignId),
         outreachApi.listRuns(campaignId),
         outreachApi.listAudit(campaignId),
@@ -146,8 +149,20 @@ export default function CampaignDetailPage() {
     if (recsRes.status === "fulfilled") setRecipients(recsRes.value);
     else failedSections.push("recipients");
 
-    if (msgsRes.status === "fulfilled") setMessages(msgsRes.value);
-    else failedSections.push("messages");
+    if (msgsRes.status === "fulfilled" || pendingMsgsRes.status === "fulfilled") {
+      const byId = new Map<number, OutreachMessage>();
+      if (msgsRes.status === "fulfilled") {
+        for (const msg of msgsRes.value) byId.set(msg.id, msg);
+      }
+      if (pendingMsgsRes.status === "fulfilled") {
+        for (const msg of pendingMsgsRes.value) {
+          if (!byId.has(msg.id)) byId.set(msg.id, msg);
+        }
+      }
+      setMessages(Array.from(byId.values()));
+    }
+    if (msgsRes.status === "rejected") failedSections.push("messages");
+    if (pendingMsgsRes.status === "rejected") failedSections.push("pending approvals");
 
     if (repliesRes.status === "fulfilled") {
       setReplies(Array.isArray(repliesRes.value) ? repliesRes.value : []);
@@ -163,7 +178,17 @@ export default function CampaignDetailPage() {
     else failedSections.push("outcomes");
 
     if (failedSections.length > 0) {
-      const firstErr = [cRes, mRes, recsRes, msgsRes, repliesRes, rnsRes, audRes, outsRes].find(
+      const firstErr = [
+        cRes,
+        mRes,
+        recsRes,
+        msgsRes,
+        pendingMsgsRes,
+        repliesRes,
+        rnsRes,
+        audRes,
+        outsRes,
+      ].find(
         (r): r is PromiseRejectedResult => r.status === "rejected"
       );
       const detail =

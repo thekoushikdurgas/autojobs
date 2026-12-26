@@ -54,6 +54,52 @@ _DISPOSABLE_EMAIL_DOMAINS: frozenset[str] = frozenset(
     }
 )
 
+_ROLE_OR_NOREPLY_LOCAL_PARTS: frozenset[str] = frozenset(
+    {
+        "noreply",
+        "no-reply",
+        "donotreply",
+        "do-not-reply",
+        "receipts",
+        "support",
+        "notifications",
+        "announcements",
+        "billing",
+        "mailer-daemon",
+        "postmaster",
+        "bounce",
+        "unsubscribe",
+        "info",
+        "hello",
+        "contact",
+        "sales",
+        "marketing",
+        "careers",
+        "jobs",
+        "hr",
+        "recruiting",
+        "talent",
+        "team",
+        "admin",
+        "newsletter",
+    }
+)
+
+
+def _is_role_or_noreply_email(email: str) -> bool:
+    if not email or "@" not in email:
+        return False
+    local_part = email.rsplit("@", 1)[0].strip().lower()
+    if not local_part:
+        return False
+    base = local_part.split("+", 1)[0]
+    first_segment = base.split(".", 1)[0]
+    return (
+        local_part in _ROLE_OR_NOREPLY_LOCAL_PARTS
+        or base in _ROLE_OR_NOREPLY_LOCAL_PARTS
+        or first_segment in _ROLE_OR_NOREPLY_LOCAL_PARTS
+    )
+
 
 def _extract_email_domain(email: str | None) -> str:
     if not email or "@" not in email:
@@ -455,6 +501,8 @@ async def run_referral_discovery(
             for cand in candidate_emails:
                 dom = _extract_email_domain(cand)
                 if not dom or _is_freemail_or_disposable(dom):
+                    continue
+                if _is_role_or_noreply_email(cand):
                     continue
                 if allowed_domains and not _email_matches_allowed_domains(dom, allowed_domains):
                     continue
