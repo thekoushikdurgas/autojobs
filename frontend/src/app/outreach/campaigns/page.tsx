@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useId, useState } from "react";
-import { ArrowUpRight, Play, Plus, RefreshCw, Trash2 } from "lucide-react";
+import { ArrowUpRight, CheckCheck, Play, Plus, RefreshCw, Send, Trash2 } from "lucide-react";
 import { Pagination, SortableTh } from "@/components/ui/DataTable";
 import { AppShell } from "@/components/shell/AppShell";
 import {
@@ -29,6 +29,7 @@ export default function CampaignsListPage() {
   const [typeFilter, setTypeFilter] = useState("");
   const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
   const [banner, setBanner] = useState<{ tone: "ok" | "danger" | "info"; text: string } | null>(null);
   const [sort, setSort] = useState<SortState<"name" | "workflow" | "sender" | "status" | "funnel" | "expires"> | null>(null);
   const [page, setPage] = useState(0);
@@ -60,6 +61,7 @@ export default function CampaignsListPage() {
   }, [load]);
 
   async function handleRunNow(c: OutreachCampaign) {
+    setBusy(true);
     try {
       const res =
         c.campaign_type === "job_referral"
@@ -75,6 +77,163 @@ export default function CampaignsListPage() {
         tone: "danger",
         text: err instanceof ApiError ? err.message : "Execution failed.",
       });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleRunDiscoveryAll() {
+    const activeCampaigns = campaigns.filter((c) => c.status === "active");
+    const targets = activeCampaigns.length > 0 ? activeCampaigns : campaigns;
+    if (targets.length === 0) {
+      setBanner({ tone: "info", text: "No campaigns available for discovery." });
+      return;
+    }
+
+    setBusy(true);
+    setBanner(null);
+    let scanned = 0;
+    let created = 0;
+    let blocked = 0;
+    let failed = 0;
+    let firstError = "";
+
+    try {
+      for (const c of targets) {
+        try {
+          const res =
+            c.campaign_type === "job_referral"
+              ? await outreachApi.runDiscovery(c.id, true, false)
+              : await outreachApi.generateMessages(c.id, { force: true });
+          scanned += Number(res.jobs_scanned ?? 0);
+          created += Number(res.messages_created ?? 0);
+          blocked += Number(res.messages_blocked ?? 0);
+        } catch (err) {
+          failed += 1;
+          if (!firstError) {
+            firstError = err instanceof ApiError ? err.message : "Discovery failed.";
+          }
+        }
+      }
+
+      if (failed === targets.length) {
+        setBanner({
+          tone: "danger",
+          text: `Discovery failed across all ${targets.length} campaign${targets.length === 1 ? "" : "s"}: ${firstError}`,
+        });
+      } else if (failed > 0) {
+        setBanner({
+          tone: "info",
+          text: `Discovery ran for ${targets.length - failed}/${targets.length} campaigns: ${scanned} scanned, ${created} created, ${blocked} blocked (${failed} failed: ${firstError}).`,
+        });
+      } else {
+        setBanner({
+          tone: "ok",
+          text: `Discovery finished for ${targets.length} campaign${targets.length === 1 ? "" : "s"}: ${scanned} scanned, ${created} created, ${blocked} blocked.`,
+        });
+      }
+      await load();
+    } catch (err) {
+      setBanner({
+        tone: "danger",
+        text: err instanceof ApiError ? err.message : "Bulk discovery failed.",
+      });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleApproveAll() {
+    const activeCampaigns = campaigns.filter((c) => c.status === "active");
+    if (activeCampaigns.length === 0) {
+      setBanner({ tone: "info", text: "No active campaigns to approve messages for." });
+      return;
+    }
+
+    setBusy(true);
+    setBanner(null);
+    try {
+      const lists = await Promise.all(
+        activeCampaigns.map((c) =>
+          outreachApi.listMessages({ campaign_id: c.id, status: "needs_approval" })
+        )
+      );
+      const ids = Array.from(new Set(lists.flat().map((m) => m.id)));
+      if (ids.length === 0) {
+        setBanner({
+          tone: "info",
+          text: "No pending needs_approval messages across active campaigns.",
+        });
+        return;
+      }
+
+      const res = await outreachApi.approveBatch(ids);
+      setBanner({
+        tone: "ok",
+        text: `Approved ${res.approved_count} pending message${res.approved_count === 1 ? "" : "s"} across ${activeCampaigns.length} active campaign${activeCampaigns.length === 1 ? "" : "s"}.`,
+      });
+      await load();
+    } catch (err) {
+      setBanner({
+        tone: "danger",
+        text: err instanceof ApiError ? err.message : "Bulk approval failed.",
+      });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleSendAll() {
+    const activeCampaigns = campaigns.filter((c) => c.status === "active");
+    if (activeCampaigns.length === 0) {
+      setBanner({ tone: "info", text: "No active campaigns to send messages for." });
+      return;
+    }
+    if (
+      !window.confirm(
+        `Send all approved/queued messages across ${activeCampaigns.length} active campaign${activeCampaigns.length === 1 ? "" : "s"}? This dispatches real emails via Gmail SMTP.`
+      )
+    ) {
+      return;
+    }
+
+    setBusy(true);
+    setBanner(null);
+    try {
+      const lists = await Promise.all(
+        activeCampaigns.map((c) => outreachApi.listMessages({ campaign_id: c.id }))
+      );
+      const sendableIds = Array.from(
+        new Set(
+          lists
+            .flat()
+            .filter((m) => ["approved", "queued", "retry_pending"].includes(m.status))
+            .map((m) => m.id)
+        )
+      );
+      if (sendableIds.length === 0) {
+        setBanner({
+          tone: "info",
+          text: "No approved, queued, or retry-pending messages to send across active campaigns.",
+        });
+        return;
+      }
+
+      const res = await outreachApi.sendBatch(sendableIds);
+      const blockedCount = res.results.filter((r) => r.status === "blocked").length;
+      const failedCount = Math.max(0, res.failed_count - blockedCount);
+      setBanner({
+        tone: res.failed_count > 0 ? (res.sent_count > 0 ? "info" : "danger") : "ok",
+        text: `Sent ${res.sent_count} of ${res.attempted_count} message${res.attempted_count === 1 ? "" : "s"} (${blockedCount} blocked, ${failedCount} failed).`,
+      });
+      await load();
+    } catch (err) {
+      setBanner({
+        tone: "danger",
+        text: err instanceof ApiError ? err.message : "Bulk send failed.",
+      });
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -128,8 +287,38 @@ export default function CampaignsListPage() {
       title="Outreach Campaigns"
       subtitle="Manage 30-day Job Referral cycles, Networking, Warm Outreach, Cold Outreach, and Partnerships"
       actions={
-        <>
-          <Button type="button" variant="secondary" size="sm" onClick={() => void load()} disabled={loading}>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            onClick={() => void handleRunDiscoveryAll()}
+            disabled={busy || loading || campaigns.length === 0}
+          >
+            <Play className="w-3.5 h-3.5" aria-hidden="true" />
+            Run discovery all
+          </Button>
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            onClick={() => void handleApproveAll()}
+            disabled={busy || loading || campaigns.length === 0}
+          >
+            <CheckCheck className="w-3.5 h-3.5" aria-hidden="true" />
+            Approve all
+          </Button>
+          <Button
+            type="button"
+            variant="primary"
+            size="sm"
+            onClick={() => void handleSendAll()}
+            disabled={busy || loading || campaigns.length === 0}
+          >
+            <Send className="w-3.5 h-3.5" aria-hidden="true" />
+            Send all
+          </Button>
+          <Button type="button" variant="secondary" size="sm" onClick={() => void load()} disabled={busy || loading}>
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} aria-hidden="true" />
             Refresh
           </Button>
@@ -137,7 +326,7 @@ export default function CampaignsListPage() {
             <Plus className="w-3.5 h-3.5" aria-hidden="true" />
             New campaign
           </Link>
-        </>
+        </div>
       }
     >
       {banner && (
