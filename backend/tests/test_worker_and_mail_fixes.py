@@ -178,13 +178,12 @@ def test_adapter_timeout_and_smartrecruiters_detail_timeout():
     }
     listing_resp.content = b'{"content":[]}'
 
-    async def _slow_wait_for(coro, timeout):
-        coro.cancel()
-        raise asyncio.TimeoutError()
+    async def _slow_wait(tasks, timeout=None):
+        return set(), set(tasks)
 
     with (
         patch("app.adapters.ats.safe_request", AsyncMock(return_value=listing_resp)),
-        patch("asyncio.wait_for", side_effect=_slow_wait_for),
+        patch("asyncio.wait", side_effect=_slow_wait),
     ):
         result = asyncio.run(adapter.fetch_jobs())
 
