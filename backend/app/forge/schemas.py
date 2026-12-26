@@ -78,6 +78,23 @@ def _coerce_evidence_tier(value: Any) -> str:
     return "structural"
 
 
+def _coerce_str(value: Any, default: str = "") -> str:
+    if value is None:
+        return default
+    return str(value)
+
+
+def _coerce_str_list(value: Any) -> list[str]:
+    if value is None:
+        return []
+    if isinstance(value, str):
+        text = value.strip()
+        return [text] if text else []
+    if isinstance(value, list):
+        return [str(item).strip() for item in value if item is not None and str(item).strip()]
+    return [str(value)]
+
+
 def utc_iso() -> str:
     return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
 
@@ -224,12 +241,22 @@ class JobPostingInput(BaseModel):
 
 
 class JobRequirement(BaseModel):
-    id: str
-    text: str
+    id: str = ""
+    text: str = ""
     importance: Importance = "meaningful"
     evidence_tier: EvidenceTier = "structural"
     jd_signal: str = ""
     category: str = "other"
+
+    @field_validator("id", "text", "jd_signal", mode="before")
+    @classmethod
+    def _validate_str_fields(cls, v: Any) -> str:
+        return _coerce_str(v)
+
+    @field_validator("category", mode="before")
+    @classmethod
+    def _validate_category(cls, v: Any) -> str:
+        return _coerce_str(v, "other")
 
     @field_validator("importance", mode="before")
     @classmethod
@@ -251,6 +278,27 @@ class JobAnalysis(BaseModel):
     responsibilities: list[str] = Field(default_factory=list)
     keywords: list[str] = Field(default_factory=list)
     requirements: list[JobRequirement] = Field(default_factory=list)
+
+    @field_validator("job_id", "role_title", "seniority", mode="before")
+    @classmethod
+    def _validate_str_fields(cls, v: Any) -> str:
+        return _coerce_str(v)
+
+    @field_validator(
+        "mandatory_skills",
+        "preferred_skills",
+        "responsibilities",
+        "keywords",
+        mode="before",
+    )
+    @classmethod
+    def _validate_str_lists(cls, v: Any) -> list[str]:
+        return _coerce_str_list(v)
+
+    @field_validator("requirements", mode="before")
+    @classmethod
+    def _validate_requirements(cls, v: Any) -> Any:
+        return [] if v is None else v
 
 
 class SkillGapReport(BaseModel):
@@ -276,11 +324,26 @@ class MatchPlan(BaseModel):
 
 
 class EvaluatorFinding(BaseModel):
-    requirement: str
+    requirement: str = ""
     importance: Importance = "meaningful"
     status: str = "partial"  # "strong" | "partial" | "missing"
     action_note: str = ""
     fixable_by_ai: bool = True
+
+    @field_validator("requirement", "action_note", mode="before")
+    @classmethod
+    def _validate_str_fields(cls, v: Any) -> str:
+        return _coerce_str(v)
+
+    @field_validator("status", mode="before")
+    @classmethod
+    def _validate_status(cls, v: Any) -> str:
+        return _coerce_str(v, "partial")
+
+    @field_validator("fixable_by_ai", mode="before")
+    @classmethod
+    def _validate_fixable(cls, v: Any) -> Any:
+        return True if v is None else v
 
     @field_validator("importance", mode="before")
     @classmethod
@@ -289,16 +352,21 @@ class EvaluatorFinding(BaseModel):
 
 
 class ClarificationQuestion(BaseModel):
-    id: str
-    requirement: str
-    question: str
+    id: str = ""
+    requirement: str = ""
+    question: str = ""
     related_skills: list[str] = Field(default_factory=list)
     target_entry_id: str = ""
 
-    @field_validator("target_entry_id", mode="before")
+    @field_validator("id", "requirement", "question", "target_entry_id", mode="before")
     @classmethod
-    def _coerce_target_entry_id(cls, v: Any) -> str:
-        return "" if v is None else str(v)
+    def _coerce_str_fields(cls, v: Any) -> str:
+        return _coerce_str(v)
+
+    @field_validator("related_skills", mode="before")
+    @classmethod
+    def _coerce_related_skills(cls, v: Any) -> list[str]:
+        return _coerce_str_list(v)
 
 
 class ClarificationAnswer(BaseModel):
@@ -321,6 +389,21 @@ class EvaluatorReport(BaseModel):
     strengths: list[str] = Field(default_factory=list)
     findings: list[EvaluatorFinding] = Field(default_factory=list)
     clarification_questions: list[ClarificationQuestion] = Field(default_factory=list)
+
+    @field_validator("stage", mode="before")
+    @classmethod
+    def _coerce_stage(cls, v: Any) -> str:
+        return _coerce_str(v, "initial")
+
+    @field_validator("summary", mode="before")
+    @classmethod
+    def _coerce_summary(cls, v: Any) -> str:
+        return _coerce_str(v)
+
+    @field_validator("findings", "clarification_questions", mode="before")
+    @classmethod
+    def _coerce_list_fields(cls, v: Any) -> Any:
+        return [] if v is None else v
 
     @field_validator("strengths", mode="before")
     @classmethod

@@ -12,7 +12,7 @@ from pathlib import Path
 
 import redis
 from billiard.exceptions import SoftTimeLimitExceeded
-from sqlalchemy import desc, func, select
+from sqlalchemy import desc, func, select, update
 from sqlalchemy.orm import selectinload
 
 from app.config import settings as env_settings
@@ -233,7 +233,27 @@ async def _run_locked_tailoring(
     use_mock: bool,
 model_override: str | None,
 ) -> dict[str, object]:
-# Idempotency check: skip if a running or completed run already exists for this user/profile
+    # Auto-mark stale running runs (>15m) as failed before checking existing runs
+    now = utcnow()
+    stale_cutoff = now - timedelta(minutes=15)
+    stale_stmt = (
+        update(TailoringRunModel)
+        .where(
+            TailoringRunModel.run_status == "running",
+            TailoringRunModel.started_at < stale_cutoff,
+        )
+        .values(
+            run_status="failed",
+            error_message="Interrupted or timed out (stale running >15m)",
+            finished_at=now,
+        )
+    )
+    if effective_owner_id is not None:
+        stale_stmt = stale_stmt.where(TailoringRunModel.owner_id == effective_owner_id)
+    await db.execute(stale_stmt)
+    await db.commit()
+
+    # Idempotency check: skip if a running or completed run already exists for this user/profile
     if not force_new:
         dup_stmt = select(TailoringRunModel).where(
             TailoringRunModel.job_posting_id == posting.id,
@@ -372,7 +392,7 @@ model_override: str | None,
             resolved = await resolve_model_from_db(
                 db, model_override, user_id=effective_owner_id
             )
-            client = OpenAICompatibleClient(resolved)
+            client = OpenAICompatibleClient(resolved, timeout_s=90.0)
         except ValueError as exc:
             logger.warning(
                 "[ForgeWorker] LLM not configured (%s); cannot auto-tailor job #%s",

@@ -160,6 +160,7 @@ def _assemble_tailored(
     }
     work_entries: list[TailoredWorkEntry] = []
     for src_w in profile.work:
+        src_w_bullet_ids = {b.id for b in src_w.bullets}
         chosen_raw = llm_work_by_id.get(src_w.id, [])
         chosen_ids: set[str] = set()
         bullets: list[TailoredBullet] = []
@@ -168,7 +169,14 @@ def _assemble_tailored(
                 continue
             bid = str(item.get("source_bullet_id") or "").strip()
             src_b = verified_idx.get(bid)
-            if not src_b or src_b.entry_id != src_w.id or bid in chosen_ids:
+            if (
+                not src_b
+                or (
+                    src_b.entry_id != src_w.id
+                    and not (src_b.entry_id == "" and bid in src_w_bullet_ids)
+                )
+                or bid in chosen_ids
+            ):
                 continue
             chosen_ids.add(bid)
             t_text = str(item.get("tailored_text") or "").strip() or src_b.text
@@ -227,6 +235,7 @@ def _assemble_tailored(
     }
     proj_entries: list[TailoredProjectEntry] = []
     for src_p in profile.projects:
+        src_p_bullet_ids = {b.id for b in src_p.bullets}
         chosen_raw = llm_proj_by_id.get(src_p.id, [])
         chosen_ids = set()
         bullets = []
@@ -235,7 +244,14 @@ def _assemble_tailored(
                 continue
             bid = str(item.get("source_bullet_id") or "").strip()
             src_b = verified_idx.get(bid)
-            if not src_b or src_b.entry_id != src_p.id or bid in chosen_ids:
+            if (
+                not src_b
+                or (
+                    src_b.entry_id != src_p.id
+                    and not (src_b.entry_id == "" and bid in src_p_bullet_ids)
+                )
+                or bid in chosen_ids
+            ):
                 continue
             chosen_ids.add(bid)
             t_text = str(item.get("tailored_text") or "").strip() or src_b.text

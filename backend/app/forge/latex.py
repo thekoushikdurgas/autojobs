@@ -66,9 +66,18 @@ def count_pdf_pages(pdf_path: Path) -> int | None:
         return None
 
 
+_CONTROL_AND_ZERO_WIDTH_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\u200b-\u200d\ufeff]")
+_MULTI_NEWLINE_RE = re.compile(r"(?:\r?\n\s*){2,}")
+
+
+def _collapse_newlines(text: str) -> str:
+    return _MULTI_NEWLINE_RE.sub(" ", text).strip()
+
+
 def escape_latex(text: str) -> str:
     if not text:
         return ""
+    text = _CONTROL_AND_ZERO_WIDTH_RE.sub("", text)
     replacements = {
         "\\": r"\textbackslash{}",
         "{": r"\{",
@@ -110,8 +119,8 @@ def _render_header(basics: Basics) -> str:
 
 
 def _render_summary(summary: str, original_summary: str, mode: RenderMode) -> str:
-    s = summary.strip()
-    orig = original_summary.strip()
+    s = _collapse_newlines(summary)
+    orig = _collapse_newlines(original_summary)
     if not s and (mode == "clean" or not orig):
         return ""
     lines = [r"\section*{Summary}"]
@@ -138,16 +147,15 @@ def _render_work(work: list[TailoredWorkEntry], mode: RenderMode) -> str:
         if has_items:
             lines.append(r"\begin{itemize}")
             for b in w.bullets:
-                txt = escape_latex(b.tailored_text)
+                tailored_txt = _collapse_newlines(b.tailored_text)
+                orig_txt = _collapse_newlines(b.original_text)
+                txt = escape_latex(tailored_txt)
                 lines.append(
                     f"  % provenance: source_entry_id={b.source_entry_id} source_bullet_id={b.source_bullet_id} change={b.change_type}"
                 )
                 if mode == "review" and b.change_type == "reworded":
-                    if (
-                        b.original_text.strip()
-                        and b.original_text.strip() != b.tailored_text.strip()
-                    ):
-                        lines.append(rf"  \item \rfRemoved{{{escape_latex(b.original_text)}}}")
+                    if orig_txt and orig_txt != tailored_txt:
+                        lines.append(rf"  \item \rfRemoved{{{escape_latex(orig_txt)}}}")
                     lines.append(rf"  \item \rfAdded{{{txt}}}")
                 else:
                     lines.append(rf"  \item {txt}")
@@ -156,7 +164,9 @@ def _render_work(work: list[TailoredWorkEntry], mode: RenderMode) -> str:
                     lines.append(
                         f"  % provenance: source_entry_id={rb.source_entry_id} source_bullet_id={rb.source_bullet_id} change=removed"
                     )
-                    lines.append(rf"  \item \rfRemoved{{{escape_latex(rb.original_text)}}}")
+                    lines.append(
+                        rf"  \item \rfRemoved{{{escape_latex(_collapse_newlines(rb.original_text))}}}"
+                    )
             lines.append(r"\end{itemize}")
     return "\n".join(lines)
 
@@ -179,16 +189,15 @@ def _render_projects(projects: list[TailoredProjectEntry], mode: RenderMode) -> 
         if has_items:
             lines.append(r"\begin{itemize}")
             for b in pr.bullets:
-                txt = escape_latex(b.tailored_text)
+                tailored_txt = _collapse_newlines(b.tailored_text)
+                orig_txt = _collapse_newlines(b.original_text)
+                txt = escape_latex(tailored_txt)
                 lines.append(
                     f"  % provenance: source_entry_id={b.source_entry_id} source_bullet_id={b.source_bullet_id} change={b.change_type}"
                 )
                 if mode == "review" and b.change_type == "reworded":
-                    if (
-                        b.original_text.strip()
-                        and b.original_text.strip() != b.tailored_text.strip()
-                    ):
-                        lines.append(rf"  \item \rfRemoved{{{escape_latex(b.original_text)}}}")
+                    if orig_txt and orig_txt != tailored_txt:
+                        lines.append(rf"  \item \rfRemoved{{{escape_latex(orig_txt)}}}")
                     lines.append(rf"  \item \rfAdded{{{txt}}}")
                 else:
                     lines.append(rf"  \item {txt}")
@@ -197,7 +206,9 @@ def _render_projects(projects: list[TailoredProjectEntry], mode: RenderMode) -> 
                     lines.append(
                         f"  % provenance: source_entry_id={rb.source_entry_id} source_bullet_id={rb.source_bullet_id} change=removed"
                     )
-                    lines.append(rf"  \item \rfRemoved{{{escape_latex(rb.original_text)}}}")
+                    lines.append(
+                        rf"  \item \rfRemoved{{{escape_latex(_collapse_newlines(rb.original_text))}}}"
+                    )
             lines.append(r"\end{itemize}")
     return "\n".join(lines)
 

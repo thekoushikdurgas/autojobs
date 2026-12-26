@@ -8,6 +8,7 @@ import json
 import logging
 import shutil
 import time
+from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
@@ -1014,6 +1015,26 @@ class TailorMatchedRequest(BaseModel):
     use_mock: bool = False
 
 
+async def _cleanup_stale_running_runs(db: AsyncSession, owner_id: int) -> None:
+    """Mark stale running tailoring runs (>15m) as failed so they cannot block new runs."""
+    now = utcnow()
+    cutoff = now - timedelta(minutes=15)
+    await db.execute(
+        update(TailoringRunModel)
+        .where(
+            TailoringRunModel.owner_id == owner_id,
+            TailoringRunModel.run_status == "running",
+            TailoringRunModel.started_at < cutoff,
+        )
+        .values(
+            run_status="failed",
+            error_message="Interrupted or timed out (stale running >15m)",
+            finished_at=now,
+        )
+    )
+    await db.commit()
+
+
 @router.get("/runs")
 async def api_list_runs(
     status_filter: str | None = Query(default=None, alias="status"),
@@ -1026,6 +1047,7 @@ async def api_list_runs(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
+    await _cleanup_stale_running_runs(db, user.id)
     stmt = (
         select(
             TailoringRunModel,
@@ -1226,6 +1248,7 @@ async def api_tailor_matched_jobs(
     """Queue one or more >= 65% matched scraped jobs for background ResumeForge tailoring."""
     from app.workers.forge_tasks import tailor_job_posting
 
+    await _cleanup_stale_running_runs(db, user.id)
     target_ids = list(dict.fromkeys(body.job_posting_ids))
     if not target_ids:
         ranked_matches = (
@@ -1438,6 +1461,8 @@ async def api_start_run_async(
 ) -> dict[str, Any]:
     prof, job, client, match_score_snapshot = await _resolve_inputs(db, user, body)
 
+    await _cleanup_stale_running_runs(db, user.id)
+
     # Duplicate-run guard: reuse active running run for same (owner_id, job_posting_id, profile_id)
     if body.job_posting_id is not None and not body.force_new:
         existing_running = (
@@ -1515,7 +1540,9 @@ async def api_start_run_async(
                 ),
                 trace_hook=on_trace,
             )
-            pdf_ready, pdf_page_count, compile_warn = _try_compile_both(run_id)
+            pdf_ready, pdf_page_count, compile_warn = await asyncio.to_thread(
+                _try_compile_both, run_id
+            )
 
             for ev in prog.events:
                 if ev.status == "running":

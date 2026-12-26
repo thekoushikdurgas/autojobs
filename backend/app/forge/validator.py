@@ -350,10 +350,16 @@ def _validate_factual_confidence(
             )
 
     unblocked = [v for v in violations if not v.blocked]
+    blocked = [v for v in violations if v.blocked]
+    remaining_bullets = sum(len(w.bullets) for w in tailored.work) + sum(
+        len(p.bullets) for p in tailored.projects
+    )
     status: FactualStatus = "PASS"
     if any(v.code in ("missing_provenance", "novel_number", "title_drift") for v in unblocked):
         status = "REJECTED"
-    elif unblocked or warnings:
+    elif blocked and remaining_bullets == 0:
+        status = "REJECTED"
+    elif unblocked or blocked or warnings:
         status = "REVIEW_REQUIRED"
 
     return FactualConfidenceReport(status=status, violations=violations, warnings=warnings)
@@ -490,6 +496,9 @@ def _compute_coverage_from_text(
 
 
 def _score_quality_units(units: list[tuple[str, str]]) -> ResumeQualityReport:
+    if not units:
+        return ResumeQualityReport(score=0.0, issues=[])
+
     issues: list[QualityIssue] = []
     penalty = 0.0
 

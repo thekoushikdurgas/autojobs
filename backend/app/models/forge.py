@@ -63,7 +63,7 @@ class TailoringRunModel(Base, TimestampMixin):
 
     coverage_score: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
     quality_score: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
-    factual_status: Mapped[str] = mapped_column(String(32), default="PASS", nullable=False)
+    factual_status: Mapped[str] = mapped_column(String(32), default="PENDING", nullable=False)
     passes_used: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
 
     # Auto-link & PDF metadata

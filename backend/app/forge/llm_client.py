@@ -183,7 +183,12 @@ def _extract_json_and_thinking(content: str, reasoning_field: str = "") -> tuple
                 json.loads(candidate)
                 return candidate, "\n".join(thinking_parts)
             except json.JSONDecodeError:
-                pass
+                repaired = _repair_json_str(candidate)
+                try:
+                    json.loads(repaired)
+                    return repaired, "\n".join(thinking_parts)
+                except json.JSONDecodeError:
+                    pass
 
     if cleaned.startswith("```"):
         cleaned = re.sub(r"^```(?:json)?\s*", "", cleaned, flags=re.IGNORECASE)
@@ -200,6 +205,16 @@ def _extract_json_and_thinking(content: str, reasoning_field: str = "") -> tuple
         except json.JSONDecodeError:
             pass
     return cleaned, "\n".join(thinking_parts)
+
+
+def _bump_max_tokens(payload: dict[str, Any], cap: int = 16384) -> int:
+    cur = payload.get("max_tokens")
+    if isinstance(cur, int) and cur > 0:
+        nxt = max(cur, min(cap, max(cur * 2, cur + 2048)))
+    else:
+        nxt = 8192
+    payload["max_tokens"] = nxt
+    return nxt
 
 
 def _stage_meta(schema_name: str) -> tuple[int, str]:
@@ -354,6 +369,8 @@ class OpenAICompatibleClient:
                     reasoning = str(msg.get("reasoning_content") or msg.get("reasoning") or "")
                     json_str, thinking = _extract_json_and_thinking(raw_content, reasoning)
                     if not json_str.strip():
+                        if finish_reason == "length" and attempt < self.max_retries:
+                            _bump_max_tokens(payload)
                         raise RuntimeError(
                             f"LLM returned empty content (finish_reason={finish_reason or 'unknown'}; "
                             f"model={self.resolved.model_name})"
@@ -367,16 +384,19 @@ class OpenAICompatibleClient:
                             json_str = repaired
                         except json.JSONDecodeError:
                             if attempt < self.max_retries:
-                                payload["messages"] = list(payload.get("messages") or []) + [
-                                    {
-                                        "role": "user",
-                                        "content": (
-                                            f"Your previous JSON output was invalid ({je.msg}). "
-                                            "Return ONLY strictly valid RFC 8259 JSON with properly escaped "
-                                            "double quotes inside string values and no trailing commas."
-                                        ),
-                                    }
-                                ]
+                                if finish_reason == "length":
+                                    _bump_max_tokens(payload)
+                                else:
+                                    payload["messages"] = list(payload.get("messages") or []) + [
+                                        {
+                                            "role": "user",
+                                            "content": (
+                                                f"Your previous JSON output was invalid ({je.msg}). "
+                                                "Return ONLY strictly valid RFC 8259 JSON with properly escaped "
+                                                "double quotes inside string values and no trailing commas."
+                                            ),
+                                        }
+                                    ]
                             raise RuntimeError(
                                 f"LLM returned invalid JSON (finish_reason={finish_reason or 'unknown'}): "
                                 f"{je.msg} | snippet={json_str[:220]!r}"
