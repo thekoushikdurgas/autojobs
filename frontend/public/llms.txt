@@ -1,0 +1,23 @@
+# InfraHireJobs (infrahirejobs.co)
+
+> 24/7 Career-Page Monitoring, Explainable Resume Matching, and Grounded Resume Tailoring Desk.
+
+InfraHireJobs continuously monitors company career portals and ATS feeds (Greenhouse, Lever, Ashby, Workday, and custom career sites) to surface open engineering and infrastructure roles, group them by company and normalized job title, and help candidates match and tailor resumes with verified grounding.
+
+## Public Pages
+- Home: https://infrahirejobs.co/
+- Unified Search (jobs, companies, job titles): https://infrahirejobs.co/search
+- All Open Jobs: https://infrahirejobs.co/browse/jobs
+- Individual Job Page: https://infrahirejobs.co/browse/jobs/{id}
+- Hiring Companies Directory: https://infrahirejobs.co/browse/companies
+- Individual Company Page: https://infrahirejobs.co/browse/companies/{slug}
+- Job Titles Directory: https://infrahirejobs.co/browse/titles
+- Individual Job Title Page: https://infrahirejobs.co/browse/titles/{slug}
+
+## Machine-Readable Discovery
+- Sitemap: https://infrahirejobs.co/sitemap.xml
+- Robots: https://infrahirejobs.co/robots.txt
+- Public Search API: https://infrahirejobs.co/api/v1/public/search
+- Public Jobs API: https://infrahirejobs.co/api/v1/public/jobs
+- Public Companies API: https://infrahirejobs.co/api/v1/public/companies
+- Public Job Titles API: https://infrahirejobs.co/api/v1/public/titles
