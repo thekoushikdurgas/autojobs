@@ -291,6 +291,16 @@ function JobsPageInner() {
         },
       });
     }
+    if (tailored) {
+      chips.push({
+        key: "tailored",
+        label: tailored === "tailored" ? "Tailored only" : "Untailored only",
+        clear: () => {
+          setTailored("");
+          setPage(0);
+        },
+      });
+    }
     if (repostedOnly) {
       chips.push({
         key: "repost",
@@ -302,7 +312,7 @@ function JobsPageInner() {
       });
     }
     return chips;
-  }, [q, companyId, companies, eligibility, workMode, status, minScore, repostedOnly]);
+  }, [q, companyId, companies, eligibility, workMode, status, minScore, tailored, repostedOnly]);
 
   function resetFilters() {
     setQInput("");
@@ -312,6 +322,7 @@ function JobsPageInner() {
     setEligibility("");
     setWorkMode("");
     setMinScore("");
+    setTailored("");
     setRepostedOnly(false);
     setSortBy("first_seen_at");
     setSorting([{ id: "first_seen_at", desc: true }]);
@@ -405,6 +416,25 @@ function JobsPageInner() {
         header: "Status",
         accessorKey: "status",
         cell: ({ row }) => <StatusPill status={row.original.status} />,
+      },
+      {
+        id: "tailoring",
+        header: "Tailoring",
+        enableSorting: false,
+        cell: ({ row }) => {
+          const run = row.original.latest_tailoring_run;
+          if (!run) {
+            return <span className="text-xs text-[var(--ink-muted)]">—</span>;
+          }
+          return (
+            <Link
+              href={`/tailor/runs/${run.run_id}`}
+              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[var(--signal-soft)] border border-[var(--signal-border)] text-[var(--signal-hover)] text-[11px] font-medium whitespace-nowrap hover:underline"
+            >
+              {run.pdf_ready ? "PDF ready" : "Tailored"}
+            </Link>
+          );
+        },
       },
       {
         id: "first_seen_at",

@@ -276,6 +276,29 @@ async def _build_campaign_responses(
             )
         ).all()
     )
+    approved_counts = dict(
+        (
+            await db.execute(
+                select(OutreachMessage.campaign_id, func.count(OutreachMessage.id))
+                .where(
+                    OutreachMessage.campaign_id.in_(camp_ids),
+                    OutreachMessage.status.in_(("approved", "queued", "retry_pending")),
+                )
+                .group_by(OutreachMessage.campaign_id)
+            )
+        ).all()
+    )
+    resume_ids = {c.resume_profile_id for c in campaigns if c.resume_profile_id is not None}
+    resume_filenames: dict[int, str | None] = {}
+    if resume_ids:
+        for rid, fname in (
+            await db.execute(
+                select(ResumeProfile.id, ResumeProfile.filename).where(
+                    ResumeProfile.id.in_(resume_ids)
+                )
+            )
+        ).all():
+            resume_filenames[int(rid)] = fname
     owner_ids = {c.owner_id for c in campaigns}
     acct_emails = {
         int(aid): str(addr)
@@ -301,6 +324,7 @@ async def _build_campaign_responses(
         out.append(
             CampaignResponse(
                 id=c.id,
+                campaign_code=f"CMP-{c.id}",
                 owner_id=c.owner_id,
                 name=c.name,
                 campaign_type=c.campaign_type,
@@ -314,6 +338,11 @@ async def _build_campaign_responses(
                     acct_emails[sid] for sid in sids if sid in acct_emails
                 ],
                 resume_profile_id=c.resume_profile_id,
+                attached_resume_filename=(
+                    resume_filenames.get(c.resume_profile_id)
+                    if c.resume_profile_id is not None
+                    else None
+                ),
                 attach_tailored_pdf=c.attach_tailored_pdf,
                 timezone=c.timezone,
                 minimum_match_score=c.minimum_match_score,
@@ -337,7 +366,9 @@ async def _build_campaign_responses(
                 company_ids=comp_ids,
                 company_names=[company_names[cid] for cid in comp_ids if cid in company_names],
                 recipient_count=int(rec_counts.get(c.id, 0)),
+                discovered_count=int(rec_counts.get(c.id, 0)),
                 pending_approval_count=int(pending_counts.get(c.id, 0)),
+                approved_count=int(approved_counts.get(c.id, 0)),
                 sent_count=int(sent_counts.get(c.id, 0)),
                 replied_count=int(replied_counts.get(c.id, 0)),
                 created_at=c.created_at,
@@ -1825,6 +1856,20 @@ async def send_outreach_message_endpoint(
 # ---------------- Follow-ups & Outcomes ----------------
 
 
+def _resolve_followup_delay_days(policy: dict[str, Any] | None, sequence_step: int) -> int:
+    for step_cfg in (policy or {}).get("steps") or []:
+        if not isinstance(step_cfg, dict):
+            continue
+        try:
+            if int(step_cfg.get("step", 0)) == sequence_step and step_cfg.get("delay_days") is not None:
+                val = int(step_cfg["delay_days"])
+                if val > 0:
+                    return val
+        except (TypeError, ValueError):
+            continue
+    return {1: 7, 2: 14, 3: 21}.get(sequence_step, max(7, sequence_step * 7))
+
+
 @router.get("/followups", response_model=OutreachFollowupListResponse)
 async def list_followups(
     campaign_id: int | None = None,
@@ -1863,19 +1908,21 @@ async def list_followups(
 
     camp_ids = {r.campaign_id for r in rows}
     rec_ids = {r.recipient_id for r in rows}
-    camp_names = (
-        dict(
-            (
-                await db.execute(
-                    select(OutreachCampaign.id, OutreachCampaign.name).where(
-                        OutreachCampaign.id.in_(camp_ids)
-                    )
-                )
-            ).all()
-        )
+    camp_rows = (
+        (
+            await db.execute(
+                select(
+                    OutreachCampaign.id,
+                    OutreachCampaign.name,
+                    OutreachCampaign.followup_policy_json,
+                ).where(OutreachCampaign.id.in_(camp_ids))
+            )
+        ).all()
         if camp_ids
-        else {}
+        else []
     )
+    camp_names = {int(cid): str(cname) for cid, cname, _ in camp_rows}
+    camp_policies = {int(cid): (policy or {}) for cid, _, policy in camp_rows}
     recs = (
         {
             r.id: r
@@ -1914,6 +1961,9 @@ async def list_followups(
                 else ""
             ),
             sequence_step=f.sequence_step,
+            delay_days=_resolve_followup_delay_days(
+                camp_policies.get(f.campaign_id), f.sequence_step
+            ),
             due_at=f.due_at,
             status=f.status,
             stop_reason=f.stop_reason,

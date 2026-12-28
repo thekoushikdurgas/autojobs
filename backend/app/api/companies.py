@@ -13,6 +13,7 @@ from app.api.deps import get_current_user, require_admin
 from app.config import settings
 from app.database import get_db
 from app.models.auth import User
+from app.models.job import JobPosting
 from app.models.monitoring import MonitoringRun
 from app.schemas import (
     CompanyCreateRequest,
@@ -65,10 +66,46 @@ class DiscoverBatchRequest(BaseModel):
     auto_add: bool = True
 
 
+async def _load_company_job_counts(
+    db: AsyncSession, company_ids: list[int], source_ids: list[int]
+) -> tuple[dict[int, int], dict[int, int]]:
+    company_counts: dict[int, int] = {}
+    if company_ids:
+        rows = (
+            await db.execute(
+                select(JobPosting.company_id, func.count(JobPosting.id))
+                .where(JobPosting.company_id.in_(company_ids))
+                .group_by(JobPosting.company_id)
+            )
+        ).all()
+        company_counts = {int(cid): int(cnt) for cid, cnt in rows}
+    source_open_counts: dict[int, int] = {}
+    if source_ids:
+        rows = (
+            await db.execute(
+                select(JobPosting.company_source_id, func.count(JobPosting.id))
+                .where(
+                    JobPosting.company_source_id.in_(source_ids),
+                    JobPosting.status == "open",
+                )
+                .group_by(JobPosting.company_source_id)
+            )
+        ).all()
+        source_open_counts = {int(sid): int(cnt) for sid, cnt in rows}
+    return company_counts, source_open_counts
+
+
 def _company_to_response(
-    company: Any, global_interval_sec: int, *, include_config: bool = True
+    company: Any,
+    global_interval_sec: int,
+    *,
+    include_config: bool = True,
+    company_job_counts: dict[int, int] | None = None,
+    source_open_job_counts: dict[int, int] | None = None,
 ) -> CompanyResponse:
     """Serialize Company while injecting global default base interval for sources without one."""
+    c_counts = company_job_counts or {}
+    s_counts = source_open_job_counts or {}
     if not include_config:
         sources = [
             CompanySourceResponse(
@@ -86,6 +123,7 @@ def _company_to_response(
                 consecutive_failures=src.consecutive_failures,
                 last_raw_html_hash=src.last_raw_html_hash,
                 last_listing_hash=src.last_listing_hash,
+                open_jobs_count=s_counts.get(src.id, 0),
             )
             for src in (getattr(company, "sources", []) or [])
         ]
@@ -98,6 +136,7 @@ def _company_to_response(
             notes=company.notes,
             created_at=company.created_at,
             updated_at=company.updated_at,
+            total_jobs_count=c_counts.get(company.id, 0),
             sources=sources,
         )
 
@@ -113,7 +152,11 @@ def _company_to_response(
             cfg["_adaptive_backoff"] = backoff
             # Attach transient copy on instance only for response serialization (no DB mutation)
             src.__dict__["config_json"] = cfg
-    return CompanyResponse.model_validate(company)
+    resp = CompanyResponse.model_validate(company)
+    resp.total_jobs_count = c_counts.get(company.id, 0)
+    for src_resp in resp.sources:
+        src_resp.open_jobs_count = s_counts.get(src_resp.id, 0)
+    return resp
 
 
 @router.get("", response_model=list[CompanyResponse])
@@ -126,8 +169,19 @@ async def api_list_companies(
         app_cfg = await get_all_settings(db)
         global_interval = int(app_cfg.get("monitoring_interval_seconds", 300))
         companies = await list_companies(db, include_config=include_config)
+        company_ids = [c.id for c in companies]
+        source_ids = [s.id for c in companies for s in (getattr(c, "sources", []) or [])]
+        company_job_counts, source_open_job_counts = await _load_company_job_counts(
+            db, company_ids, source_ids
+        )
         return [
-            _company_to_response(c, global_interval, include_config=include_config)
+            _company_to_response(
+                c,
+                global_interval,
+                include_config=include_config,
+                company_job_counts=company_job_counts,
+                source_open_job_counts=source_open_job_counts,
+            )
             for c in companies
         ]
 
@@ -221,7 +275,16 @@ async def api_get_company(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Company not found")
     app_cfg = await get_all_settings(db)
     global_interval = int(app_cfg.get("monitoring_interval_seconds", 300))
-    return _company_to_response(company, global_interval)
+    source_ids = [s.id for s in (getattr(company, "sources", []) or [])]
+    company_job_counts, source_open_job_counts = await _load_company_job_counts(
+        db, [company.id], source_ids
+    )
+    return _company_to_response(
+        company,
+        global_interval,
+        company_job_counts=company_job_counts,
+        source_open_job_counts=source_open_job_counts,
+    )
 
 
 @router.patch("/{company_id}", response_model=CompanyResponse)
@@ -253,7 +316,16 @@ async def api_update_company(
     await db.commit()
     api_cache.invalidate_prefix("companies:")
     api_cache.invalidate_prefix("monitoring:")
-    return _company_to_response(updated, global_interval)
+    source_ids = [s.id for s in (getattr(updated, "sources", []) or [])]
+    company_job_counts, source_open_job_counts = await _load_company_job_counts(
+        db, [updated.id], source_ids
+    )
+    return _company_to_response(
+        updated,
+        global_interval,
+        company_job_counts=company_job_counts,
+        source_open_job_counts=source_open_job_counts,
+    )
 
 
 @router.delete(
@@ -355,7 +427,10 @@ async def api_add_company_source(
     await db.commit()
     api_cache.invalidate_prefix("companies:")
     api_cache.invalidate_prefix("monitoring:")
-    return CompanySourceResponse.model_validate(src)
+    _, source_open_job_counts = await _load_company_job_counts(db, [], [src.id])
+    resp = CompanySourceResponse.model_validate(src)
+    resp.open_jobs_count = source_open_job_counts.get(src.id, 0)
+    return resp
 
 
 @router.patch("/{company_id}/sources/{source_id}", response_model=CompanySourceResponse)
@@ -386,7 +461,10 @@ async def api_update_company_source(
     await db.commit()
     api_cache.invalidate_prefix("companies:")
     api_cache.invalidate_prefix("monitoring:")
-    return CompanySourceResponse.model_validate(src)
+    _, source_open_job_counts = await _load_company_job_counts(db, [], [src.id])
+    resp = CompanySourceResponse.model_validate(src)
+    resp.open_jobs_count = source_open_job_counts.get(src.id, 0)
+    return resp
 
 
 @router.delete(

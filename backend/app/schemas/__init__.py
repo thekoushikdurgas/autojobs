@@ -67,6 +67,7 @@ class CompanySourceResponse(BaseModel):
     consecutive_failures: int
     last_raw_html_hash: str | None = None
     last_listing_hash: str | None = None
+    open_jobs_count: int = 0
 
     @computed_field
     @property
@@ -168,6 +169,7 @@ class CompanyResponse(BaseModel):
     notes: str | None = None
     created_at: datetime
     updated_at: datetime
+    total_jobs_count: int = 0
     sources: list[CompanySourceResponse] = Field(default_factory=list)
 
 

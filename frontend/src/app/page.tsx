@@ -125,7 +125,9 @@ export default function HomePage() {
         <div className="max-w-3xl mx-auto text-center">
           <div className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-[var(--signal-soft)] border border-[var(--signal-border)] text-[var(--signal)] text-xs font-medium mb-6">
             <span className="w-1.5 h-1.5 rounded-full bg-[var(--signal)]" aria-hidden="true" />
-            24/7 Career Monitoring &amp; Resume Matching Desk
+            {stats
+              ? `${stats.active_sources_count.toLocaleString()} Active ATS Sources · 24/7 Monitoring`
+              : "24/7 Career Monitoring & Resume Matching Desk"}
           </div>
 
           <h1 className="text-3xl sm:text-5xl font-semibold text-[var(--ink)] tracking-tight leading-[1.12]">
@@ -265,7 +267,11 @@ export default function HomePage() {
                 </div>
 
                 <div className="pt-3 border-t border-[var(--border)] flex items-center justify-between text-[11px] font-mono">
-                  <span className="text-[var(--ink-muted)]">{metaLeft}</span>
+                  <span className="text-[var(--ink-muted)]">
+                    {step === "01" && stats
+                      ? `${stats.active_sources_count.toLocaleString()} sources`
+                      : metaLeft}
+                  </span>
                   <span className="font-semibold text-[var(--signal)]">{metaRight}</span>
                 </div>
               </div>

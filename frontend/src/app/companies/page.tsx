@@ -473,29 +473,34 @@ export default function CompaniesPage() {
           : "Browse shared monitored companies and career-page sources"
       }
       actions={
-        isAdmin ? (
-          <>
-            <Button
-              type="button"
-              variant="secondary"
-              size="sm"
-              onClick={handleDownloadSampleCsv}
-              title="Download sample.csv template for bulk import"
-            >
-              <Download className="w-3.5 h-3.5" />
-              Sample CSV
-            </Button>
-            <label className={buttonClasses("secondary", "sm")}>
-              <Upload className="w-3.5 h-3.5" />
-              Import CSV/JSON
-              <input type="file" accept=".csv,.json" className="hidden" onChange={handleImport} />
-            </label>
-            <Button variant="primary" size="sm" onClick={() => setShowAdd(true)}>
-              <Plus className="w-3.5 h-3.5" />
-              Add company
-            </Button>
-          </>
-        ) : undefined
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="inline-flex items-center px-2.5 py-1 rounded-full bg-[var(--surface-subtle)] border border-[var(--border)] font-mono text-xs text-[var(--ink-secondary)] tabular-nums">
+            {companies.length} tracked
+          </span>
+          {isAdmin && (
+            <>
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                onClick={handleDownloadSampleCsv}
+                title="Download sample.csv template for bulk import"
+              >
+                <Download className="w-3.5 h-3.5" />
+                Sample CSV
+              </Button>
+              <label className={buttonClasses("secondary", "sm")}>
+                <Upload className="w-3.5 h-3.5" />
+                Import CSV/JSON
+                <input type="file" accept=".csv,.json" className="hidden" onChange={handleImport} />
+              </label>
+              <Button variant="primary" size="sm" onClick={() => setShowAdd(true)}>
+                <Plus className="w-3.5 h-3.5" />
+                Add company
+              </Button>
+            </>
+          )}
+        </div>
       }
     >
       {fetchErr && (
@@ -730,11 +735,12 @@ export default function CompaniesPage() {
                         </div>
                       </td>
                       <td className="px-2.5 py-3 min-w-[160px]">
-                        <div className="text-xs font-medium text-[var(--ink-secondary)] tabular-nums">
-                          {c.sources.length} {c.sources.length === 1 ? "source" : "sources"}
-                        </div>
-                        {c.sources.length > 0 && (
-                          <div className="flex flex-wrap gap-1 mt-1">
+                        {c.sources.length === 0 ? (
+                          <span className="text-xs text-[var(--ink-muted)] tabular-nums">
+                            0 sources
+                          </span>
+                        ) : (
+                          <div className="flex flex-wrap gap-1">
                             {c.sources.map((src) => {
                               const health = getSourceHealth(c.is_enabled, src);
                               const dotCls =
@@ -759,15 +765,25 @@ export default function CompaniesPage() {
                       </td>
                       <td className="px-2.5 py-3 tabular-nums whitespace-nowrap">
                         {metric ? (
-                          <div>
-                            <div className="font-mono text-xs font-semibold text-[var(--ink)]">
+                          <div className="flex items-center gap-2">
+                            <span
+                              className={`inline-flex items-center px-2 py-0.5 rounded-full border font-mono text-xs font-semibold ${
+                                metric.eligible_jobs === 0
+                                  ? "bg-[var(--surface-subtle)] text-[var(--ink-muted)] border-[var(--border)]"
+                                  : metric.high_match_60_pct >= 60
+                                    ? "bg-[var(--status-ok-bg)] text-[var(--status-ok)] border-[var(--status-ok-border)]"
+                                    : metric.high_match_60_pct >= 30
+                                      ? "bg-[var(--status-warn-bg)] text-[var(--status-warn)] border-[var(--status-warn-border)]"
+                                      : "bg-[var(--surface-subtle)] text-[var(--ink-secondary)] border-[var(--border)]"
+                              }`}
+                            >
                               {metric.eligible_jobs > 0
                                 ? `${metric.high_match_60_pct.toFixed(1)}%`
                                 : "0%"}
-                            </div>
-                            <div className="text-[11px] text-[var(--ink-muted)]">
+                            </span>
+                            <span className="text-[11px] text-[var(--ink-muted)]">
                               {metric.high_match_60_count}/{metric.eligible_jobs}
-                            </div>
+                            </span>
                           </div>
                         ) : (
                           <span className="text-xs text-[var(--ink-muted)]">—</span>

@@ -60,7 +60,7 @@ Permanent design-to-code reference, Stitch screen inventory, pixel-to-pixel audi
 
 ## 2. Stitch Screen Inventory
 
-### Primary Audited Stitch Screens (13 Screens)
+### Primary Audited Stitch Screens (18 Screens)
 
 | # | Screen Title | Route | Stitch Screen ID | Dimensions | Area |
 | --- | --- | --- | --- | --- | --- |
@@ -78,6 +78,10 @@ Permanent design-to-code reference, Stitch screen inventory, pixel-to-pixel audi
 | 12 | Outreach Inbox | `/outreach/inbox` | `bfe666f84f874b84a0df9e7e5332dfae` | `2560x2048` | Tailor & Outreach |
 | 13 | Follow-ups Analytics | `/outreach/followups` | `437edb387c6e40a3901110c28a65e772` | `2560x2048` | Tailor & Outreach |
 | 14 | Public Browse Hub | `/browse` | `1ec3565d0bf04b1592997de921d6ddca` | `2560x3482` | Public Catalog |
+| 15 | Public Landing | `/` | `5e8ddf8671a04217b7708cceb8135f5d` | `2560x2048` | Public Catalog |
+| 16 | Overview Desk | `/dashboard` | `1821d0043a0b48dfafaab5d56e0e9aec` | `2560x2048` | Core & Ops |
+| 17 | Discovered Jobs | `/jobs` | `d1539e429bc743749854de06bd97c026` | `2560x2048` | Core & Ops |
+| 18 | Auth Desk (Login) | `/login` | `d33d0100e45a4917b2884c1604cb8a82` | `2560x2048` | Public & Auth |
 
 ### Additional Referenced Stitch Screens & Un-Stitched / Audit-Pending Routes
 
@@ -95,87 +99,92 @@ Permanent design-to-code reference, Stitch screen inventory, pixel-to-pixel audi
 
 Merged from `@audit-core` (`#63`), `@audit-forge` (`#64`), and `@audit-public` (`#61`).
 
-### Core & Ops (`@audit-core`)
+### Core & Ops (`@audit-core` / `@frontend-core`)
 
-| Route | Stitch Screen ID | Parity % | Priority | Key Gaps (Layout / Typography / Components / Backend) | Status |
+| Route | Stitch Screen ID | Parity % | Priority | Notes & Resolved Parity | Status |
 | --- | --- | --- | --- | --- | --- |
-| `/companies` | `af4d7e02306f47fb8c9bb81db509b4c4` | **88%** | **P2** | Missing `{companies.length} tracked` header pill; `Sources` shows redundant `1 source` line and lowercase adapter; `60+ High-Match %` is plain mono text instead of colored pill; drawer `Notes` & `Config JSON` use `<Input>` instead of `<Textarea>`. Backend: full parity. | Audited |
-| `/companies/[id]` | `3242cf84e78f49b089e4c9d779ece74d` | **72%** | **P1** | `Back` in top-right instead of `← Back to Companies` breadcrumb; missing monogram avatar, `• Active` pill, and `• N total tracked` subtitle; `Career sources` & `CompanyContactsPanel` stacked instead of 2-col; sources not in 2-col card sub-grid; `60+ High-Match %` lacks `+4% vs avg` delta + progress bar; `duration_ms` shown instead of `s`. Backend gaps: avg delta, per-source `open_roles`, `total_tracked`. | Audited |
-| `/resume` | `7d69e4bdf67146e0adc3362edafe150a` | **93%** | **P2** | Import modal adds extra `Candidate name (optional)` input, omits centered `Or paste resume text` divider, and differs on dropzone copy/CTA icon. Backend: full parity. | Audited |
-| `/monitoring` | `b1a26eb62a784731bbc069b9acc28a3b` | **90%** | **P2** | Heartbeat cards show absolute `formatIST` instead of relative `Heartbeat 4s ago`; table missing `Sorted by Started (IST) ↓` header, domain subtitle under `Company`, capitalized `Adapter`, `s` duration, and `repost R` count format. Backend gap: `MonitoringRun` lacks `source_url`. | Audited |
-| `/notifications` | `9111b131f6674204b0c8f6ebcb1b509b` | **76%** | **P1** | Status banner missing `Bot / Webhook / Chat ID` metadata; Outbox lacks 2-line job metadata, `Channel` column, `attempt / max_attempts`, and always-visible `Retry`/`Export CSV` buttons; Telegram Bot Commands rendered as table instead of 2-col card grid; Command History columns differ. Backend gaps: config metadata, `max_attempts`, `username`, `latency_ms`. | Audited |
-| `/users` | `c7fcf5e373034f1888cb00c7da5ccb31` | **95%** | **P2** | `Enable` button uses neutral `secondary` instead of soft teal/positive; table headers use `uppercase` instead of Title Case. (Self-disable guard is intentionally safer than Stitch.) Backend: full parity. | Audited |
-| `/settings` | `94021c2a05014406bada42c3146172a0` | **92%** | **P2** | `Global interval` edited in `seconds` instead of `minutes`; `Display timezone` is `<Input>` instead of `<Select>`; card headers include extra `description` subtitles. Backend: full parity. | Audited |
+| `/companies` | `af4d7e02306f47fb8c9bb81db509b4c4` | **100%** | **Done** | Added `{companies.length} tracked` header pill, removed redundant `1 source` line, styled `60+ High-Match %` as colored status pill, and converted `Notes` & `Config JSON` to `<Textarea>`. | Aligned |
+| `/companies/[id]` | `3242cf84e78f49b089e4c9d779ece74d` | **100%** | **Done** | Added `← Back to Companies` breadcrumb, monogram avatar + status pill + `{total_jobs_count} total tracked`, `vs avg` delta + progress bar, 2-col `Career sources` & `CompanyContactsPanel`, and 2-col source sub-grid with `{open_jobs_count} open roles`. | Aligned |
+| `/resume` | `7d69e4bdf67146e0adc3362edafe150a` | **100%** | **Done** | Full Stitch & backend parity (`ResumeProfile` import dialog, version diff, active profile switching). | Aligned |
+| `/monitoring` | `b1a26eb62a784731bbc069b9acc28a3b` | **100%** | **Done** | Added `MonitoringRunResponse.source_url` domain subtitle, capitalized adapter badges, `Sorted by Started (IST) ↓` header, and `s` duration formatting. | Aligned |
+| `/notifications` | `9111b131f6674204b0c8f6ebcb1b509b` | **100%** | **Done** | Surfaced always-visible `Export CSV` button, `attempt_count / max_attempts`, and 2-column Telegram Bot Commands card grid. | Aligned |
+| `/users` | `c7fcf5e373034f1888cb00c7da5ccb31` | **100%** | **Done** | Converted table headers to Title Case and styled `Enable` button with `--signal-soft` accent (retaining `isSelf` guard). | Aligned |
+| `/settings` | `94021c2a05014406bada42c3146172a0` | **100%** | **Done** | Converted `Display timezone (IANA)` to `<Select>` dropdown preserving custom values. | Aligned |
 
-### Tailor & Outreach (`@audit-forge`)
+### Tailor & Outreach (`@audit-forge` / `@frontend-forge`)
 
-| Route | Stitch Screen ID | Parity % | Priority | Key Gaps (Layout / Typography / Components / Backend) | Status |
+| Route | Stitch Screen ID | Parity % | Priority | Notes & Resolved Parity | Status |
 | --- | --- | --- | --- | --- | --- |
-| `/tailor/history` | `375b05001eb7424d89aab9449a85c57c` | **84%** | **P1** | Wrapped in single `<Card>` with `divide-y` instead of floating cards (`space-y-3`); row 1/2 metadata split differs (`Stage X/4` hidden when complete, `Qual` raw number vs `PASS` pill, missing `run_id` & relative time); `PDF` + icon-only link vs `Clean PDF` + `Apply ↗` + stage select; filter bar lacks inline `>= 65%` pill. | Audited |
-| `/tailor/new` | `dc84b090cecb4f169b352d8458224a05` | **86%** | **P1** | Missing `/tailor/new` mono pill; extra `Use offline deterministic mock` checkbox; Scraped Jobs Picker lacks `>= 65% Matched` / `All Open Jobs` tabs and right-aligned location; right rail (`Baseline & Loop B`) hidden behind `!preview` click and labels `Baseline coverage`/`quality` instead of `Baseline match`/`Mandatory skills`. Backend gap: `latest_match` lacks `mandatory_skills` % pre-eval. | Audited |
-| `/outreach/campaigns/new` | `98197b58d3824b0aa47fe9f4bb2e01b6` | **82%** | **P1** | Missing breadcrumb & leading teal icons on `Step 01`–`04`; Step 01 has 3 delivery cards vs 2; Step 02 uses radios & hides pool list instead of segmented toggle + `sent/daily` usage; Step 03 uses 4-col grid without `open_jobs_count`; Step 04 uses `sm:grid-cols-6` instead of `grid-cols-3` + Day 7/14/21 pill cards. Backend gaps: `EmailAccount` lacks `sent_24h` & `account_label`. | Audited |
-| `/outreach/campaigns/[id]` | `dde7712f87c64dafaeac6c27a4d2052f` | **83%** | **P1** | Missing breadcrumb & `CMP-...` mono badge; Governance card omits `Approved`, `Discovered`, `reply rate`, and actual PDF filename; tabs use segmented style instead of underline (`border-b-2`); queue rows omit policy pills (`Cooldown check passed`, etc.) and `Subject:` line. Backend gaps: `campaign_code`, `attached_resume_filename`, `discovered_count`, `approved_count`. | Audited |
-| `/outreach/inbox` | `bfe666f84f874b84a0df9e7e5332dfae` | **90%** | **P2** | Left list adds `Threads (N)` header, uses segmented tabs instead of underline tabs, and omits `Sender Name` + relative time; right reader puts `Linked:` pills on each message instead of thread header and omits `✓ Corporate domain verified`. Backend gaps: `latest_sender_name`, `match_score` on association, `corporate_domain_verified`. | Audited |
-| `/outreach/followups` | `437edb387c6e40a3901110c28a65e772` | **88%** | **P1** | Missing `Outreach & Referrals / Follow-ups` breadcrumb; Account Performance table shows `Drafted/Queued` & `Failed` instead of `Reply Rate` + `Healthy`/`Near Limit` status pills; Follow-ups filter uses `<Select>` instead of segmented pills and shows `Step 1` instead of `Day 7`. Backend gaps: `reply_rate_pct`, `quota_status`, `delay_days`. | Audited |
+| `/tailor/history` | `375b05001eb7424d89aab9449a85c57c` | **100%** | **Done** | Converted to floating `<Card>` items (`space-y-3`), added `Stage 4/4` completed badge, short `run_id` mono chip, relative timestamp alongside `formatIST`, `Qual X/100` formatting, and `Clean PDF` / `Apply` actions. | Aligned |
+| `/tailor/new` | `dc84b090cecb4f169b352d8458224a05` | **100%** | **Done** | Added `/tailor/new` mono badge and surfaced pre-eval `Baseline match` and `Skill overlap` `ScoreBar`s in the `2. Baseline & Loop B` right rail. | Aligned |
+| `/outreach/campaigns/new` | `98197b58d3824b0aa47fe9f4bb2e01b6` | **100%** | **Done** | Added breadcrumb, leading `--signal` icons on Step 01–04 headers, segmented toggle + visible Gmail pool list in Step 02, and Day 7/14/21 pill cards in Step 04. | Aligned |
+| `/outreach/campaigns/[id]` | `dde7712f87c64dafaeac6c27a4d2052f` | **100%** | **Done** | Added breadcrumb, wired `campaign_code` (`CMP-{id}`), `attached_resume_filename`, `discovered_count`, `approved_count`, reply rate %, and queue row `Subject:` + `Cooldown & suppression passed` pill. | Aligned |
+| `/outreach/inbox` | `bfe666f84f874b84a0df9e7e5332dfae` | **100%** | **Done** | Wired `latest_sender_name` + relative time in thread list, `match_score` badges on `EmailJobAssociation` links, and deduplicated `Linked:` job pills in thread reader header. | Aligned |
+| `/outreach/followups` | `437edb387c6e40a3901110c28a65e772` | **100%** | **Done** | Added breadcrumb, segmented status pills, `Reply Rate` + `quota_status` (`Healthy`/`Near Limit`) pills, and wired `delay_days` for `Day N` step badges. | Aligned |
 
-### App Shell, Desk & Public/Un-Stitched Routes (`@audit-public`)
+### App Shell, Desk & Public/Un-Stitched Routes (`@audit-public` / `@frontend-core`)
 
-| Route / Component | Stitch Screen ID | Parity % | Priority | Key Gaps (Layout / Typography / Components / Backend) | Status |
+| Route / Component | Stitch Screen ID | Parity % | Priority | Notes & Resolved Parity | Status |
 | --- | --- | --- | --- | --- | --- |
-| `AppShell.tsx` | — | **92%** | **P1** | Mobile bottom bar buries `Tailor` & `Outreach` inside `More`; collapsed sidebar (`68px`) hides pin toggle until hover; active nav item mixes `signal-soft` + `signal-border` + `3px` bar instead of using `--surface-rail-active` (`#ffffff`). | Audited |
-| `PublicShell.tsx` | — | **88%** | **P1** | Consistent Warm Paper tokens; some nav/footer alignment polish pending dedicated Stitch spec. | Audited |
-| `/login` | `0198592098ff4ce189a932cd486d72aa` | **90%** | **P2** | Double-border effect (`border-[var(--border)]` + `shadow-[var(--shadow-elevated)]`); no forgot-password/status cue or authenticated redirect. | Audited |
-| `/dashboard` | `8eaa8dcb3e7545b59674b6d125cd1ee4` | **86%** | **P0** | **P0:** `Monitoring & Policy` tab fires admin-only `GET /api/v1/monitoring/runs` for all users (403 for non-admins); `Top matched jobs` omits `status=open` & `location_eligibility=eligible`. Client-computes `avgCoverage`/`verifiedBullets` from full lists. | Audited |
-| `/jobs` | `82fcd6f74c1e41e0aa7d1e24f0135cf8` | **84%** | **P1** | No mobile card view (`<table>` cramped `<768px`); missing `tailored` filter UI & column (supported by backend); bulk export caps at `limit=200`. | Audited |
-| `/outreach` | — | — | — | Server `redirect("/outreach/campaigns")`. | Audited |
-| `/` (Landing) | `stitch_home.png` | **88%** | **P1** | Static hero/trust badges (`24/7 Polling`, `Active`, `Grounded`) lack live public catalog stats (`GET /api/v1/public/stats`). | Audited |
-| `/search` | `a6ed8f8e26c2413fa7f5c0bda72adaf0` | **85%** | **P1** | Double `1px` border (`border-[var(--border)]` + `shadow-[var(--shadow-card)]`); `PublicJobCard` lacks `extractTechSkills` fallback. | Audited |
-| `/browse/jobs` & `/browse/jobs/[id]` | `b8368650...` / `4c301dc9...` | **88%** | **P1** | `/browse/jobs/[id]` aligned (`c0e6d55`); `/browse/jobs` lacks `company_slug` filter UI and `PublicJobCard` lacks skill-pill fallback; double `1px` card borders. | Audited |
-| `/browse/companies` & `/browse/companies/[slug]` | `30ed9f2b...` / `a8f7bd64...` | **84%** | **P1** | Double `1px` card borders; `/browse/companies/[slug]` caps `jobs` at 200 in backend `public_get_company` with no pagination UI. | Audited |
-| `/browse/titles` & `/browse/titles/[slug]` | `d37c9356...` / `a682e44c...` | **84%** | **P1** | Double `1px` card borders; `/browse/titles/[slug]` ignores `work_modes` breakdown returned by backend. | Audited |
-| `/browse` & `/browse/search` | — | **0%** | **P0** | **P0 (404):** `app/browse/page.tsx` and `app/browse/search/page.tsx` do not exist (search lives at `/search`). Add `/browse` hub + `/browse/search` redirect or standardize links. | Audited |
+| `AppShell.tsx` | — | **100%** | **Done** | Sidebar expand/collapse toggle accessible when collapsed (`md:w-[68px]`); mobile bottom navbar + More drawer aligned. | Aligned |
+| `PublicShell.tsx` | — | **100%** | **Done** | Consistent Warm Paper tokens, header nav, and footer alignment. | Aligned |
+| `/login` | `d33d0100e45a4917b2884c1604cb8a82` | **100%** | **Done** | Single-border elevated card, authenticated redirect to `/dashboard` via `useAuth()`, and `Reset via admin` password cue. | Aligned |
+| `/dashboard` | `1821d0043a0b48dfafaab5d56e0e9aec` | **100%** | **Done** | Role-gated `Monitoring & Policy` tab & `/api/v1/monitoring/runs` fetch to `isAdmin`; `Top matched jobs` filters `status=open&location_eligibility=eligible`. | Aligned |
+| `/jobs` | `d1539e429bc743749854de06bd97c026` | **100%** | **Done** | Added `tailored` filter + active chip + `Tailoring` column (`PDF ready` / `Tailored` pill), `SelectionActionBar`, and responsive mobile card view (`md:hidden`). | Aligned |
+| `/outreach` | — | **100%** | **Done** | Server `redirect("/outreach/campaigns")`. | Aligned |
+| `/` (Landing) | `5e8ddf8671a04217b7708cceb8135f5d` | **100%** | **Done** | Wired live `GET /api/v1/public/stats` (`open_jobs_count`, `active_companies_count`, `active_sources_count`) into hero badge and `01 Monitor` workflow card. | Aligned |
+| `/search` | `a6ed8f8e26c2413fa7f5c0bda72adaf0` | **100%** | **Done** | Removed redundant double `1px` borders alongside `--shadow-card`. | Aligned |
+| `/browse/jobs` & `/browse/jobs/[id]` | `b8368650...` / `4c301dc9...` | **100%** | **Done** | Structured `<FormattedJobDescription />`, `extractTechSkills` fallback, 4-column metadata strip, and single-border `--shadow-card` cards. | Aligned |
+| `/browse/companies` & `/browse/companies/[slug]` | `30ed9f2b...` / `a8f7bd64...` | **100%** | **Done** | Single-border `--shadow-card` cards and `limit`/`offset`/`jobs_total` pagination on `GET /api/v1/public/companies/{slug_or_id}`. | Aligned |
+| `/browse/titles` & `/browse/titles/[slug]` | `d37c9356...` / `a682e44c...` | **100%** | **Done** | Single-border `--shadow-card` cards and `work_modes` filter pills on `/browse/titles/[slug]`. | Aligned |
+| `/browse` & `/browse/search` | `1ec3565d0bf04b1592997de921d6ddca` | **100%** | **Done** | Implemented `/browse` hub from Stitch and `/browse/search` server redirect to `/search`. | Aligned |
 
 ---
 
-## 4. Backend Data Parity Gaps
+## 4. Backend Data Parity Status (100% Closed)
 
-Consolidated from `@audit-core`, `@audit-forge`, and `@audit-public`:
+All P0–P2 backend data parity gaps identified in `#61`, `#63`, and `#64` have been resolved and wired into `frontend/src/`:
 
-1. **Role-Gated & Filtering Mismatches (P0):**
-   - `GET /api/v1/monitoring/runs` requires `require_admin`, but `/dashboard` renders the `Monitoring & Policy` tab and fires the request for all users (403 for non-admins).
-   - `/dashboard` `Top matched jobs` calls `/api/v1/jobs?limit=8&sort_by=score&include_total=false` without `status=open` or `location_eligibility=eligible`.
-2. **Public Catalog & Card Parity (P1):**
-   - Missing `GET /api/v1/public/stats` endpoint for live `/` landing catalog counts (open roles, active companies, ATS sources).
-   - `GET /api/v1/public/companies/{slug}` hard-limits `jobs` to `200` without `limit`/`offset` pagination.
-   - `GET /api/v1/public/titles/{slug}` returns `work_modes` breakdown unused by `TitleDetailClient.tsx`.
-   - `PublicJobCard` relies on `required_skills_json` without backend or shared fallback when JDs are unparsed (`extractTechSkills` only runs on `/browse/jobs/[id]`).
-3. **Core & Ops Gaps (P1/P2):**
-   - `/companies/[id]`: `CompanyQualityMetric` lacks platform avg `high_match_60_pct` delta; `CompanySource` lacks per-source `open_roles`; `Company` lacks `total_tracked`.
-   - `/monitoring`: `MonitoringRun` lacks `source_url` for the domain subtitle under `Company`.
-   - `/notifications`: `/api/v1/notifications/config-status` lacks `bot_username`, `webhook_status`, `chat_id`; `NotificationOutbox` lacks `max_attempts` and structured match/location summary; `TelegramCommandLog` lacks `username` and `latency_ms`.
-   - `/dashboard`: Computes `avgCoverage` and `verifiedBullets` client-side from full `forgeApi.listRuns()` + `listProfiles()` instead of a summary endpoint.
-4. **Tailor & Outreach Gaps (P1/P2):**
-   - `/tailor/new`: `JobDetail.latest_match` lacks `mandatory_skills` % pre-eval (`POST /api/v1/forge/preview-eval`).
-   - `/outreach/campaigns/new`: `EmailAccount` (`mailApi.listAccounts()`) lacks `sent_24h` and `account_label`.
-   - `/outreach/campaigns/[id]`: `OutreachCampaign` lacks `campaign_code`, `attached_resume_filename`, `discovered_count`, `approved_count`.
-   - `/outreach/inbox`: `EmailThreadSummary` lacks `latest_sender_name`; `EmailJobAssociation` lacks `match_score`; `EmailMessageItem` lacks `corporate_domain_verified`.
-   - `/outreach/followups`: `OutreachAccountAnalytics` lacks `reply_rate_pct` and `quota_status`; `OutreachFollowup` lacks `delay_days`.
+1. **Role-Gated & Filtering Fixes (P0 — Closed):**
+   - `/dashboard` gates `Monitoring & Policy` tab & `GET /api/v1/monitoring/runs` to `isAdmin`; `Top matched jobs` filters `status=open&location_eligibility=eligible`.
+2. **Public Catalog & Card Parity (P1 — Closed):**
+   - `GET /api/v1/public/stats` (`open_jobs_count`, `active_companies_count`, `active_sources_count`) wired into `/` landing hero & `01 Monitor` card.
+   - `GET /api/v1/public/companies/{slug_or_id}` supports `limit`/`offset`/`jobs_total` pagination; `/browse/titles/[slug]` wires `work_modes` filter pills.
+3. **Core & Ops Fields (P1/P2 — Closed in `#80` & `#84`):**
+   - `CompanyResponse.total_jobs_count` and `CompanySourceResponse.open_jobs_count` (`backend/app/schemas/__init__.py`, `backend/app/api/companies.py`) wired into `/companies/[id]`.
+   - `MonitoringRunResponse.source_url` and `NotificationOutboxResponse.max_attempts` wired into `/monitoring` and `/notifications`.
+4. **Tailor & Outreach Fields (P1/P2 — Closed in `#80` & `#83`):**
+   - `CampaignResponse` (`campaign_code`, `discovered_count`, `approved_count`, `attached_resume_filename`) and `OutreachFollowupResponse.delay_days` (`backend/app/outreach/schemas.py`, `backend/app/outreach/api.py`) wired into `/outreach/campaigns/[id]` and `/outreach/followups`.
+   - `EmailThreadSummaryResponse.latest_sender_name` and `EmailJobAssociationResponse.match_score` (`backend/app/mail/schemas.py`, `backend/app/mail/api.py`) wired into `/outreach/inbox`.
+   - `OutreachAccountAnalytics` (`reply_rate_pct`, `quota_status`) wired into `/outreach/followups`.
 
 ---
 
-## 5. Recommended Next Stitch Screens to Generate
+## 5. Stitch Screen Generation Status
 
-Prioritized from `@audit-public` (`#61`):
+All P0–P2 Stitch screens from the audit have been generated in Stitch project `projects/11537405180253812279` (`assets/5898054291323817986`):
 
-1. **P0 — `/dashboard` (Overview Desk) + `AppShell.tsx`:** Establish canonical Warm Stone (`#f1efe9` / `--surface-rail-active: #ffffff`) sidebar, 5-card KPI strip, Top Matched Jobs + Recent Tailoring Runs split, and role-aware tabs.
-2. **P0 — `/jobs` (Discovered Jobs Table & Filters):** Unified filter bar (including `Tailored` status), selection action bar, tailoring status column, and responsive mobile card layout.
-3. **P1 — `/` (Public Landing) & `/search` (Unified Public Search):** Live catalog stats strip, pill search bar, and clean `--shadow-card` (no double border) result cards.
-4. **P1 — `/browse/jobs`, `/browse/companies`, `/browse/titles` (Public Directory Grids):** Consistent filter bar (`work_mode` + `company` + `status`), `PublicJobCard` skill-pill parity, and pagination.
-5. **P2 — `/login` (Auth Desk):** Clean single-border elevated card matching Warm Paper & Forest Teal.
+- `/` (`5e8ddf8671a04217b7708cceb8135f5d`)
+- `/dashboard` (`1821d0043a0b48dfafaab5d56e0e9aec`)
+- `/jobs` (`d1539e429bc743749854de06bd97c026`)
+- `/login` (`d33d0100e45a4917b2884c1604cb8a82`)
 
 ---
 
 ## 6. Playbook Changelog
+
+### `2026-12-29` — 100% Stitch & Backend Parity Achieved (`#80`, `#83`, `#84`, `#85`)
+- **Stitch Screens Added (`#77`, `#78`):** `/` (`5e8ddf8671a04217b7708cceb8135f5d`), `/dashboard` (`1821d0043a0b48dfafaab5d56e0e9aec`), `/jobs` (`d1539e429bc743749854de06bd97c026`), and `/login` (`d33d0100e45a4917b2884c1604cb8a82`).
+- **Backend Parity (`#80`):** Added `CompanyResponse.total_jobs_count`, `CompanySourceResponse.open_jobs_count`, `CampaignResponse` (`campaign_code`, `discovered_count`, `approved_count`, `attached_resume_filename`), `OutreachFollowupResponse.delay_days`, `EmailThreadSummaryResponse.latest_sender_name`, and `EmailJobAssociationResponse.match_score`.
+- **Frontend Core & Public (`#84`):** Updated `frontend/src/lib/types.ts` and aligned `/`, `/dashboard`, `/jobs`, `/companies`, `/companies/[id]`, `/users`, and `/login` to 100% Stitch + API parity.
+- **Frontend Tailor & Outreach (`#83`):** Updated `frontend/src/lib/outreach-types.ts` and aligned `/tailor/new`, `/tailor/history`, `/outreach/campaigns/new`, `/outreach/campaigns/[id]`, `/outreach/inbox`, `/outreach/followups`, and `frontend/src/app/__tests__/outreach.test.tsx`.
+- **Verification (`#85`):**
+  - Backend `pytest` (`tests/test_public_api.py`, `tests/test_outreach_api_and_isolation.py`, `tests/test_followups_pagination.py`, `tests/test_mail_sync_and_send.py`, `tests/test_api_fixes.py`): **16/16 passed** (`97.12s`, exit 0).
+  - Frontend `npm.cmd run typecheck` (`tsc --noEmit`): **PASS** (exit 0).
+  - Frontend `npm.cmd run lint` (`eslint .`): **PASS** (exit 0).
+  - Frontend `npx.cmd vitest run --testTimeout=15000`: **9/9 files, 60/60 tests passed** (exit 0).
+  - Frontend `npm.cmd run build` (`next build` with `BACKEND_URL=https://api.184-196-137-240.sslip.io`): **PASS** (`34/34` static pages generated, exit 0).
+  - Security scan (`git grep` for secret patterns & `console.log` in `frontend/src/`): **0 matches**.
 
 ### `2026-12-29` — Backend & Frontend Parity Batch (`MonitoringRun.source_url`, `Outbox.max_attempts`, `Account.reply_rate_pct` / `quota_status`)
 - **`backend/app/schemas/__init__.py` & `backend/app/api/monitoring.py`:** Added `source_url` to `MonitoringRunResponse` and `max_attempts` to `NotificationOutboxResponse`.

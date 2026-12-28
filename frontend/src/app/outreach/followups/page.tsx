@@ -128,6 +128,14 @@ export default function FollowupsAnalyticsPage() {
     >
       {banner && <StatusBanner tone={banner.tone} className="mb-5">{banner.text}</StatusBanner>}
 
+      <nav aria-label="Breadcrumb" className="mb-4 flex items-center gap-1.5 text-xs text-[var(--ink-muted)]">
+        <Link href="/outreach/campaigns" className="hover:text-[var(--signal)] transition-colors">
+          Outreach &amp; Referrals
+        </Link>
+        <span aria-hidden="true">/</span>
+        <span className="font-medium text-[var(--ink)]">Follow-ups</span>
+      </nav>
+
       <OutreachSignalStrip
         loading={loading && !analytics}
         headerLeft={
@@ -472,7 +480,7 @@ export default function FollowupsAnalyticsPage() {
                         </td>
                         <td className="px-4 py-3 font-mono text-xs tabular-nums">
                           <span className="px-2 py-0.5 rounded bg-[var(--surface-subtle)] text-[var(--ink-secondary)]">
-                            Step {f.sequence_step} · Day {f.sequence_step === 1 ? 7 : f.sequence_step === 2 ? 14 : 21}
+                            Step {f.sequence_step} · Day {f.delay_days ?? (f.sequence_step === 1 ? 7 : f.sequence_step === 2 ? 14 : 21)}
                           </span>
                         </td>
                         <td className="px-4 py-3 font-mono text-xs text-[var(--ink-muted)] tabular-nums">

@@ -49,6 +49,7 @@ export interface EmailJobAssociation {
   confidence: number;
   match_reason: string;
   review_status: string;
+  match_score?: number | null;
   email_subject?: string | null;
   from_email?: string | null;
   sent_at?: string | null;
@@ -96,6 +97,7 @@ export interface EmailThreadSummary {
   message_count: number;
   latest_direction: string | null;
   latest_from_email: string | null;
+  latest_sender_name?: string | null;
   email_category: string | null;
   folders?: string[];
   participants: string[];
@@ -208,6 +210,7 @@ export type OutreachSendingMode =
 
 export interface OutreachCampaign {
   id: number;
+  campaign_code?: string;
   owner_id: number;
   name: string;
   campaign_type: OutreachCampaignType;
@@ -219,6 +222,7 @@ export interface OutreachCampaign {
   sender_email_account_ids?: number[];
   sender_account_emails?: string[];
   resume_profile_id: number | null;
+  attached_resume_filename?: string | null;
   attach_tailored_pdf: boolean;
   timezone: string;
   minimum_match_score: number;
@@ -242,6 +246,8 @@ export interface OutreachCampaign {
   company_ids: number[];
   company_names: string[];
   recipient_count: number;
+  discovered_count?: number;
+  approved_count?: number;
   pending_approval_count: number;
   sent_count: number;
   replied_count: number;
@@ -348,6 +354,7 @@ export interface OutreachFollowup {
   recipient_email: string;
   recipient_name: string;
   sequence_step: number;
+  delay_days?: number;
   due_at: string;
   status: string;
   stop_reason: string | null;

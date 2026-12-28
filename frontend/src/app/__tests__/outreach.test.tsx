@@ -319,7 +319,10 @@ describe("Outreach UI workflows", () => {
 
     expect(await screen.findByText(/To: Arjun/i)).toBeInTheDocument();
     expect(
-      screen.queryByText("Referral inquiry: Staff Systems Engineer at Nvidia")
+      screen.getByText("Referral inquiry: Staff Systems Engineer at Nvidia")
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText("Hi Arjun, would appreciate your referral consideration.")
     ).not.toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: /Preview email to Arjun/i }));
@@ -753,7 +756,7 @@ describe("Outreach UI workflows", () => {
     render(<NewCampaignPage />);
     expect(await screen.findByText(/All active Gmails \(2 auto-balanced/i)).toBeInTheDocument();
 
-    await user.click(screen.getByLabelText(/Choose specific Gmail accounts/i));
+    await user.click(screen.getByRole("button", { name: /Choose specific accounts/i }));
     expect(await screen.findByText("pool2@gmail.com")).toBeInTheDocument();
 
     await user.type(screen.getByLabelText(/Filter companies by name/i), "Stripe");

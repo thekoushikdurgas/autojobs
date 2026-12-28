@@ -3,19 +3,27 @@
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ArrowLeft, Eye, EyeOff, Lock } from "lucide-react";
 import { toast } from "sonner";
 import { Button, FieldLabel, Input, StatusBanner } from "@/components/ui/primitives";
 import { ApiError, apiFetch } from "@/lib/api";
+import { useAuth } from "@/lib/auth";
 
 export default function LoginPage() {
   const router = useRouter();
+  const { user, loading: authLoading } = useAuth();
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    if (!authLoading && user) {
+      router.replace("/dashboard");
+    }
+  }, [authLoading, user, router]);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -91,7 +99,15 @@ export default function LoginPage() {
             </div>
 
             <div>
-              <FieldLabel htmlFor="login-password">Password</FieldLabel>
+              <div className="flex items-center justify-between gap-2">
+                <FieldLabel htmlFor="login-password">Password</FieldLabel>
+                <span
+                  className="text-[11px] text-[var(--ink-muted)]"
+                  title="Contact your workspace administrator to reset your password"
+                >
+                  Reset via admin
+                </span>
+              </div>
               <div className="relative">
                 <Input
                   id="login-password"

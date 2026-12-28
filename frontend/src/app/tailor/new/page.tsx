@@ -778,20 +778,42 @@ function NewTailoringInner() {
             />
             <div className="p-5 space-y-4">
               {!preview ? (
-                <p className="text-xs text-[var(--ink-muted)] leading-relaxed">
-                  Click <strong>Preview eval &amp; Loop B</strong> to inspect baseline coverage,
-                  3-bucket skill gaps, and optional clarification questions — or click{" "}
-                  <strong>Generate tailored resume</strong> to run immediately.
-                </p>
+                <div className="space-y-4">
+                  {selectedJobDetail?.latest_match ? (
+                    <div className="space-y-3">
+                      <ScoreBar
+                        label="Baseline match"
+                        value={selectedJobDetail.latest_match.total_score}
+                      />
+                      {(() => {
+                        const matched = selectedJobDetail.latest_match.matched_skills_json.length;
+                        const missing = selectedJobDetail.latest_match.missing_skills_json.length;
+                        const total = matched + missing;
+                        const skillPct = total > 0 ? Math.round((matched / total) * 100) : 0;
+                        return total > 0 ? (
+                          <ScoreBar
+                            label={`Skill overlap (${matched}/${total})`}
+                            value={skillPct}
+                          />
+                        ) : null;
+                      })()}
+                    </div>
+                  ) : null}
+                  <p className="text-xs text-[var(--ink-muted)] leading-relaxed">
+                    Click <strong>Preview eval &amp; Loop B</strong> to inspect baseline coverage,
+                    3-bucket skill gaps, and optional clarification questions — or click{" "}
+                    <strong>Generate tailored resume</strong> to run immediately.
+                  </p>
+                </div>
               ) : (
                 <>
                   <div className="space-y-2.5">
                     <ScoreBar
-                      label="Baseline coverage"
+                      label="Baseline match (coverage)"
                       value={preview.baseline_score.requirement_coverage.overall}
                     />
                     <ScoreBar
-                      label="Baseline quality"
+                      label="Resume quality"
                       value={preview.baseline_score.resume_quality.score}
                     />
                   </div>

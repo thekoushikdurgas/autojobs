@@ -148,6 +148,7 @@ export default function CompanyDetailPage() {
   const router = useRouter();
   const [company, setCompany] = useState<Company | null>(null);
   const [qualityMetric, setQualityMetric] = useState<CompanyQualityMetric | null>(null);
+  const [avgHighMatchPct, setAvgHighMatchPct] = useState<number | null>(null);
   const [runs, setRuns] = useState<MonitoringRun[]>([]);
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState<string | null>(null);
@@ -221,6 +222,13 @@ export default function CompanyDetailPage() {
       if (metricsRes.status === "fulfilled") {
         const match = metricsRes.value.find((m) => m.company_id === Number(id)) ?? null;
         setQualityMetric(match);
+        const withEligible = metricsRes.value.filter((m) => m.eligible_jobs > 0);
+        if (withEligible.length > 0) {
+          const totalPct = withEligible.reduce((acc, m) => acc + m.high_match_60_pct, 0);
+          setAvgHighMatchPct(totalPct / withEligible.length);
+        } else {
+          setAvgHighMatchPct(null);
+        }
       }
     } finally {
       setLoading(false);
@@ -487,39 +495,33 @@ export default function CompanyDetailPage() {
       title={company ? company.name : "Company details"}
       subtitle={company?.careers_url}
       actions={
-        <>
-          <Link href="/companies" className={buttonClasses("secondary", "sm")}>
-            <ArrowLeft className="w-3.5 h-3.5" />
-            Back
-          </Link>
-          {company && (
-            <>
-              <Link
-                href={`/jobs?company_id=${company.id}`}
-                className={buttonClasses("secondary", "sm")}
-              >
-                <Briefcase className="w-3.5 h-3.5" />
-                View jobs
-              </Link>
-              {isAdmin && (
-                <>
-                  <Button variant="secondary" size="sm" onClick={() => setEditing((v) => !v)}>
-                    {editing ? <X className="w-3.5 h-3.5" /> : <Pencil className="w-3.5 h-3.5" />}
-                    {editing ? "Close edit" : "Edit"}
-                  </Button>
-                  <Button variant="primary" size="sm" onClick={handleCheckNow}>
-                    <RefreshCw className="w-3.5 h-3.5" />
-                    Check now
-                  </Button>
-                  <Button variant="danger" size="sm" onClick={() => setConfirmDeleteOpen(true)}>
-                    <Trash2 className="w-3.5 h-3.5" />
-                    Delete
-                  </Button>
-                </>
-              )}
-            </>
-          )}
-        </>
+        company ? (
+          <>
+            <Link
+              href={`/jobs?company_id=${company.id}`}
+              className={buttonClasses("secondary", "sm")}
+            >
+              <Briefcase className="w-3.5 h-3.5" />
+              View jobs
+            </Link>
+            {isAdmin && (
+              <>
+                <Button variant="secondary" size="sm" onClick={() => setEditing((v) => !v)}>
+                  {editing ? <X className="w-3.5 h-3.5" /> : <Pencil className="w-3.5 h-3.5" />}
+                  {editing ? "Close edit" : "Edit"}
+                </Button>
+                <Button variant="primary" size="sm" onClick={handleCheckNow}>
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  Check now
+                </Button>
+                <Button variant="danger" size="sm" onClick={() => setConfirmDeleteOpen(true)}>
+                  <Trash2 className="w-3.5 h-3.5" />
+                  Delete
+                </Button>
+              </>
+            )}
+          </>
+        ) : undefined
       }
     >
       {err && (
@@ -623,6 +625,40 @@ export default function CompanyDetailPage() {
               </Card>
             )}
 
+            {/* Company Identity Strip */}
+            <div className="flex flex-wrap items-center gap-3.5">
+              <div className="w-11 h-11 rounded-[var(--radius-md)] bg-[var(--signal-soft)] border border-[var(--signal-border)] text-[var(--signal-hover)] font-mono text-sm font-semibold flex items-center justify-center shrink-0">
+                {company.name.slice(0, 2).toUpperCase()}
+              </div>
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-base font-semibold text-[var(--ink)]">
+                    {company.name}
+                  </span>
+                  <StatusPill
+                    status={
+                      !company.is_enabled
+                        ? "paused"
+                        : company.sources.length === 0
+                          ? "default"
+                          : "active"
+                    }
+                    label={
+                      !company.is_enabled
+                        ? "Paused"
+                        : company.sources.length === 0
+                          ? "No source"
+                          : "Active"
+                    }
+                  />
+                </div>
+                <div className="text-xs text-[var(--ink-muted)] mt-0.5 tabular-nums">
+                  {company.sources.length} {company.sources.length === 1 ? "source" : "sources"} ·{" "}
+                  {(company.total_jobs_count ?? 0).toLocaleString()} total tracked
+                </div>
+              </div>
+            </div>
+
             {/* Company Quality Metrics & Summary */}
             <Card className="p-5 grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-5 md:gap-0 md:divide-x md:divide-[var(--border)] text-sm">
               <div className="md:pr-5">
@@ -652,17 +688,41 @@ export default function CompanyDetailPage() {
               </div>
               <div className="md:px-5">
                 <div className="text-xs font-medium text-[var(--ink-muted)]">60+ High-Match %</div>
-                <div className="text-2xl font-semibold text-[var(--ink)] tabular-nums tracking-tight mt-1.5">
-                  {qualityMetric
-                    ? qualityMetric.eligible_jobs > 0
-                      ? `${qualityMetric.high_match_60_pct.toFixed(1)}%`
-                      : "0%"
-                    : "—"}
+                <div className="flex items-baseline gap-2 mt-1.5">
+                  <div className="text-2xl font-semibold text-[var(--ink)] tabular-nums tracking-tight">
+                    {qualityMetric
+                      ? qualityMetric.eligible_jobs > 0
+                        ? `${qualityMetric.high_match_60_pct.toFixed(1)}%`
+                        : "0%"
+                      : "—"}
+                  </div>
+                  {qualityMetric && avgHighMatchPct != null && qualityMetric.eligible_jobs > 0 && (
+                    <span
+                      className={`font-mono text-[11px] font-medium tabular-nums ${
+                        qualityMetric.high_match_60_pct >= avgHighMatchPct
+                          ? "text-[var(--status-ok)]"
+                          : "text-[var(--ink-muted)]"
+                      }`}
+                    >
+                      {qualityMetric.high_match_60_pct >= avgHighMatchPct ? "+" : ""}
+                      {(qualityMetric.high_match_60_pct - avgHighMatchPct).toFixed(1)}% vs avg
+                    </span>
+                  )}
                 </div>
                 {qualityMetric && (
-                  <div className="text-xs text-[var(--ink-muted)] tabular-nums mt-1">
-                    {qualityMetric.high_match_60_count} / {qualityMetric.eligible_jobs} eligible
-                  </div>
+                  <>
+                    <div className="mt-2 h-1.5 w-full rounded-full bg-[var(--surface-subtle)] overflow-hidden">
+                      <div
+                        className="h-full rounded-full bg-[var(--signal)] transition-all"
+                        style={{
+                          width: `${Math.min(100, Math.max(0, qualityMetric.eligible_jobs > 0 ? qualityMetric.high_match_60_pct : 0))}%`,
+                        }}
+                      />
+                    </div>
+                    <div className="text-xs text-[var(--ink-muted)] tabular-nums mt-1.5">
+                      {qualityMetric.high_match_60_count} / {qualityMetric.eligible_jobs} eligible
+                    </div>
+                  </>
                 )}
               </div>
               <div className="md:px-5">
@@ -714,8 +774,9 @@ export default function CompanyDetailPage() {
               )}
             </Card>
 
-            {/* Career Sources Management */}
-            <Card className="overflow-hidden">
+            {/* Career Sources Management & Contacts (2-col) */}
+            <div className="grid grid-cols-1 xl:grid-cols-2 gap-6 items-start">
+              <Card className="overflow-hidden">
               <CardHeader
                 title={`Career sources (${company.sources.length})`}
                 description="All monitored career-page endpoints for this company"
@@ -949,14 +1010,15 @@ export default function CompanyDetailPage() {
                 </form>
               )}
 
-              <div className="p-5 space-y-4">
+              <div className="p-5">
                 {company.sources.length === 0 ? (
                   <EmptyState
                     title="No career sources configured"
                     description="Add a source manually or run Discover sources to detect ATS boards."
                   />
                 ) : (
-                  company.sources.map((src) => {
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {company.sources.map((src) => {
                     const effectiveSec = src.effective_interval_seconds ?? null;
                     const baseSec = src.poll_interval_seconds ?? src.base_interval_seconds ?? null;
                     const mult = src.backoff_multiplier ?? 1;
@@ -980,8 +1042,11 @@ export default function CompanyDetailPage() {
                         <div className="flex flex-wrap items-start justify-between gap-3">
                           <div className="min-w-0 flex-1">
                             <div className="flex flex-wrap items-center gap-2">
-                              <span className="font-mono font-semibold text-[var(--ink)]">
+                              <span className="font-mono font-semibold text-[var(--ink)] capitalize">
                                 {src.source_type}
+                              </span>
+                              <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-[var(--surface-subtle)] border border-[var(--border)] font-mono text-[11px] text-[var(--ink-secondary)] tabular-nums">
+                                {src.open_jobs_count ?? 0} open roles
                               </span>
                               <StatusPill
                                 status={
@@ -1209,12 +1274,14 @@ export default function CompanyDetailPage() {
                         )}
                       </div>
                     );
-                  })
+                  })}
+                  </div>
                 )}
               </div>
             </Card>
 
             <CompanyContactsPanel companyId={company.id} companyName={company.name} />
+            </div>
 
             <Card className="overflow-hidden">
               <CardHeader

@@ -39,6 +39,19 @@ import type { JobListItem } from "@/lib/types";
 
 const STATUSES: ApplicationStatus[] = ["Saved", "Applied", "Interview", "Offer", "Rejected"];
 
+function formatRelativeTime(iso: string | null | undefined): string {
+  if (!iso) return "";
+  const ms = new Date(iso).getTime();
+  if (Number.isNaN(ms)) return "";
+  const diffMin = Math.floor((Date.now() - ms) / 60000);
+  if (diffMin < 1) return "just now";
+  if (diffMin < 60) return `${diffMin}m ago`;
+  const diffHr = Math.floor(diffMin / 60);
+  if (diffHr < 24) return `${diffHr}h ago`;
+  const diffDay = Math.floor(diffHr / 24);
+  return `${diffDay}d ago`;
+}
+
 function HistoryInner() {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -590,6 +603,11 @@ function HistoryInner() {
                             Stage {r.current_stage ?? 1}/4
                           </span>
                         )}
+                        {r.run_status === "completed" && (
+                          <span className="text-[11px] px-2 py-0.5 rounded-full bg-[var(--status-ok-bg)] text-[var(--status-ok)] border border-[var(--status-ok-border)] font-medium whitespace-nowrap shrink-0">
+                            Stage 4/4
+                          </span>
+                        )}
                         {r.run_status === "failed" && (
                           <span className="text-[11px] px-2 py-0.5 rounded-full bg-[var(--status-danger-bg)] text-[var(--status-danger)] border border-[var(--status-danger-border)] font-medium whitespace-nowrap shrink-0">
                             Failed
@@ -602,7 +620,14 @@ function HistoryInner() {
                           {r.company}
                         </span>
                         <span aria-hidden="true">·</span>
-                        <span>{formatIST(r.submitted_at)}</span>
+                        <span className="font-mono text-[11px] text-[var(--ink-tertiary)]">
+                          {r.run_id.slice(0, 8)}
+                        </span>
+                        <span aria-hidden="true">·</span>
+                        <span title={formatIST(r.submitted_at)}>
+                          {formatIST(r.submitted_at)}
+                          {formatRelativeTime(r.submitted_at) ? ` (${formatRelativeTime(r.submitted_at)})` : ""}
+                        </span>
                         {r.job_posting_id && (
                           <>
                             <span aria-hidden="true">·</span>
@@ -634,7 +659,7 @@ function HistoryInner() {
                             Cov {r.coverage.toFixed(1)}%
                           </span>
                           <span className="px-2 py-0.5 rounded-[var(--radius-sm)] bg-[var(--surface-subtle)] border border-[var(--border)] text-[var(--ink-secondary)]">
-                            Qual {r.quality.toFixed(0)}
+                            Qual {r.quality.toFixed(0)}/100
                           </span>
                           <span
                             title={r.factual_status}

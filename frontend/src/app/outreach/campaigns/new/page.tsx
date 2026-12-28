@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, type FormEvent } from "react";
-import { ArrowLeft, Calendar, CheckCircle2, Mail, Send, ShieldAlert } from "lucide-react";
+import { ArrowLeft, Building2, Calendar, CheckCircle2, Mail, Send, ShieldAlert, ShieldCheck } from "lucide-react";
 import { AppShell } from "@/components/shell/AppShell";
 import {
   Button,
@@ -251,7 +251,12 @@ export default function NewCampaignPage() {
           {/* Identity & Workflow */}
           <Card>
             <CardHeader
-              title="Campaign Identity & Authorization"
+              title={
+                <span className="inline-flex items-center gap-2">
+                  <ShieldCheck className="w-4 h-4 text-[var(--signal)] shrink-0" aria-hidden="true" />
+                  <span>Campaign Identity &amp; Authorization</span>
+                </span>
+              }
               action={
                 <span className="px-2 py-0.5 rounded bg-[var(--surface-subtle)] border border-[var(--border)] text-[11px] font-mono font-medium uppercase tracking-wider text-[var(--ink-muted)]">
                   Step 01
@@ -425,9 +430,14 @@ export default function NewCampaignPage() {
           <Card>
             <CardHeader
               title={
-                loadingSetup && accounts.length === 0
-                  ? "Sender Gmail Pool (loading…)"
-                  : `Sender Gmail Pool (${poolAccounts.length} Gmail${poolAccounts.length === 1 ? "" : "s"} • ${poolDailyCap}/day capacity)`
+                <span className="inline-flex items-center gap-2">
+                  <Mail className="w-4 h-4 text-[var(--signal)] shrink-0" aria-hidden="true" />
+                  <span>
+                    {loadingSetup && accounts.length === 0
+                      ? "Sender Gmail Pool (loading…)"
+                      : `Sender Gmail Pool (${poolAccounts.length} Gmail${poolAccounts.length === 1 ? "" : "s"} • ${poolDailyCap}/day capacity)`}
+                  </span>
+                </span>
               }
               description="Drafts and initial sends distribute round-robin by lowest 24h load; same-thread follow-ups stay pinned to each recipient's original Gmail"
               action={
@@ -444,56 +454,70 @@ export default function NewCampaignPage() {
               }
             />
             <div className="p-6 space-y-4">
-              <div className="flex flex-wrap gap-4 text-xs">
-                <label className="flex items-center gap-2 cursor-pointer font-medium text-[var(--ink)]">
-                  <input
-                    type="radio"
-                    name="sender_pool_mode"
-                    checked={useAllActiveSenders}
-                    onChange={() => setUseAllActiveSenders(true)}
-                    className="accent-[var(--signal)]"
-                  />
-                  All active Gmails ({activeAccounts.length} auto-balanced round-robin)
-                </label>
-                <label className="flex items-center gap-2 cursor-pointer font-medium text-[var(--ink)]">
-                  <input
-                    type="radio"
-                    name="sender_pool_mode"
-                    checked={!useAllActiveSenders}
-                    onChange={() => setUseAllActiveSenders(false)}
-                    className="accent-[var(--signal)]"
-                  />
-                  Choose specific Gmail accounts
-                </label>
+              <div
+                role="group"
+                aria-label="Sender pool selection mode"
+                className="inline-flex rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface-subtle)]/75 p-1 text-xs"
+              >
+                <button
+                  type="button"
+                  aria-pressed={useAllActiveSenders}
+                  onClick={() => setUseAllActiveSenders(true)}
+                  className={`px-3 py-1.5 rounded-[var(--radius-sm)] font-medium transition-colors cursor-pointer ${
+                    useAllActiveSenders
+                      ? "bg-[var(--surface)] text-[var(--ink)] shadow-[var(--shadow-xs)]"
+                      : "text-[var(--ink-secondary)] hover:text-[var(--ink)]"
+                  }`}
+                >
+                  All active Gmails ({activeAccounts.length} auto-balanced)
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={!useAllActiveSenders}
+                  onClick={() => setUseAllActiveSenders(false)}
+                  className={`px-3 py-1.5 rounded-[var(--radius-sm)] font-medium transition-colors cursor-pointer ${
+                    !useAllActiveSenders
+                      ? "bg-[var(--surface)] text-[var(--ink)] shadow-[var(--shadow-xs)]"
+                      : "text-[var(--ink-secondary)] hover:text-[var(--ink)]"
+                  }`}
+                >
+                  Choose specific accounts
+                </button>
               </div>
 
-              {!useAllActiveSenders && accounts.length > 0 && (
+              {accounts.length > 0 && (
                 <div className="space-y-3 border-t border-[var(--border)] pt-3">
-                  <div className="flex items-center gap-2 text-xs">
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="secondary"
-                      onClick={() => setSelectedAccountIds(activeAccounts.map((a) => a.id))}
-                    >
-                      Select all active ({activeAccounts.length})
-                    </Button>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="ghost"
-                      onClick={() => setSelectedAccountIds([])}
-                    >
-                      Clear
-                    </Button>
-                  </div>
+                  {!useAllActiveSenders && (
+                    <div className="flex items-center gap-2 text-xs">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="secondary"
+                        onClick={() => setSelectedAccountIds(activeAccounts.map((a) => a.id))}
+                      >
+                        Select all active ({activeAccounts.length})
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => setSelectedAccountIds([])}
+                      >
+                        Clear
+                      </Button>
+                    </div>
+                  )}
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     {accounts.map((a) => {
-                      const checked = selectedAccountIds.includes(a.id);
+                      const checked = useAllActiveSenders
+                        ? a.status === "active"
+                        : selectedAccountIds.includes(a.id);
                       return (
                         <label
                           key={a.id}
-                          className={`flex items-center justify-between gap-2 rounded-[var(--radius-sm)] border px-3 py-2 text-xs cursor-pointer transition-colors duration-150 ${
+                          className={`flex items-center justify-between gap-2 rounded-[var(--radius-sm)] border px-3 py-2 text-xs transition-colors duration-150 ${
+                            useAllActiveSenders ? "cursor-default" : "cursor-pointer"
+                          } ${
                             checked
                               ? "border-[var(--signal)] bg-[var(--signal-soft)] text-[var(--ink)] font-medium"
                               : "border-[var(--border)] text-[var(--ink-secondary)] hover:bg-[var(--surface-subtle)]/50"
@@ -503,6 +527,7 @@ export default function NewCampaignPage() {
                             <input
                               type="checkbox"
                               checked={checked}
+                              disabled={useAllActiveSenders}
                               onChange={() => toggleAccount(a.id)}
                               className="accent-[var(--signal)] shrink-0"
                             />
@@ -523,7 +548,12 @@ export default function NewCampaignPage() {
           {/* Target Companies */}
           <Card>
             <CardHeader
-              title="Target Companies"
+              title={
+                <span className="inline-flex items-center gap-2">
+                  <Building2 className="w-4 h-4 text-[var(--signal)] shrink-0" aria-hidden="true" />
+                  <span>Target Companies</span>
+                </span>
+              }
               description="Choose tracked companies whose open matching roles and verified employees participate"
               action={
                 <span className="px-2 py-0.5 rounded bg-[var(--surface-subtle)] border border-[var(--border)] text-[11px] font-mono font-medium uppercase tracking-wider text-[var(--ink-muted)]">
@@ -617,7 +647,12 @@ export default function NewCampaignPage() {
           {/* Schedule & Follow-up Cadence */}
           <Card>
             <CardHeader
-              title="Matching Window & Follow-ups"
+              title={
+                <span className="inline-flex items-center gap-2">
+                  <Calendar className="w-4 h-4 text-[var(--signal)] shrink-0" aria-hidden="true" />
+                  <span>Matching Window &amp; Follow-ups</span>
+                </span>
+              }
               action={
                 <span className="px-2 py-0.5 rounded bg-[var(--surface-subtle)] border border-[var(--border)] text-[11px] font-mono font-medium uppercase tracking-wider text-[var(--ink-muted)]">
                   Step 04
@@ -714,8 +749,14 @@ export default function NewCampaignPage() {
                   Enable conditional same-thread follow-ups (stops on reply, bounce, unsubscribe, closed job, or expiry)
                 </label>
                 {followupEnabled && (
-                  <div className="flex flex-wrap gap-4 pl-6 text-xs text-[var(--ink-secondary)]">
-                    <label className="flex items-center gap-1.5 cursor-pointer">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pl-6 text-xs text-[var(--ink-secondary)]">
+                    <label
+                      className={`flex items-center gap-2 rounded-[var(--radius-md)] border px-3 py-2 cursor-pointer transition-colors ${
+                        step1Enabled
+                          ? "border-[var(--signal-border)] bg-[var(--signal-soft)]/60 text-[var(--ink)] font-medium"
+                          : "border-[var(--border)] hover:bg-[var(--surface-subtle)]/50"
+                      }`}
+                    >
                       <input
                         type="checkbox"
                         checked={step1Enabled}
@@ -724,7 +765,13 @@ export default function NewCampaignPage() {
                       />
                       Day 7 gentle follow-up
                     </label>
-                    <label className="flex items-center gap-1.5 cursor-pointer">
+                    <label
+                      className={`flex items-center gap-2 rounded-[var(--radius-md)] border px-3 py-2 cursor-pointer transition-colors ${
+                        step2Enabled
+                          ? "border-[var(--signal-border)] bg-[var(--signal-soft)]/60 text-[var(--ink)] font-medium"
+                          : "border-[var(--border)] hover:bg-[var(--surface-subtle)]/50"
+                      }`}
+                    >
                       <input
                         type="checkbox"
                         checked={step2Enabled}
@@ -733,7 +780,13 @@ export default function NewCampaignPage() {
                       />
                       Day 14 follow-up
                     </label>
-                    <label className="flex items-center gap-1.5 cursor-pointer">
+                    <label
+                      className={`flex items-center gap-2 rounded-[var(--radius-md)] border px-3 py-2 cursor-pointer transition-colors ${
+                        step3Enabled
+                          ? "border-[var(--signal-border)] bg-[var(--signal-soft)]/60 text-[var(--ink)] font-medium"
+                          : "border-[var(--border)] hover:bg-[var(--surface-subtle)]/50"
+                      }`}
+                    >
                       <input
                         type="checkbox"
                         checked={step3Enabled}

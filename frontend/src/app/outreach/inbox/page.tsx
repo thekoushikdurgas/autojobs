@@ -28,6 +28,19 @@ import type {
   EmailThreadSummary,
 } from "@/lib/outreach-types";
 
+function formatRelativeTime(iso: string | null | undefined): string {
+  if (!iso) return "";
+  const ms = new Date(iso).getTime();
+  if (Number.isNaN(ms)) return "";
+  const diffMin = Math.floor((Date.now() - ms) / 60000);
+  if (diffMin < 1) return "just now";
+  if (diffMin < 60) return `${diffMin}m ago`;
+  const diffHr = Math.floor(diffMin / 60);
+  if (diffHr < 24) return `${diffHr}h ago`;
+  const diffDay = Math.floor(diffHr / 24);
+  return `${diffDay}d ago`;
+}
+
 export default function InboxIntelligencePage() {
   const [accounts, setAccounts] = useState<EmailAccount[]>([]);
   const [folders, setFolders] = useState<EmailFolderSummary[]>([]);
@@ -342,9 +355,16 @@ export default function InboxIntelligencePage() {
                       </td>
                       <td className="px-4 py-3">
                         <div className="text-[var(--ink-muted)]">{assoc.company_name || "Unmatched domain"}</div>
-                        <div className="font-semibold text-[var(--ink-secondary)]">
-                          {assoc.job_title_snapshot ||
-                            (assoc.job_posting_id ? `Job #${assoc.job_posting_id}` : "Needs company/job mapping")}
+                        <div className="font-semibold text-[var(--ink-secondary)] flex flex-wrap items-center gap-1.5">
+                          <span>
+                            {assoc.job_title_snapshot ||
+                              (assoc.job_posting_id ? `Job #${assoc.job_posting_id}` : "Needs company/job mapping")}
+                          </span>
+                          {assoc.match_score != null && (
+                            <span className="px-1.5 py-0.5 rounded bg-[var(--signal-soft)] text-[var(--signal)] border border-[var(--signal-border)] font-mono text-[10px] tabular-nums">
+                              {assoc.match_score.toFixed(0)}% match
+                            </span>
+                          )}
                         </div>
                       </td>
                       <td className="px-4 py-3 text-[var(--ink-muted)]">{assoc.match_reason}</td>
@@ -498,12 +518,20 @@ export default function InboxIntelligencePage() {
                       />
                     )}
                     <div className="flex items-center justify-between gap-2 text-xs min-w-0">
-                      <span className="font-semibold text-[var(--ink)] truncate min-w-0">{t.subject}</span>
+                      <span className="font-semibold text-[var(--ink)] truncate min-w-0">
+                        {t.latest_sender_name || t.latest_from_email || t.subject}
+                      </span>
                       <span className="font-mono text-[11px] text-[var(--ink-muted)] shrink-0 tabular-nums">
-                        {t.message_count}
+                        {formatRelativeTime(t.last_message_at) || `${t.message_count}`}
                       </span>
                     </div>
-                    <div className="text-xs text-[var(--ink-secondary)] truncate mt-0.5">{t.snippet || "—"}</div>
+                    <div className="flex items-center justify-between gap-2 text-xs text-[var(--ink-secondary)] mt-0.5">
+                      <span className="truncate font-medium">{t.subject}</span>
+                      <span className="font-mono text-[10px] text-[var(--ink-muted)] shrink-0 tabular-nums">
+                        {t.message_count} msg
+                      </span>
+                    </div>
+                    <div className="text-xs text-[var(--ink-muted)] truncate mt-0.5">{t.snippet || "—"}</div>
                     <div className="flex flex-wrap items-center gap-1.5 mt-2 text-[11px]">
                       {t.account_email && (
                         <span className="px-1.5 py-0.5 rounded bg-[var(--surface)] border border-[var(--border)] font-mono text-[10px] text-[var(--ink-muted)] truncate max-w-[170px]">
@@ -555,6 +583,35 @@ export default function InboxIntelligencePage() {
                 threadDetail
                   ? `${threadDetail.message_count} message(s)${threadDetail.account_email ? ` • ${threadDetail.account_email}` : ""} • updated ${formatIST(threadDetail.last_message_at)}`
                   : "Choose a conversation on the left to read full messages, folders, and attachments."
+              }
+              action={
+                threadDetail
+                  ? (() => {
+                      const uniqueAssocs = Array.from(
+                        new Map(
+                          threadDetail.messages
+                            .flatMap((m) => m.associations)
+                            .map((a) => [`${a.company_name || ""}:${a.job_posting_id || a.id}`, a])
+                        ).values()
+                      );
+                      if (uniqueAssocs.length === 0) return null;
+                      return (
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {uniqueAssocs.map((a) => (
+                            <Link
+                              key={a.id}
+                              href={a.job_posting_id ? `/jobs/${a.job_posting_id}` : "/jobs"}
+                              className="px-2.5 py-1 rounded-full bg-[var(--signal-soft)] text-[var(--signal)] border border-[var(--signal-border)] text-[11px] font-medium hover:underline tabular-nums"
+                            >
+                              Linked: {a.company_name || "Company"}
+                              {a.job_title_snapshot ? ` — ${a.job_title_snapshot}` : ""}
+                              {a.match_score != null ? ` (${a.match_score.toFixed(0)}%)` : ""}
+                            </Link>
+                          ))}
+                        </div>
+                      );
+                    })()
+                  : undefined
               }
             />
             {!threadDetail ? (
@@ -643,6 +700,7 @@ export default function InboxIntelligencePage() {
                               className="px-2.5 py-1 rounded-full bg-[var(--signal-soft)] text-[var(--signal)] border border-[var(--signal-border)] hover:underline"
                             >
                               Linked: {a.company_name || "Company"} {a.job_title_snapshot ? `— ${a.job_title_snapshot}` : ""}
+                              {a.match_score != null ? ` (${a.match_score.toFixed(0)}%)` : ""}
                             </Link>
                           ))}
                         </div>

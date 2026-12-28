@@ -90,7 +90,7 @@ export default function UsersPage() {
           <Card className="overflow-hidden">
             <div className="overflow-x-auto">
               <table className="w-full text-sm text-left">
-                <thead className="bg-[var(--surface-subtle)] border-b border-[var(--border)] text-[11px] uppercase tracking-wider text-[var(--ink-muted)]">
+                <thead className="bg-[var(--surface-subtle)] border-b border-[var(--border)] text-xs tracking-wide text-[var(--ink-muted)]">
                   <tr>
                     <th scope="col" className="px-4 py-3 font-semibold">User</th>
                     <th scope="col" className="px-4 py-3 font-semibold">Email</th>
@@ -178,6 +178,11 @@ export default function UsersPage() {
                                 variant={u.is_active ? "danger" : "secondary"}
                                 size="sm"
                                 disabled={isBusy || isSelf}
+                                className={
+                                  !u.is_active
+                                    ? "bg-[var(--signal-soft)] text-[var(--signal-hover)] border-[var(--signal-border)] hover:bg-[var(--signal-soft)]/80"
+                                    : undefined
+                                }
                                 onClick={() =>
                                   handleUpdateUser(u, { is_active: !u.is_active })
                                 }

@@ -33,6 +33,7 @@ export interface CompanySource {
   unproductive_streak?: number;
   backoff_reason?: string | null;
   next_run_at?: string | null;
+  open_jobs_count?: number;
 }
 
 export interface Company {
@@ -44,6 +45,7 @@ export interface Company {
   notes: string | null;
   created_at: string;
   updated_at: string;
+  total_jobs_count?: number;
   sources: CompanySource[];
 }
 

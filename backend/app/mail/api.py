@@ -59,6 +59,7 @@ from app.mail.sync_service import (
 )
 from app.models.auth import User
 from app.models.company import Company
+from app.models.matching import JobMatch
 from app.outreach.reply_classifier import handle_inbound_reply_or_bounce
 
 router = APIRouter(prefix="/api/v1/email", tags=["email"])
@@ -132,10 +133,26 @@ def _account_to_response(acct: EmailAccount) -> EmailAccountResponse:
     )
 
 
+async def _load_job_match_scores(
+    db: AsyncSession, job_ids: set[int]
+) -> dict[int, float]:
+    if not job_ids:
+        return {}
+    rows = (
+        await db.execute(
+            select(JobMatch.job_posting_id, func.max(JobMatch.total_score))
+            .where(JobMatch.job_posting_id.in_(job_ids))
+            .group_by(JobMatch.job_posting_id)
+        )
+    ).all()
+    return {int(jid): float(score) for jid, score in rows if score is not None}
+
+
 def _msg_to_response(
     msg: EmailMessage,
     company_names: dict[int, str],
     account_emails: dict[int, str] | None = None,
+    job_match_scores: dict[int, float] | None = None,
 ) -> EmailMessageResponse:
     return EmailMessageResponse(
         id=msg.id,
@@ -189,6 +206,11 @@ def _msg_to_response(
                 company_name=company_names.get(assoc.company_id) if assoc.company_id else None,
                 job_posting_id=assoc.job_posting_id,
                 job_title_snapshot=assoc.job_title_snapshot,
+                match_score=(
+                    (job_match_scores or {}).get(assoc.job_posting_id)
+                    if assoc.job_posting_id
+                    else None
+                ),
                 extracted_req_id=assoc.extracted_req_id,
                 extracted_event_type=assoc.extracted_event_type,
                 confidence=assoc.confidence,
@@ -525,6 +547,7 @@ async def list_threads(
                 EmailMessage.snippet,
                 EmailMessage.direction,
                 EmailMessage.from_email,
+                EmailMessage.from_name,
                 EmailMessage.email_category,
                 EmailMessage.folder_name,
                 EmailMessage.sent_at,
@@ -646,6 +669,7 @@ async def list_threads(
                 message_count=len(msgs) or t.message_count,
                 latest_direction=latest.direction if latest else None,
                 latest_from_email=latest.from_email if latest else None,
+                latest_sender_name=latest.from_name if latest else None,
                 email_category=latest.email_category if latest else None,
                 folders=sorted({m.folder_name for m in msgs if m.folder_name}),
                 participants=participants[:12],
@@ -690,6 +714,13 @@ async def get_thread_detail(
             company_names[cid] = cname
 
     acct_emails = await _user_account_emails(db, user.id)
+    job_ids = {
+        a.job_posting_id
+        for m in thread.messages
+        for a in m.associations
+        if a.job_posting_id is not None
+    }
+    job_match_scores = await _load_job_match_scores(db, job_ids)
     msgs = sorted(thread.messages, key=lambda m: (m.sent_at or m.created_at, m.id))
     return EmailThreadDetailResponse(
         id=thread.id,
@@ -698,7 +729,7 @@ async def get_thread_detail(
         subject_normalized=thread.subject_normalized,
         last_message_at=thread.last_message_at,
         message_count=len(msgs),
-        messages=[_msg_to_response(m, company_names, acct_emails) for m in msgs],
+        messages=[_msg_to_response(m, company_names, acct_emails, job_match_scores) for m in msgs],
     )
 
 
@@ -754,7 +785,14 @@ async def list_messages(
             company_names[cid] = cname
 
     acct_emails = await _user_account_emails(db, user.id)
-    return [_msg_to_response(m, company_names, acct_emails) for m in rows]
+    job_ids = {
+        a.job_posting_id
+        for m in rows
+        for a in m.associations
+        if a.job_posting_id is not None
+    }
+    job_match_scores = await _load_job_match_scores(db, job_ids)
+    return [_msg_to_response(m, company_names, acct_emails, job_match_scores) for m in rows]
 
 
 @router.get("/attachments/{attachment_id}/download")
@@ -940,6 +978,8 @@ async def list_email_job_associations(
         ).all():
             cnames[cid] = cname
     acct_emails = await _user_account_emails(db, user.id)
+    job_ids = {r.job_posting_id for r in rows if r.job_posting_id is not None}
+    job_match_scores = await _load_job_match_scores(db, job_ids)
 
     return [
         EmailJobAssociationResponse(
@@ -953,6 +993,9 @@ async def list_email_job_associations(
             company_name=cnames.get(r.company_id) if r.company_id else None,
             job_posting_id=r.job_posting_id,
             job_title_snapshot=r.job_title_snapshot,
+            match_score=(
+                job_match_scores.get(r.job_posting_id) if r.job_posting_id else None
+            ),
             extracted_req_id=r.extracted_req_id,
             extracted_event_type=r.extracted_event_type,
             confidence=r.confidence,
@@ -1029,6 +1072,11 @@ async def review_email_job_association(
         comp = await db.get(Company, assoc.company_id)
         cname = comp.name if comp else None
     acct_emails = await _user_account_emails(db, user.id)
+    job_match_scores = (
+        await _load_job_match_scores(db, {assoc.job_posting_id})
+        if assoc.job_posting_id is not None
+        else {}
+    )
 
     return EmailJobAssociationResponse(
         id=assoc.id,
@@ -1041,6 +1089,9 @@ async def review_email_job_association(
         company_name=cname,
         job_posting_id=assoc.job_posting_id,
         job_title_snapshot=assoc.job_title_snapshot,
+        match_score=(
+            job_match_scores.get(assoc.job_posting_id) if assoc.job_posting_id else None
+        ),
         extracted_req_id=assoc.extracted_req_id,
         extracted_event_type=assoc.extracted_event_type,
         confidence=assoc.confidence,

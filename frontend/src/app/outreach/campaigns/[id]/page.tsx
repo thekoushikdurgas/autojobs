@@ -271,7 +271,7 @@ export default function CampaignDetailPage() {
         <>
           {campaign && (
             <span className="px-2.5 py-1 rounded-[var(--radius-sm)] bg-[var(--surface-subtle)] border border-[var(--border)] font-mono text-[11px] font-medium text-[var(--ink-secondary)] tabular-nums">
-              CMP-{campaign.id}
+              {campaign.campaign_code || `CMP-${campaign.id}`}
             </span>
           )}
           <Link href="/outreach/campaigns" className={buttonClasses("secondary", "sm")}>
@@ -355,6 +355,20 @@ export default function CampaignDetailPage() {
           {banner.text}
         </StatusBanner>
       )}
+
+      <nav aria-label="Breadcrumb" className="mb-4 flex items-center gap-1.5 text-xs text-[var(--ink-muted)]">
+        <Link href="/outreach/campaigns" className="hover:text-[var(--signal)] transition-colors">
+          Outreach &amp; Referrals
+        </Link>
+        <span aria-hidden="true">/</span>
+        <Link href="/outreach/campaigns" className="hover:text-[var(--signal)] transition-colors">
+          Campaigns
+        </Link>
+        <span aria-hidden="true">/</span>
+        <span className="font-mono font-medium text-[var(--ink)]">
+          {campaign?.campaign_code || `CMP-${params?.id}`}
+        </span>
+      </nav>
 
       {campaign && (
         <div className="space-y-6">
@@ -475,8 +489,12 @@ export default function CampaignDetailPage() {
                 <span className="text-[11px] font-medium uppercase tracking-wider text-[var(--ink-muted)] block">
                   PDF Attachment
                 </span>
-                <span className="text-[var(--ink)] font-medium block">
-                  {campaign.attach_tailored_pdf ? "Tailored PDF enabled" : "Text / HTML only"}
+                <span className="text-[var(--ink)] font-medium block truncate" title={campaign.attached_resume_filename || undefined}>
+                  {campaign.attach_tailored_pdf
+                    ? campaign.attached_resume_filename
+                      ? `Tailored PDF (${campaign.attached_resume_filename})`
+                      : "Tailored PDF enabled"
+                    : "Text / HTML only"}
                 </span>
               </div>
               <div className="p-4 space-y-1.5">
@@ -484,7 +502,12 @@ export default function CampaignDetailPage() {
                   Funnel Progress
                 </span>
                 <span className="font-mono font-semibold text-[var(--ink)] tabular-nums block">
-                  {campaign.recipient_count} recipients • {campaign.sent_count} sent • {campaign.replied_count} replies
+                  {campaign.discovered_count ?? campaign.recipient_count} discovered • {campaign.approved_count ?? 0} approved • {campaign.sent_count} sent • {campaign.replied_count} replies
+                </span>
+                <span className="text-[11px] font-mono text-[var(--ink-muted)] tabular-nums block">
+                  {campaign.sent_count > 0
+                    ? `${Math.round((campaign.replied_count / campaign.sent_count) * 100)}% reply rate`
+                    : "0% reply rate"}
                 </span>
               </div>
             </div>
@@ -595,11 +618,22 @@ export default function CampaignDetailPage() {
                                 {m.message_kind} • step {m.sequence_step}
                               </span>
                             </div>
+                            <div className="text-xs text-[var(--ink)] font-medium truncate">
+                              Subject: <span className="font-normal text-[var(--ink-secondary)]">{m.subject}</span>
+                            </div>
                             {m.job_title_snapshot && (
                               <div className="text-xs text-[var(--ink-secondary)]">
                                 Role: <strong>{m.job_title_snapshot}</strong> ({m.company_name || "—"})
                               </div>
                             )}
+                            {m.warnings_json.length === 0 &&
+                              !m.error_message &&
+                              m.status !== "blocked" &&
+                              m.status !== "failed" && (
+                                <div className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[var(--status-ok-bg)] text-[var(--status-ok)] border border-[var(--status-ok-border)] text-[11px] font-medium">
+                                  Cooldown &amp; suppression passed
+                                </div>
+                              )}
                             {m.warnings_json.length > 0 && (
                               <div className="text-xs text-[var(--status-warn)]">
                                 Warnings: {m.warnings_json.join(" | ")}

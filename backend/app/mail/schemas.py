@@ -99,6 +99,7 @@ class EmailJobAssociationResponse(BaseModel):
     company_name: str | None = None
     job_posting_id: int | None
     job_title_snapshot: str | None
+    match_score: float | None = None
     extracted_req_id: str | None
     extracted_event_type: str | None
     confidence: float
@@ -151,6 +152,7 @@ class EmailThreadSummaryResponse(BaseModel):
     message_count: int
     latest_direction: str | None = None
     latest_from_email: str | None = None
+    latest_sender_name: str | None = None
     email_category: str | None = None
     folders: list[str] = Field(default_factory=list)
     participants: list[str] = Field(default_factory=list)

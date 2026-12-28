@@ -196,6 +196,7 @@ class GenerateMessagesRequest(BaseModel):
 
 class CampaignResponse(BaseModel):
     id: int
+    campaign_code: str = ""
     owner_id: int
     name: str
     campaign_type: str
@@ -207,6 +208,7 @@ class CampaignResponse(BaseModel):
     sender_email_account_ids: list[int] = Field(default_factory=list)
     sender_account_emails: list[str] = Field(default_factory=list)
     resume_profile_id: int | None
+    attached_resume_filename: str | None = None
     attach_tailored_pdf: bool
     timezone: str
     minimum_match_score: float
@@ -230,7 +232,9 @@ class CampaignResponse(BaseModel):
     company_ids: list[int] = Field(default_factory=list)
     company_names: list[str] = Field(default_factory=list)
     recipient_count: int = 0
+    discovered_count: int = 0
     pending_approval_count: int = 0
+    approved_count: int = 0
     sent_count: int = 0
     replied_count: int = 0
     created_at: datetime
@@ -356,6 +360,7 @@ class OutreachFollowupResponse(BaseModel):
     recipient_email: str = ""
     recipient_name: str = ""
     sequence_step: int
+    delay_days: int = 0
     due_at: datetime
     status: str
     stop_reason: str | None
