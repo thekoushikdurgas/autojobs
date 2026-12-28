@@ -11,6 +11,7 @@ import {
   RefreshCw,
   RotateCcw,
   Save,
+  Sparkles,
 } from "lucide-react";
 import { toast } from "sonner";
 import { AppShell } from "@/components/shell/AppShell";
@@ -255,9 +256,21 @@ function WorkbenchInner() {
           {/* Three-Score Strip */}
           <Card className="p-5">
             <div className="grid grid-cols-1 md:grid-cols-4 gap-5 items-center">
-              <div className="flex items-center gap-4">
-                <ScoreRing value={finalScore.requirement_coverage.overall} label="Coverage" />
-                <ScoreRing value={finalScore.resume_quality.score} label="Quality" />
+              <div className="flex flex-wrap items-center gap-5">
+                <ScoreRing
+                  value={finalScore.requirement_coverage.overall}
+                  label="Coverage"
+                  sublabel="JD requirements"
+                  layout="horizontal"
+                  size={60}
+                />
+                <ScoreRing
+                  value={finalScore.resume_quality.score}
+                  label="Quality"
+                  sublabel="Clarity & impact"
+                  layout="horizontal"
+                  size={60}
+                />
               </div>
               <div className="space-y-2.5 md:col-span-2">
                 <ScoreBar
@@ -269,20 +282,22 @@ function WorkbenchInner() {
                   value={finalScore.requirement_coverage.skills_coverage}
                 />
               </div>
-              <div className="space-y-1.5 text-xs">
-                <div className="font-semibold text-[var(--ink)]">Factual confidence</div>
-                <span
-                  className={`inline-block px-2.5 py-1 rounded font-mono font-semibold border ${
-                    finalScore.factual_confidence.status === "PASS"
-                      ? "bg-[var(--status-ok-bg)] text-[var(--status-ok)] border-[var(--status-ok-border)]"
-                      : finalScore.factual_confidence.status === "REVIEW_REQUIRED"
-                        ? "bg-[var(--status-warn-bg)] text-[var(--status-warn)] border-[var(--status-warn-border)]"
-                        : "bg-[var(--status-danger-bg)] text-[var(--status-danger)] border-[var(--status-danger-border)]"
-                  }`}
-                >
-                  {finalScore.factual_confidence.status}
-                </span>
-                <div className="text-[var(--ink-muted)] tabular-nums">
+              <div className="space-y-1.5 text-xs md:border-l md:border-[var(--border)] md:pl-5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-semibold text-[var(--ink)]">Factual confidence</span>
+                  <span
+                    className={`inline-block px-2 py-0.5 rounded-full font-mono text-[11px] font-semibold border ${
+                      finalScore.factual_confidence.status === "PASS"
+                        ? "bg-[var(--status-ok-bg)] text-[var(--status-ok)] border-[var(--status-ok-border)]"
+                        : finalScore.factual_confidence.status === "REVIEW_REQUIRED"
+                          ? "bg-[var(--status-warn-bg)] text-[var(--status-warn)] border-[var(--status-warn-border)]"
+                          : "bg-[var(--status-danger-bg)] text-[var(--status-danger)] border-[var(--status-danger-border)]"
+                    }`}
+                  >
+                    {finalScore.factual_confidence.status}
+                  </span>
+                </div>
+                <div className="text-[var(--ink-muted)] tabular-nums leading-relaxed">
                   {finalScore.factual_confidence.violations.length} violation(s) •{" "}
                   {finalScore.resume_quality.issues.length} quality note(s)
                 </div>
@@ -311,13 +326,34 @@ function WorkbenchInner() {
                 {activeTab === "diff" && (
                   <div className="space-y-4 text-xs">
                     {detail.result.final_eval?.summary && (
-                      <div className="rounded-[var(--radius-md)] bg-[var(--surface-subtle)] p-3.5 text-[var(--ink-secondary)]">
-                        <div className="font-semibold text-[var(--ink)] mb-1">
-                          SDE II evaluator summary
+                      <div className="rounded-[var(--radius-md)] bg-[var(--signal-soft)]/55 border border-[var(--signal-border)] p-3.5 text-[var(--ink-secondary)]">
+                        <div className="flex flex-wrap items-center gap-2 mb-1.5">
+                          <Sparkles className="w-3.5 h-3.5 text-[var(--signal)] shrink-0" aria-hidden="true" />
+                          <span className="font-semibold text-[var(--ink)]">
+                            SDE II evaluator summary
+                          </span>
+                          <span className="px-1.5 py-0.5 rounded bg-[var(--surface)] border border-[var(--signal-border)] font-mono text-[10px] font-medium text-[var(--signal)]">
+                            {finalScore.factual_confidence.status === "PASS"
+                              ? "100% Grounded"
+                              : finalScore.factual_confidence.status}
+                          </span>
                         </div>
-                        {detail.result.final_eval.summary}
+                        <p className="leading-relaxed">{detail.result.final_eval.summary}</p>
                       </div>
                     )}
+
+                    <div className="flex items-center justify-between gap-2 px-0.5">
+                      <span className="font-semibold text-[var(--ink)]">
+                        Work Experience Bullets
+                      </span>
+                      <span className="font-mono text-[11px] text-[var(--ink-muted)] tabular-nums">
+                        {structuredDraft.work.reduce(
+                          (acc, w) => acc + w.bullets.filter((b) => b.change_type === "reworded").length,
+                          0
+                        )}{" "}
+                        modified • {finalScore.factual_confidence.violations.length} violation(s)
+                      </span>
+                    </div>
 
                     {structuredDraft.work.map((w, wi) => (
                       <div
@@ -325,35 +361,39 @@ function WorkbenchInner() {
                         className="rounded-[var(--radius-md)] border border-[var(--border)] p-3.5 space-y-2.5"
                       >
                         <div className="font-semibold text-[var(--ink)]">
-                          {w.title} — {w.company}
+                          {w.title} <span className="font-normal text-[var(--ink-muted)]">• {w.company}</span>
                         </div>
                         {w.bullets.map((b, bi) => (
                           <div
                             key={b.source_bullet_id}
-                            className="border-t border-[var(--border)] pt-2.5 space-y-1"
+                            className="border-t border-[var(--border)] pt-2.5 space-y-1.5"
                           >
                             {b.change_type === "reworded" ? (
                               <>
-                                <div className="bg-[var(--diff-remove-bg)]/75 line-through px-1.5 py-0.5 rounded text-[var(--diff-ink)]">
-                                  {b.original_text}
-                                </div>
-                                <div className="bg-[var(--diff-add-bg)]/75 px-1.5 py-0.5 rounded text-[var(--diff-ink)]">
-                                  {b.tailored_text}
-                                </div>
-                                <div className="flex justify-end pt-1">
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="text-[10px] font-mono uppercase tracking-wider text-[var(--signal)]">
+                                    Reworded
+                                  </span>
                                   <Button
                                     variant="ghost"
                                     size="sm"
                                     disabled={syncing}
                                     onClick={() => revertBulletToOriginal(wi, bi)}
+                                    className="h-6 px-2 text-[11px]"
                                   >
                                     <RotateCcw className="w-3 h-3" />
                                     Revert to original
                                   </Button>
                                 </div>
+                                <div className="bg-[var(--diff-remove-bg)]/75 line-through px-2 py-1 rounded text-[var(--diff-ink)] leading-relaxed">
+                                  {b.original_text}
+                                </div>
+                                <div className="bg-[var(--diff-add-bg)]/75 px-2 py-1 rounded text-[var(--diff-ink)] leading-relaxed">
+                                  {b.tailored_text}
+                                </div>
                               </>
                             ) : (
-                              <div className="text-[var(--ink-secondary)]">{b.tailored_text}</div>
+                              <div className="text-[var(--ink-secondary)] leading-relaxed">{b.tailored_text}</div>
                             )}
                           </div>
                         ))}

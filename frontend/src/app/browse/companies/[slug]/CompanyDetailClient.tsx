@@ -80,20 +80,28 @@ export default function PublicCompanyDetailPage() {
                 ]),
               }}
             />
-            <div className="bg-[var(--surface)] rounded-[var(--radius-lg)] shadow-[var(--shadow-card)] p-6 sm:p-8 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-              <div>
-                <div className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[var(--signal)]">
-                  <Building2 className="w-4 h-4" />
-                  Company Profile
+            <div className="bg-[var(--surface)] rounded-[var(--radius-lg)] border border-[var(--border)] shadow-[var(--shadow-card)] p-6 sm:p-8 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+              <div className="flex items-start gap-4">
+                <span
+                  aria-hidden="true"
+                  className="hidden sm:flex w-12 h-12 rounded-[var(--radius-md)] bg-[var(--surface-subtle)] border border-[var(--border)] items-center justify-center text-lg font-semibold text-[var(--ink)] shrink-0"
+                >
+                  {data.company.name.slice(0, 1).toUpperCase()}
+                </span>
+                <div>
+                  <div className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[var(--signal)]">
+                    <Building2 className="w-4 h-4" />
+                    Company Profile
+                  </div>
+                  <h1 className="mt-1.5 text-2xl sm:text-3xl font-semibold tracking-[-0.02em] text-[var(--ink)]">
+                    {data.company.name}
+                  </h1>
+                  <p className="mt-1 text-sm text-[var(--ink-secondary)] tabular-nums">
+                    {data.company.open_jobs_count} open role
+                    {data.company.open_jobs_count === 1 ? "" : "s"} • {data.company.total_jobs_count}{" "}
+                    total tracked
+                  </p>
                 </div>
-                <h1 className="mt-1.5 text-2xl sm:text-3xl font-semibold text-[var(--ink)]">
-                  {data.company.name}
-                </h1>
-                <p className="mt-1 text-sm text-[var(--ink-secondary)]">
-                  {data.company.open_jobs_count} open role
-                  {data.company.open_jobs_count === 1 ? "" : "s"} • {data.company.total_jobs_count}{" "}
-                  total tracked
-                </p>
               </div>
               <a
                 href={data.company.careers_url}

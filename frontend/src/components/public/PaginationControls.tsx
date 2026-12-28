@@ -26,11 +26,11 @@ export function PaginationControls({
       aria-label="Pagination"
       className="mt-8 pt-5 border-t border-[var(--border)] flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-[var(--ink-secondary)]"
     >
-      <div>
-        Showing <span className="font-semibold text-[var(--ink)]">{start}</span>–
-        <span className="font-semibold text-[var(--ink)]">{end}</span> of{" "}
-        <span className="font-semibold text-[var(--ink)]">{total}</span> (Page {page} of{" "}
-        {totalPages})
+      <div className="tabular-nums">
+        Showing <span className="font-semibold text-[var(--ink)]">{start.toLocaleString()}</span>–
+        <span className="font-semibold text-[var(--ink)]">{end.toLocaleString()}</span> of{" "}
+        <span className="font-semibold text-[var(--ink)]">{total.toLocaleString()}</span> (Page{" "}
+        {page} of {totalPages.toLocaleString()})
       </div>
       <div className="flex items-center gap-2">
         {page > 1 ? (

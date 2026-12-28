@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useId, useState } from "react";
-import { ArrowUpRight, CheckCheck, Play, Plus, RefreshCw, Send, Trash2 } from "lucide-react";
+import { ArrowUpRight, CheckCheck, Play, Plus, RefreshCw, Search, Send, Trash2 } from "lucide-react";
 import { Pagination, SortableTh } from "@/components/ui/DataTable";
 import { AppShell } from "@/components/shell/AppShell";
 import {
@@ -340,7 +340,8 @@ export default function CampaignsListPage() {
           title={<span id={tableTitleId}>All Campaigns ({visibleCampaigns.length})</span>}
           action={
             <div className="flex flex-wrap items-center gap-2">
-              <div role="search">
+              <div role="search" className="relative">
+                <Search className="w-3.5 h-3.5 text-[var(--ink-muted)] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true" />
                 <Input
                   type="search"
                   aria-label="Filter campaigns by name or company"
@@ -350,7 +351,7 @@ export default function CampaignsListPage() {
                     setPage(0);
                   }}
                   placeholder="Search campaigns…"
-                  className="w-48 h-9 text-xs"
+                  className="w-52 h-9 pl-8 text-xs"
                 />
               </div>
               <Select
@@ -489,31 +490,31 @@ export default function CampaignsListPage() {
                 <tbody className="divide-y divide-[var(--border)]">
                   {pagedCampaigns.map((c) => (
                     <tr key={c.id} className="hover:bg-[var(--surface-subtle)]/40">
-                      <td className="px-2.5 py-3 min-w-0 max-w-[190px]">
+                      <td className="px-2.5 py-3 min-w-[180px] max-w-[260px]">
                         <Link
                           href={`/outreach/campaigns/${c.id}`}
-                          className="font-medium text-[var(--ink)] hover:text-[var(--signal)] block truncate"
+                          className="font-semibold text-[var(--ink)] hover:text-[var(--signal)] block truncate"
                           title={c.name}
                         >
                           {c.name}
                         </Link>
-                        <div className="text-xs text-[var(--ink-muted)] mt-0.5 truncate max-w-[180px]">
+                        <div className="text-xs text-[var(--ink-muted)] mt-0.5 truncate">
                           {c.company_names.join(", ") ||
                             (c.target_all_matching_companies ? "All matching companies" : "No company filter")}
                         </div>
                       </td>
                       <td className="px-2.5 py-3 text-xs">
-                        <div className="capitalize font-medium text-[var(--ink)] whitespace-nowrap">
+                        <span className="inline-flex items-center px-2 py-0.5 rounded-[var(--radius-sm)] bg-[var(--surface-subtle)] border border-[var(--border)] capitalize font-medium text-[var(--ink)] whitespace-nowrap">
                           {c.campaign_type.replaceAll("_", " ")}
-                        </div>
-                        <div className="text-[11px] text-[var(--ink-muted)] whitespace-nowrap">
+                        </span>
+                        <div className="text-[11px] text-[var(--ink-muted)] whitespace-nowrap mt-1">
                           {c.sending_mode.replaceAll("_", " ")}
                           {c.auto_send_authorized ? ` • Auto ${c.auto_send_daily_limit}/d` : ""}
                         </div>
                       </td>
                       <td className="px-2.5 py-3 text-xs font-mono text-[var(--ink-secondary)]">
                         {c.sender_account_emails && c.sender_account_emails.length > 0 ? (
-                          <span className="truncate block max-w-[130px]" title={c.sender_account_emails.join(", ")}>
+                          <span className="truncate block max-w-[150px]" title={c.sender_account_emails.join(", ")}>
                             {c.sender_account_emails.length === 1
                               ? c.sender_account_emails[0]
                               : `${c.sender_account_emails.length} Gmails selected`}
@@ -525,20 +526,24 @@ export default function CampaignsListPage() {
                       <td className="px-2.5 py-3 whitespace-nowrap">
                         <StatusPill status={c.status} />
                       </td>
-                      <td className="px-2.5 py-3 text-xs font-mono tabular-nums whitespace-nowrap">
-                        {c.recipient_count} / {c.pending_approval_count} / {c.sent_count}
+                      <td className="px-2.5 py-3 text-xs font-mono tabular-nums whitespace-nowrap" title="Discovered / Pending approval / Sent">
+                        <span>{c.recipient_count}</span>
+                        <span className="text-[var(--ink-muted)]"> / </span>
+                        <span>{c.pending_approval_count}</span>
+                        <span className="text-[var(--ink-muted)]"> / </span>
+                        <span className="font-semibold text-[var(--signal)]">{c.sent_count}</span>
                       </td>
                       <td className="px-2.5 py-3 text-xs font-mono text-[var(--ink-muted)] tabular-nums whitespace-nowrap">
                         {c.expires_at ? formatIST(c.expires_at) : "Not started"}
                       </td>
-                      <td className="px-2.5 py-3 text-right">
-                        <div className="inline-flex flex-wrap items-center justify-end gap-1">
+                      <td className="px-2.5 py-3 text-right whitespace-nowrap">
+                        <div className="inline-flex items-center justify-end gap-1.5">
                           {c.status === "draft" ? (
                             <Button
                               type="button"
                               size="sm"
                               variant="primary"
-                              className="px-2"
+                              className="px-2.5"
                               onClick={async () => {
                                 await outreachApi.activateCampaign(c.id);
                                 await load();
@@ -551,7 +556,7 @@ export default function CampaignsListPage() {
                               type="button"
                               size="sm"
                               variant="secondary"
-                              className="px-2"
+                              className="px-2.5"
                               onClick={() => void handleRunNow(c)}
                             >
                               <Play className="w-3.5 h-3.5" aria-hidden="true" />
@@ -560,7 +565,7 @@ export default function CampaignsListPage() {
                           ) : null}
                           <Link
                             href={`/outreach/campaigns/${c.id}`}
-                            className={`${buttonClasses("ghost", "sm")} px-2`}
+                            className={`${buttonClasses("secondary", "sm")} px-2.5`}
                           >
                             Open <ArrowUpRight className="w-3.5 h-3.5" aria-hidden="true" />
                           </Link>
@@ -571,9 +576,9 @@ export default function CampaignsListPage() {
                             onClick={() => void handleDelete(c)}
                             className="px-2 text-[var(--danger)] hover:text-[var(--danger)]"
                             aria-label={`Delete ${c.name}`}
+                            title={`Delete ${c.name}`}
                           >
                             <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-                            Delete
                           </Button>
                         </div>
                       </td>

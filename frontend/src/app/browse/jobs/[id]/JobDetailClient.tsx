@@ -99,60 +99,61 @@ export default function PublicJobDetailPage() {
                 ]),
               }}
             />
-            <div className="bg-[var(--surface)] rounded-[var(--radius-lg)] shadow-[var(--shadow-card)] p-6 sm:p-8">
-              <div className="flex flex-col lg:flex-row lg:items-start lg:justify-between gap-6">
-                <div className="space-y-3 min-w-0">
-                  <div className="flex flex-wrap items-center gap-2 text-xs">
-                    <span
-                      className={`px-2.5 py-0.5 rounded-full font-medium capitalize ${
-                        job.status === "open"
-                          ? "bg-[var(--status-ok-bg)] text-[var(--status-ok)] border border-[var(--status-ok-border)]"
-                          : "bg-[var(--surface-subtle)] text-[var(--ink-muted)]"
-                      }`}
-                    >
-                      {job.status}
+            <div className="bg-[var(--surface)] rounded-[var(--radius-lg)] border border-[var(--border)] shadow-[var(--shadow-card)] p-6 sm:p-8">
+              <div className="space-y-4">
+                <div className="flex flex-wrap items-center gap-2 text-xs">
+                  <span
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full font-medium capitalize ${
+                      job.status === "open"
+                        ? "bg-[var(--status-ok-bg)] text-[var(--status-ok)] border border-[var(--status-ok-border)]"
+                        : "bg-[var(--surface-subtle)] text-[var(--ink-muted)] border border-[var(--border)]"
+                    }`}
+                  >
+                    {job.status === "open" && (
+                      <span className="w-1.5 h-1.5 rounded-full bg-[var(--status-ok)]" aria-hidden="true" />
+                    )}
+                    {job.status}
+                  </span>
+                  {job.work_mode && job.work_mode !== "unknown" && (
+                    <span className="px-2.5 py-0.5 rounded-full bg-[var(--surface-subtle)] border border-[var(--border)] text-[var(--ink-secondary)] capitalize">
+                      {job.work_mode}
                     </span>
-                    {job.work_mode && job.work_mode !== "unknown" && (
-                      <span className="px-2.5 py-0.5 rounded-full bg-[var(--surface-subtle)] text-[var(--ink-secondary)] capitalize">
-                        {job.work_mode}
-                      </span>
-                    )}
-                    {job.employment_type && (
-                      <span className="px-2.5 py-0.5 rounded-full bg-[var(--surface-subtle)] text-[var(--ink-secondary)]">
-                        {job.employment_type}
-                      </span>
-                    )}
-                  </div>
-
-                  <h1 className="text-2xl sm:text-3xl font-semibold text-[var(--ink)]">
-                    {job.title}
-                  </h1>
-
-                  <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-[var(--ink-secondary)]">
-                    <Link
-                      href={`/browse/companies/${encodeURIComponent(job.company_slug)}`}
-                      className="inline-flex items-center gap-1.5 font-medium text-[var(--signal)] hover:underline"
-                    >
-                      <Building2 className="w-4 h-4" />
-                      {job.company_name}
-                    </Link>
-                    <Link
-                      href={`/browse/titles/${encodeURIComponent(job.title_slug)}`}
-                      className="inline-flex items-center gap-1.5 hover:text-[var(--ink)]"
-                    >
-                      <Briefcase className="w-4 h-4 text-[var(--ink-muted)]" />
-                      All {job.title} roles
-                    </Link>
-                    {job.locations && job.locations.length > 0 && (
-                      <span className="inline-flex items-center gap-1.5 text-[var(--ink-muted)]">
-                        <MapPin className="w-4 h-4" />
-                        {job.locations.join(" • ")}
-                      </span>
-                    )}
-                  </div>
+                  )}
+                  {job.employment_type && (
+                    <span className="px-2.5 py-0.5 rounded-full bg-[var(--surface-subtle)] border border-[var(--border)] text-[var(--ink-secondary)]">
+                      {job.employment_type}
+                    </span>
+                  )}
                 </div>
 
-                <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+                <h1 className="text-2xl sm:text-3xl font-semibold tracking-[-0.02em] text-[var(--ink)]">
+                  {job.title}
+                </h1>
+
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-[var(--ink-secondary)]">
+                  <Link
+                    href={`/browse/companies/${encodeURIComponent(job.company_slug)}`}
+                    className="inline-flex items-center gap-1.5 font-semibold text-[var(--ink)] hover:text-[var(--signal)] underline decoration-[var(--border-strong)] underline-offset-4"
+                  >
+                    <Building2 className="w-4 h-4 text-[var(--ink-muted)]" />
+                    {job.company_name}
+                  </Link>
+                  <Link
+                    href={`/browse/titles/${encodeURIComponent(job.title_slug)}`}
+                    className="inline-flex items-center gap-1.5 font-medium text-[var(--signal)] hover:underline"
+                  >
+                    <Briefcase className="w-4 h-4" />
+                    All {job.title} roles
+                  </Link>
+                  {job.locations && job.locations.length > 0 && (
+                    <span className="inline-flex items-center gap-1.5 text-[var(--ink-muted)]">
+                      <MapPin className="w-4 h-4" />
+                      {job.locations.join(" • ")}
+                    </span>
+                  )}
+                </div>
+
+                <div className="pt-1 flex flex-wrap items-center gap-2.5">
                   {(job.apply_url || job.job_url) && (
                     <a
                       href={job.apply_url || job.job_url || "#"}
@@ -215,10 +216,10 @@ export default function PublicJobDetailPage() {
 
               {job.description && (
                 <div className="mt-6 pt-6 border-t border-[var(--border)]">
-                  <h2 className="text-sm font-semibold text-[var(--ink)] mb-3">
+                  <h2 className="text-base font-semibold text-[var(--ink)] mb-3">
                     Job description
                   </h2>
-                  <div className="text-sm text-[var(--ink-secondary)] leading-relaxed whitespace-pre-line">
+                  <div className="max-w-3xl text-[15px] text-[var(--ink-secondary)] leading-relaxed whitespace-pre-line">
                     {job.description}
                   </div>
                 </div>
@@ -227,9 +228,17 @@ export default function PublicJobDetailPage() {
 
             {job.related_jobs && job.related_jobs.length > 0 && (
               <section>
-                <h2 className="text-lg font-semibold text-[var(--ink)] mb-4">
-                  Related open roles
-                </h2>
+                <div className="flex items-center justify-between gap-2 mb-4">
+                  <h2 className="text-lg font-semibold text-[var(--ink)]">
+                    Related open roles
+                  </h2>
+                  <Link
+                    href="/browse/jobs"
+                    className="text-xs font-medium text-[var(--signal)] hover:underline"
+                  >
+                    View all jobs →
+                  </Link>
+                </div>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   {job.related_jobs.map((rel) => (
                     <PublicJobCard key={rel.id} job={rel} />

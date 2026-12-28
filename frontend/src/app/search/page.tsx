@@ -86,7 +86,7 @@ function SearchPageInner() {
     <PublicShell showHeaderSearch={false} initialQuery={inputQ}>
       <section className="max-w-6xl mx-auto px-4 sm:px-6 py-10 sm:py-12">
         <div className="max-w-3xl">
-          <h1 className="text-2xl sm:text-3xl font-semibold text-[var(--ink)]">
+          <h1 className="text-2xl sm:text-3xl font-semibold tracking-[-0.02em] text-[var(--ink)]">
             Search jobs, companies &amp; job titles
           </h1>
           <p className="mt-1.5 text-sm text-[var(--ink-secondary)]">
@@ -94,7 +94,10 @@ function SearchPageInner() {
           </p>
         </div>
 
-        <form onSubmit={handleSubmit} className="mt-6 flex flex-col sm:flex-row gap-2.5">
+        <form
+          onSubmit={handleSubmit}
+          className="mt-6 bg-[var(--surface)] rounded-[var(--radius-lg)] border border-[var(--border)] shadow-[var(--shadow-card)] p-1.5 flex flex-col sm:flex-row items-stretch sm:items-center gap-1.5"
+        >
           <div className="relative flex-1">
             <Search className="w-4 h-4 text-[var(--ink-muted)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
@@ -103,34 +106,36 @@ function SearchPageInner() {
               onChange={(e) => setInputQ(e.target.value)}
               placeholder="Search by job title, company name, skill, or keyword..."
               aria-label="Search query"
-              className="w-full h-11 pl-10 pr-4 text-sm rounded-[var(--radius-md)] bg-[var(--surface)] border border-[var(--border-strong)] text-[var(--ink)] placeholder:text-[var(--ink-muted)] focus:outline-none focus:border-[var(--signal)]"
+              className="w-full h-10 pl-10 pr-4 text-sm bg-transparent text-[var(--ink)] placeholder:text-[var(--ink-muted)] focus:outline-none"
             />
           </div>
 
-          <select
-            value={workMode}
-            onChange={(e) => {
-              const nextMode = e.target.value;
-              setWorkMode(nextMode);
-              updateUrl(inputQ, activeType, nextMode);
-            }}
-            aria-label="Work mode filter"
-            className="h-11 px-3 text-sm rounded-[var(--radius-md)] bg-[var(--surface)] border border-[var(--border-strong)] text-[var(--ink)] focus:outline-none focus:border-[var(--signal)]"
-          >
-            <option value="">All work modes</option>
-            <option value="remote">Remote</option>
-            <option value="hybrid">Hybrid</option>
-            <option value="onsite">Onsite</option>
-          </select>
+          <div className="sm:border-l sm:border-[var(--border)] sm:pl-1.5 flex items-center">
+            <select
+              value={workMode}
+              onChange={(e) => {
+                const nextMode = e.target.value;
+                setWorkMode(nextMode);
+                updateUrl(inputQ, activeType, nextMode);
+              }}
+              aria-label="Work mode filter"
+              className="w-full sm:w-auto h-10 px-3 text-sm rounded-[var(--radius-md)] bg-transparent text-[var(--ink)] focus:outline-none cursor-pointer"
+            >
+              <option value="">All work modes</option>
+              <option value="remote">Remote</option>
+              <option value="hybrid">Hybrid</option>
+              <option value="onsite">Onsite</option>
+            </select>
+          </div>
 
-          <Button type="submit" variant="primary" className="h-11 px-5 shrink-0">
+          <Button type="submit" variant="primary" className="h-10 px-5 shrink-0">
             <Search className="w-4 h-4" />
             Search
           </Button>
         </form>
 
         {/* Category Tabs */}
-        <div className="mt-6 flex flex-wrap items-center gap-2 border-b border-[var(--border)] pb-3">
+        <div className="mt-5 flex flex-wrap items-center gap-2">
           {(
             [
               { id: "all", label: "All results" },
@@ -148,10 +153,10 @@ function SearchPageInner() {
                   setActiveType(tab.id);
                   updateUrl(inputQ, tab.id, workMode);
                 }}
-                className={`px-3.5 py-1.5 rounded-full text-xs font-medium transition-colors cursor-pointer ${
+                className={`px-3.5 py-1.5 rounded-full text-xs font-medium tabular-nums transition-colors cursor-pointer ${
                   active
-                    ? "bg-[var(--signal)] text-white"
-                    : "bg-[var(--surface)] text-[var(--ink-secondary)] border border-[var(--border)] hover:text-[var(--ink)]"
+                    ? "bg-[var(--signal)] text-white shadow-[var(--shadow-xs)]"
+                    : "bg-[var(--surface)] text-[var(--ink-secondary)] border border-[var(--border)] hover:border-[var(--border-strong)] hover:text-[var(--ink)]"
                 }`}
               >
                 {tab.label}
@@ -197,36 +202,38 @@ function SearchPageInner() {
                     {data.companies.items.map((company) => (
                       <div
                         key={company.id}
-                        className="bg-[var(--surface)] rounded-[var(--radius-lg)] p-4 shadow-[var(--shadow-card)] flex items-center justify-between gap-3"
+                        className="bg-[var(--surface)] rounded-[var(--radius-lg)] border border-[var(--border)] p-4 shadow-[var(--shadow-card)] hover:border-[var(--border-strong)] hover:shadow-[var(--shadow-elevated)] transition-all duration-150 flex flex-col justify-between gap-3"
                       >
-                        <div className="min-w-0">
-                          <Link
-                            href={`/browse/companies/${encodeURIComponent(company.slug)}`}
-                            className="text-sm font-semibold text-[var(--ink)] hover:text-[var(--signal)] truncate block"
-                          >
-                            {company.name}
-                          </Link>
-                          <p className="text-xs text-[var(--ink-muted)] mt-0.5">
-                            {company.open_jobs_count} open role
-                            {company.open_jobs_count === 1 ? "" : "s"}
-                          </p>
-                        </div>
-                        <div className="flex items-center gap-2 shrink-0">
+                        <div className="flex items-start justify-between gap-3">
+                          <div className="flex items-center gap-3 min-w-0">
+                            <span
+                              aria-hidden="true"
+                              className="w-10 h-10 rounded-[var(--radius-md)] bg-[var(--surface-subtle)] border border-[var(--border)] flex items-center justify-center text-sm font-semibold text-[var(--ink)] shrink-0"
+                            >
+                              {company.name.slice(0, 1).toUpperCase()}
+                            </span>
+                            <div className="min-w-0">
+                              <Link
+                                href={`/browse/companies/${encodeURIComponent(company.slug)}`}
+                                className="text-[15px] font-semibold text-[var(--ink)] hover:text-[var(--signal)] truncate block"
+                              >
+                                {company.name}
+                              </Link>
+                              <span className="inline-block mt-1 px-2 py-0.5 rounded-[var(--radius-sm)] bg-[var(--signal-soft)] text-[var(--signal)] text-[11px] font-medium tabular-nums">
+                                {company.open_jobs_count} open role
+                                {company.open_jobs_count === 1 ? "" : "s"}
+                              </span>
+                            </div>
+                          </div>
                           <a
                             href={company.careers_url}
                             target="_blank"
                             rel="noopener noreferrer"
                             aria-label={`${company.name} careers portal`}
-                            className="p-1.5 rounded-[var(--radius-sm)] text-[var(--ink-muted)] hover:text-[var(--ink)] hover:bg-[var(--surface-subtle)]"
+                            className="p-1.5 rounded-[var(--radius-sm)] text-[var(--ink-muted)] hover:text-[var(--ink)] hover:bg-[var(--surface-subtle)] shrink-0"
                           >
                             <ArrowUpRight className="w-4 h-4" />
                           </a>
-                          <Link
-                            href={`/browse/companies/${encodeURIComponent(company.slug)}`}
-                            className="text-xs font-medium text-[var(--signal)] hover:underline"
-                          >
-                            Open →
-                          </Link>
                         </div>
                       </div>
                     ))}
@@ -264,15 +271,24 @@ function SearchPageInner() {
                       <Link
                         key={item.slug}
                         href={`/browse/titles/${encodeURIComponent(item.slug)}`}
-                        className="bg-[var(--surface)] rounded-[var(--radius-lg)] p-4 shadow-[var(--shadow-card)] hover:shadow-[var(--shadow-elevated)] transition-shadow block"
+                        className="bg-[var(--surface)] rounded-[var(--radius-lg)] border border-[var(--border)] p-4 shadow-[var(--shadow-card)] hover:border-[var(--border-strong)] hover:shadow-[var(--shadow-elevated)] transition-all duration-150 flex flex-col justify-between gap-3 group"
                       >
-                        <div className="text-sm font-semibold text-[var(--ink)] line-clamp-1">
-                          {item.title}
+                        <div>
+                          <div className="text-[15px] font-semibold text-[var(--ink)] group-hover:text-[var(--signal)] transition-colors line-clamp-1">
+                            {item.title}
+                          </div>
+                          <div className="mt-1 text-xs text-[var(--ink-muted)] tabular-nums">
+                            Across {item.company_count} compan
+                            {item.company_count === 1 ? "y" : "ies"}
+                          </div>
                         </div>
-                        <div className="mt-1 text-xs text-[var(--ink-muted)]">
-                          {item.open_jobs_count} open role{item.open_jobs_count === 1 ? "" : "s"}{" "}
-                          across {item.company_count} compan
-                          {item.company_count === 1 ? "y" : "ies"}
+                        <div className="pt-2.5 border-t border-[var(--border)] flex items-center justify-between text-xs">
+                          <span className="font-medium text-[var(--signal)] tabular-nums">
+                            {item.open_jobs_count} open role{item.open_jobs_count === 1 ? "" : "s"}
+                          </span>
+                          <span className="text-[var(--ink-secondary)] group-hover:text-[var(--ink)] transition-colors">
+                            Explore →
+                          </span>
                         </div>
                       </Link>
                     ))}

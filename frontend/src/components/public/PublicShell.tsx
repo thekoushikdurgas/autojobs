@@ -17,7 +17,7 @@ const PUBLIC_NAV = [
 
 export function PublicShell({
   children,
-  showHeaderSearch = true,
+  showHeaderSearch = false,
   initialQuery = "",
 }: {
   children: React.ReactNode;
@@ -47,21 +47,21 @@ export function PublicShell({
             <Image
               src="/logo.png"
               alt="InfraHireJobs logo"
-              width={36}
-              height={36}
-              className="w-9 h-9 rounded-[var(--radius-md)] object-cover shadow-[var(--shadow-xs)] transition-transform duration-150 group-hover:scale-105"
+              width={34}
+              height={34}
+              className="w-8.5 h-8.5 rounded-[var(--radius-md)] object-cover shadow-[var(--shadow-xs)] transition-transform duration-150 group-hover:scale-105"
             />
-            <div className="leading-tight">
-              <span className="text-[15px] font-semibold tracking-tight text-[var(--ink)] block">
+            <div className="leading-tight flex items-baseline gap-2">
+              <span className="text-[15px] font-semibold tracking-[-0.02em] text-[var(--ink)]">
                 InfraHireJobs
               </span>
-              <span className="text-[11px] text-[var(--ink-muted)] hidden sm:block">
+              <span className="text-[11px] font-mono text-[var(--ink-muted)] hidden sm:inline">
                 infrahirejobs.co
               </span>
             </div>
           </Link>
 
-          <nav aria-label="Public navigation" className="hidden md:flex items-center gap-5 text-sm">
+          <nav aria-label="Public navigation" className="hidden md:flex items-center gap-6 text-[13px]">
             {PUBLIC_NAV.map(({ href, label }) => {
               const active = pathname === href || pathname?.startsWith(href + "/");
               return (
@@ -71,7 +71,7 @@ export function PublicShell({
                   className={`py-1 border-b-2 transition-colors ${
                     active
                       ? "font-semibold text-[var(--signal)] border-[var(--signal)]"
-                      : "text-[var(--ink-secondary)] border-transparent hover:text-[var(--ink)]"
+                      : "font-medium text-[var(--ink-secondary)] border-transparent hover:text-[var(--ink)]"
                   }`}
                 >
                   {label}
@@ -114,16 +114,38 @@ export function PublicShell({
             )}
           </div>
         </div>
+        {/* Mobile navigation strip */}
+        <nav
+          aria-label="Mobile navigation"
+          className="md:hidden border-t border-[var(--border)] px-4 py-2 flex items-center gap-4 overflow-x-auto text-xs"
+        >
+          {PUBLIC_NAV.map(({ href, label }) => {
+            const active = pathname === href || pathname?.startsWith(href + "/");
+            return (
+              <Link
+                key={href}
+                href={href}
+                className={`whitespace-nowrap py-0.5 transition-colors ${
+                  active
+                    ? "font-semibold text-[var(--signal)]"
+                    : "font-medium text-[var(--ink-secondary)] hover:text-[var(--ink)]"
+                }`}
+              >
+                {label}
+              </Link>
+            );
+          })}
+        </nav>
       </header>
 
       <main className="flex-1">{children}</main>
 
-      <footer className="border-t border-[var(--border)] bg-[var(--surface-subtle)]/40 mt-12">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 py-6 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-[var(--ink-muted)]">
+      <footer className="border-t border-[var(--border)] bg-[var(--surface-subtle)]/40 mt-14">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 py-7 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-[var(--ink-muted)]">
           <div className="flex items-center gap-2">
-            <Radio className="w-3.5 h-3.5 text-[var(--signal)]" />
-            <span className="font-medium text-[var(--ink-secondary)]">InfraHireJobs</span>
-            <span>— Career Monitoring &amp; Matching Desk</span>
+            <Radio className="w-3.5 h-3.5 text-[var(--signal)] shrink-0" />
+            <span className="font-semibold text-[var(--ink-secondary)]">InfraHireJobs</span>
+            <span>(infrahirejobs.co) — Career Monitoring &amp; Matching Desk</span>
           </div>
           <div className="flex flex-wrap items-center gap-4">
             <Link href="/search" className="hover:text-[var(--ink)] transition-colors">

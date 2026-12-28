@@ -69,15 +69,18 @@ function PublicJobsListInner() {
   return (
     <PublicShell>
       <section className="max-w-6xl mx-auto px-4 sm:px-6 py-10 sm:py-12">
-        <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4">
+        <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-3">
           <div>
-            <h1 className="text-2xl sm:text-3xl font-semibold text-[var(--ink)]">
-              All Open Jobs ({total})
+            <h1 className="text-2xl sm:text-3xl font-semibold tracking-[-0.02em] text-[var(--ink)] tabular-nums">
+              All Open Jobs ({total.toLocaleString()})
             </h1>
             <p className="mt-1.5 text-sm text-[var(--ink-secondary)]">
               Publicly tracked openings across all monitored company career pages.
             </p>
           </div>
+          <span className="text-xs font-mono text-[var(--ink-muted)] shrink-0">
+            Verified infrastructure roles
+          </span>
         </div>
 
         <form
@@ -85,7 +88,7 @@ function PublicJobsListInner() {
             e.preventDefault();
             applyFilters(q, workMode);
           }}
-          className="mt-6 flex flex-col sm:flex-row gap-2.5"
+          className="mt-6 bg-[var(--surface)] rounded-[var(--radius-lg)] border border-[var(--border)] shadow-[var(--shadow-card)] p-1.5 flex flex-col sm:flex-row items-stretch sm:items-center gap-1.5"
         >
           <div className="relative flex-1">
             <Search className="w-4 h-4 text-[var(--ink-muted)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -94,25 +97,28 @@ function PublicJobsListInner() {
               value={q}
               onChange={(e) => setQ(e.target.value)}
               placeholder="Filter jobs by title, company, or keyword..."
-              className="w-full h-10 pl-10 pr-4 text-sm rounded-[var(--radius-md)] bg-[var(--surface)] border border-[var(--border-strong)] text-[var(--ink)] placeholder:text-[var(--ink-muted)] focus:outline-none focus:border-[var(--signal)]"
+              aria-label="Filter jobs"
+              className="w-full h-10 pl-10 pr-4 text-sm bg-transparent text-[var(--ink)] placeholder:text-[var(--ink-muted)] focus:outline-none"
             />
           </div>
-          <select
-            value={workMode}
-            onChange={(e) => {
-              const nextMode = e.target.value;
-              setWorkMode(nextMode);
-              applyFilters(q, nextMode);
-            }}
-            aria-label="Filter by work mode"
-            className="h-10 px-3 text-sm rounded-[var(--radius-md)] bg-[var(--surface)] border border-[var(--border-strong)] text-[var(--ink)]"
-          >
-            <option value="">All work modes</option>
-            <option value="remote">Remote</option>
-            <option value="hybrid">Hybrid</option>
-            <option value="onsite">Onsite</option>
-          </select>
-          <Button type="submit" variant="primary" className="h-10 px-4">
+          <div className="sm:border-l sm:border-[var(--border)] sm:pl-1.5 flex items-center">
+            <select
+              value={workMode}
+              onChange={(e) => {
+                const nextMode = e.target.value;
+                setWorkMode(nextMode);
+                applyFilters(q, nextMode);
+              }}
+              aria-label="Filter by work mode"
+              className="w-full sm:w-auto h-10 px-3 text-sm rounded-[var(--radius-md)] bg-transparent text-[var(--ink)] focus:outline-none cursor-pointer"
+            >
+              <option value="">All work modes</option>
+              <option value="remote">Remote</option>
+              <option value="hybrid">Hybrid</option>
+              <option value="onsite">Onsite</option>
+            </select>
+          </div>
+          <Button type="submit" variant="primary" className="h-10 px-4 shrink-0">
             Filter
           </Button>
         </form>

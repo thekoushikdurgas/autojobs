@@ -64,14 +64,17 @@ function PublicCompaniesInner() {
   return (
     <PublicShell>
       <section className="max-w-6xl mx-auto px-4 sm:px-6 py-10 sm:py-12">
-        <h1 className="text-2xl sm:text-3xl font-semibold text-[var(--ink)]">
-          Hiring Companies ({total})
+        <h1 className="text-2xl sm:text-3xl font-semibold tracking-[-0.02em] text-[var(--ink)] tabular-nums">
+          Hiring Companies ({total.toLocaleString()})
         </h1>
         <p className="mt-1.5 text-sm text-[var(--ink-secondary)]">
           Browse every tracked company, inspect open roles, or visit their official careers portal.
         </p>
 
-        <form onSubmit={handleSubmit} className="mt-6 flex flex-col sm:flex-row gap-2.5 max-w-xl">
+        <form
+          onSubmit={handleSubmit}
+          className="mt-6 max-w-xl bg-[var(--surface)] rounded-[var(--radius-lg)] border border-[var(--border)] shadow-[var(--shadow-card)] p-1.5 flex flex-col sm:flex-row items-stretch sm:items-center gap-1.5"
+        >
           <div className="relative flex-1">
             <Search className="w-4 h-4 text-[var(--ink-muted)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
@@ -79,10 +82,11 @@ function PublicCompaniesInner() {
               value={q}
               onChange={(e) => setQ(e.target.value)}
               placeholder="Filter companies by name..."
-              className="w-full h-10 pl-10 pr-4 text-sm rounded-[var(--radius-md)] bg-[var(--surface)] border border-[var(--border-strong)] text-[var(--ink)] placeholder:text-[var(--ink-muted)] focus:outline-none focus:border-[var(--signal)]"
+              aria-label="Filter companies"
+              className="w-full h-10 pl-10 pr-4 text-sm bg-transparent text-[var(--ink)] placeholder:text-[var(--ink-muted)] focus:outline-none"
             />
           </div>
-          <Button type="submit" variant="primary" className="h-10 px-4">
+          <Button type="submit" variant="primary" className="h-10 px-4 shrink-0">
             Filter
           </Button>
         </form>
@@ -105,20 +109,27 @@ function PublicCompaniesInner() {
               {companies.map((co) => (
                 <div
                   key={co.id}
-                  className="bg-[var(--surface)] rounded-[var(--radius-lg)] p-5 shadow-[var(--shadow-card)] flex flex-col justify-between gap-3"
+                  className="bg-[var(--surface)] rounded-[var(--radius-lg)] border border-[var(--border)] p-5 shadow-[var(--shadow-card)] hover:border-[var(--border-strong)] hover:shadow-[var(--shadow-elevated)] transition-all duration-150 flex flex-col justify-between gap-3.5"
                 >
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <Link
-                        href={`/browse/companies/${encodeURIComponent(co.slug)}`}
-                        className="text-base font-semibold text-[var(--ink)] hover:text-[var(--signal)] truncate block"
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <span
+                        aria-hidden="true"
+                        className="w-10 h-10 rounded-[var(--radius-md)] bg-[var(--surface-subtle)] border border-[var(--border)] flex items-center justify-center text-sm font-semibold text-[var(--ink)] shrink-0"
                       >
-                        {co.name}
-                      </Link>
-                      <p className="text-xs text-[var(--ink-muted)] mt-1">
-                        {co.open_jobs_count} open role{co.open_jobs_count === 1 ? "" : "s"} •{" "}
-                        {co.total_jobs_count} tracked
-                      </p>
+                        {co.name.slice(0, 1).toUpperCase()}
+                      </span>
+                      <div className="min-w-0">
+                        <Link
+                          href={`/browse/companies/${encodeURIComponent(co.slug)}`}
+                          className="text-[15px] font-semibold text-[var(--ink)] hover:text-[var(--signal)] truncate block"
+                        >
+                          {co.name}
+                        </Link>
+                        <p className="text-xs text-[var(--ink-muted)] mt-0.5 tabular-nums">
+                          {co.total_jobs_count} tracked
+                        </p>
+                      </div>
                     </div>
                     <a
                       href={co.careers_url}
@@ -131,10 +142,13 @@ function PublicCompaniesInner() {
                     </a>
                   </div>
 
-                  <div className="pt-2 border-t border-[var(--border)] flex items-center justify-between text-xs">
+                  <div className="pt-2.5 border-t border-[var(--border)] flex items-center justify-between text-xs">
+                    <span className="px-2 py-0.5 rounded-[var(--radius-sm)] bg-[var(--signal-soft)] text-[var(--signal)] font-medium tabular-nums">
+                      {co.open_jobs_count} open role{co.open_jobs_count === 1 ? "" : "s"}
+                    </span>
                     <Link
                       href={`/browse/companies/${encodeURIComponent(co.slug)}`}
-                      className="font-medium text-[var(--signal)] hover:underline"
+                      className="font-semibold text-[var(--signal)] hover:underline"
                     >
                       View company jobs →
                     </Link>

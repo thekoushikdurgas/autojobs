@@ -613,7 +613,7 @@ export default function CompaniesPage() {
 
         <div className="overflow-x-auto">
           <table className="w-full text-sm text-left">
-            <thead className="bg-[var(--surface-subtle)] border-b border-[var(--border)] text-xs font-medium text-[var(--ink-secondary)]">
+            <thead className="bg-[var(--surface-subtle)] border-b border-[var(--border)] text-[11px] uppercase tracking-wider font-semibold text-[var(--ink-muted)]">
               <tr>
                 <th scope="col" className="px-2.5 py-2.5 w-9 min-w-[36px] max-w-[36px]">
                   <IndeterminateCheckbox
@@ -923,7 +923,10 @@ export default function CompaniesPage() {
             />
           </div>
           <div>
-            <FieldLabel htmlFor="co-config">Adapter config JSON (optional)</FieldLabel>
+            <div className="flex items-center justify-between gap-2">
+              <FieldLabel htmlFor="co-config">Adapter config JSON (optional)</FieldLabel>
+              <span className="text-[11px] font-mono text-[var(--ink-muted)]">application/json</span>
+            </div>
             <Input
               id="co-config"
               value={configText}
@@ -935,7 +938,7 @@ export default function CompaniesPage() {
 
           {formError && <StatusBanner tone="danger">{formError}</StatusBanner>}
 
-          <div className="flex justify-end gap-2 pt-2 border-t border-[var(--border)]">
+          <div className="flex justify-end gap-2 pt-4 mt-2 border-t border-[var(--border)]">
             <Button type="button" variant="secondary" size="sm" onClick={() => setShowAdd(false)}>
               Cancel
             </Button>

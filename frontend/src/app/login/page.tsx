@@ -4,7 +4,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { Eye, EyeOff, Lock } from "lucide-react";
+import { ArrowLeft, Eye, EyeOff, Lock } from "lucide-react";
 import { toast } from "sonner";
 import { Button, FieldLabel, Input, StatusBanner } from "@/components/ui/primitives";
 import { ApiError, apiFetch } from "@/lib/api";
@@ -38,6 +38,14 @@ export default function LoginPage() {
   return (
     <div className="min-h-screen flex flex-col items-center justify-center bg-[var(--canvas)] px-4 py-12">
       <main className="w-full max-w-[410px]">
+        <Link
+          href="/"
+          className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--ink-muted)] hover:text-[var(--ink)] mb-5 transition-colors"
+        >
+          <ArrowLeft className="w-3.5 h-3.5" />
+          Back to InfraHireJobs
+        </Link>
+
         <div className="flex items-center gap-3 mb-7">
           <Image
             src="/logo.png"
@@ -47,7 +55,7 @@ export default function LoginPage() {
             className="w-10 h-10 rounded-[var(--radius-md)] object-cover shadow-[var(--shadow-xs)] shrink-0"
           />
           <div className="min-w-0">
-            <h1 className="text-xl font-semibold text-[var(--ink)] leading-tight">
+            <h1 className="text-xl font-semibold tracking-[-0.02em] text-[var(--ink)] leading-tight">
               InfraHireJobs
             </h1>
             <p className="text-xs text-[var(--ink-muted)] mt-0.5">
@@ -56,7 +64,7 @@ export default function LoginPage() {
           </div>
         </div>
 
-        <div className="bg-[var(--surface)] rounded-[var(--radius-lg)] shadow-[var(--shadow-elevated)] p-6 sm:p-7">
+        <div className="bg-[var(--surface)] rounded-[var(--radius-lg)] border border-[var(--border)] shadow-[var(--shadow-elevated)] p-6 sm:p-7">
           <div className="mb-5">
             <h2 className="text-base font-semibold text-[var(--ink)]">
               Sign in to your desk

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Check, Download, Mail, RefreshCw, X } from "lucide-react";
+import { Check, Download, Mail, RefreshCw, Search, X } from "lucide-react";
 import { Pagination, SortableTh } from "@/components/ui/DataTable";
 import { OutreachTabs } from "@/components/outreach/OutreachPrimitives";
 import { AppShell } from "@/components/shell/AppShell";
@@ -408,7 +408,8 @@ export default function InboxIntelligencePage() {
           <Card className="overflow-hidden">
             <CardHeader title={`Threads (${threads.length})`} />
             <div className="p-3 border-b border-[var(--border)] bg-[var(--surface-subtle)]/35 space-y-2">
-              <div role="search">
+              <div role="search" className="relative">
+                <Search className="w-3.5 h-3.5 text-[var(--ink-muted)] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true" />
                 <Input
                   type="search"
                   aria-label="Search threads"
@@ -418,7 +419,7 @@ export default function InboxIntelligencePage() {
                     setThreadsPage(0);
                   }}
                   placeholder="Search subject, sender, or snippet…"
-                  className="h-9 text-xs"
+                  className="h-9 pl-8 text-xs"
                 />
               </div>
               <div className="grid grid-cols-2 gap-2">
@@ -559,64 +560,96 @@ export default function InboxIntelligencePage() {
             {!threadDetail ? (
               <EmptyState title="No thread selected" />
             ) : (
-              <div className="divide-y divide-[var(--border)]">
-                {threadDetail.messages.map((m) => (
-                  <article key={m.id} className="p-5 space-y-3">
-                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                      <div className="flex flex-wrap items-center gap-1.5 min-w-0">
-                        <span className="font-semibold text-[var(--ink)]">{m.from_name || m.from_email}</span>
-                        <span className="font-mono text-[var(--ink-muted)] truncate">&lt;{m.from_email}&gt;</span>
-                        <span className="px-2 py-0.5 rounded bg-[var(--surface-subtle)] text-[11px]">{m.direction}</span>
-                        <span className="px-2 py-0.5 rounded bg-[var(--surface-subtle)] font-mono text-[10px] text-[var(--ink-muted)]">
-                          {m.folder_name}
+              <div className="p-5 space-y-4 bg-[var(--surface-subtle)]/25">
+                {threadDetail.messages.map((m) => {
+                  const senderLabel = (m.from_name || m.from_email || "?").trim();
+                  const initials = senderLabel
+                    .split(/[\s._@-]+/)
+                    .filter(Boolean)
+                    .slice(0, 2)
+                    .map((p) => p[0]?.toUpperCase() ?? "")
+                    .join("") || "?";
+                  const isInbound = m.direction === "inbound";
+
+                  return (
+                    <article
+                      key={m.id}
+                      className="rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] p-5 shadow-[var(--shadow-xs)] space-y-3"
+                    >
+                      <div className="flex flex-wrap items-start justify-between gap-3 text-xs">
+                        <div className="flex items-start gap-3 min-w-0">
+                          <div
+                            aria-hidden="true"
+                            className={`w-9 h-9 rounded-full flex items-center justify-center text-xs font-semibold shrink-0 border ${
+                              isInbound
+                                ? "bg-[var(--signal-soft)] text-[var(--signal)] border-[var(--signal-border)]"
+                                : "bg-[var(--surface-subtle)] text-[var(--ink-secondary)] border-[var(--border)]"
+                            }`}
+                          >
+                            {initials}
+                          </div>
+                          <div className="min-w-0 space-y-1">
+                            <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                              <span className="font-semibold text-[var(--ink)]">{m.from_name || m.from_email}</span>
+                              <span className="font-mono text-[var(--ink-muted)] truncate">&lt;{m.from_email}&gt;</span>
+                            </div>
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="px-2 py-0.5 rounded bg-[var(--surface-subtle)] text-[11px] capitalize">
+                                {m.direction}
+                              </span>
+                              <span className="px-2 py-0.5 rounded bg-[var(--surface-subtle)] font-mono text-[10px] text-[var(--ink-muted)]">
+                                {m.folder_name}
+                              </span>
+                              {m.account_email && (
+                                <span className="px-2 py-0.5 rounded bg-[var(--signal-soft)] text-[var(--signal)] font-mono text-[10px]">
+                                  {m.account_email}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                        <span className="font-mono text-[var(--ink-muted)] tabular-nums shrink-0">
+                          {m.sent_at ? formatIST(m.sent_at) : "—"}
                         </span>
-                        {m.account_email && (
-                          <span className="px-2 py-0.5 rounded bg-[var(--signal-soft)] text-[var(--signal)] font-mono text-[10px]">
-                            {m.account_email}
-                          </span>
-                        )}
                       </div>
-                      <span className="font-mono text-[var(--ink-muted)] tabular-nums shrink-0">
-                        {m.sent_at ? formatIST(m.sent_at) : "—"}
-                      </span>
-                    </div>
-                    <h3 className="text-sm font-semibold text-[var(--ink)]">{m.subject}</h3>
-                    <pre className="whitespace-pre-wrap font-sans text-[13px] text-[var(--ink-secondary)] leading-relaxed max-w-[70ch]">
-                      {m.body_text}
-                    </pre>
+                      <h3 className="text-sm font-semibold text-[var(--ink)]">{m.subject}</h3>
+                      <pre className="whitespace-pre-wrap font-sans text-[13px] text-[var(--ink-secondary)] leading-relaxed max-w-[70ch]">
+                        {m.body_text}
+                      </pre>
 
-                    {m.attachments.length > 0 && (
-                      <div className="flex flex-wrap gap-2 pt-2 border-t border-[var(--border)]">
-                        {m.attachments.map((att) => (
-                          <a
-                            key={att.id}
-                            href={`/api/v1/email/attachments/${att.id}/download`}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded border border-[var(--border)] bg-[var(--surface)] text-xs hover:border-[var(--signal)]"
-                          >
-                            <Download className="w-3.5 h-3.5 text-[var(--signal)]" aria-hidden="true" />
-                            {att.filename} ({Math.max(1, Math.round(att.size_bytes / 1024))} KB)
-                          </a>
-                        ))}
-                      </div>
-                    )}
+                      {m.attachments.length > 0 && (
+                        <div className="flex flex-wrap gap-2 pt-2.5 border-t border-[var(--border)]">
+                          {m.attachments.map((att) => (
+                            <a
+                              key={att.id}
+                              href={`/api/v1/email/attachments/${att.id}/download`}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-2 px-3 py-1.5 rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface-subtle)]/50 text-xs font-mono hover:border-[var(--signal)] transition-colors"
+                            >
+                              <Download className="w-3.5 h-3.5 text-[var(--signal)]" aria-hidden="true" />
+                              {att.filename} ({Math.max(1, Math.round(att.size_bytes / 1024))} KB)
+                            </a>
+                          ))}
+                        </div>
+                      )}
 
-                    {m.associations.length > 0 && (
-                      <div className="flex flex-wrap gap-2 pt-2 border-t border-[var(--border)] text-[11px]">
-                        {m.associations.map((a) => (
-                          <Link
-                            key={a.id}
-                            href={a.job_posting_id ? `/jobs/${a.job_posting_id}` : "/jobs"}
-                            className="px-2 py-0.5 rounded-full bg-[var(--signal-soft)] text-[var(--signal)] hover:underline"
-                          >
-                            Linked: {a.company_name || "Company"} {a.job_title_snapshot ? `— ${a.job_title_snapshot}` : ""}
-                          </Link>
-                        ))}
-                      </div>
-                    )}
-                  </article>
-                ))}
+                      {m.associations.length > 0 && (
+                        <div className="flex flex-wrap gap-2 pt-2.5 border-t border-[var(--border)] text-[11px]">
+                          {m.associations.map((a) => (
+                            <Link
+                              key={a.id}
+                              href={a.job_posting_id ? `/jobs/${a.job_posting_id}` : "/jobs"}
+                              className="px-2.5 py-1 rounded-full bg-[var(--signal-soft)] text-[var(--signal)] border border-[var(--signal-border)] hover:underline"
+                            >
+                              Linked: {a.company_name || "Company"} {a.job_title_snapshot ? `— ${a.job_title_snapshot}` : ""}
+                            </Link>
+                          ))}
+                        </div>
+                      )}
+                    </article>
+                  );
+                })}
               </div>
             )}
           </Card>

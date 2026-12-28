@@ -352,6 +352,11 @@ function NewTailoringInner() {
           <CardHeader
             title="1. Source profile & target job description"
             description="Every tailored bullet is strictly grounded to your verified profile"
+            action={
+              <span className="px-2 py-0.5 rounded-[var(--radius-sm)] bg-[var(--surface-subtle)] border border-[var(--border)] font-mono text-[10px] tracking-wider uppercase text-[var(--ink-muted)]">
+                Grounded Mode
+              </span>
+            }
           />
           <form onSubmit={handlePreviewEval} className="p-6 space-y-5">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -402,14 +407,22 @@ function NewTailoringInner() {
             </div>
 
             <div className="rounded-[var(--radius-md)] border border-dashed border-[var(--border-strong)] p-4 bg-[var(--surface-subtle)]/50 flex flex-wrap items-center justify-between gap-3">
-              <div className="text-xs text-[var(--ink-secondary)]">
-                {uploadedResume ? (
-                  <span className="font-medium text-[var(--ink)]">
-                    Uploaded: {uploadedResume.name} ({uploadedResume.sizeKB} KB)
-                  </span>
-                ) : (
-                  "Or upload a fresh PDF / DOCX / TXT resume to parse and save as a new profile"
-                )}
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-8 h-8 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface)] flex items-center justify-center shrink-0 text-[var(--ink-muted)]">
+                  <FileText className="w-4 h-4" aria-hidden="true" />
+                </div>
+                <div className="text-xs text-[var(--ink-secondary)] min-w-0">
+                  {uploadedResume ? (
+                    <span className="font-medium text-[var(--ink)]">
+                      Uploaded: {uploadedResume.name} ({uploadedResume.sizeKB} KB)
+                    </span>
+                  ) : (
+                    <>
+                      <div className="font-medium text-[var(--ink)]">Upload or replace source resume</div>
+                      <div className="text-[11px] text-[var(--ink-muted)]">Supports .pdf, .docx, .txt (max 10 MB)</div>
+                    </>
+                  )}
+                </div>
               </div>
               <div className="flex items-center gap-2">
                 {uploadedResume && (
@@ -496,22 +509,27 @@ function NewTailoringInner() {
                         onClick={() => void loadScrapedJobDetail(j.id)}
                         className={`w-full text-left px-3 py-2.5 flex items-center justify-between gap-3 text-xs transition-colors cursor-pointer ${
                           isPicked
-                            ? "bg-[var(--signal-soft)]"
+                            ? "bg-[var(--signal-soft)] border-l-2 border-l-[var(--signal)]"
                             : "hover:bg-[var(--surface-subtle)]/70"
                         }`}
                       >
-                        <div className="min-w-0 flex-1">
-                          <div className="font-medium text-[var(--ink)] truncate">{j.title}</div>
-                          <div className="text-[var(--ink-muted)] truncate mt-0.5">
-                            {j.company_name}
-                            {j.locations?.[0] ? ` • ${j.locations[0]}` : ""}
-                            {j.latest_tailoring_run
-                              ? ` • Tailored (${j.latest_tailoring_run.run_status})`
-                              : ""}
+                        <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                          <div className="shrink-0">
+                            <ScoreBadge score={j.latest_score} />
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <div className="font-medium text-[var(--ink)] truncate">
+                              {j.title} <span className="text-[var(--ink-muted)] font-normal">• {j.company_name}</span>
+                            </div>
+                            {j.latest_tailoring_run && (
+                              <div className="text-[11px] text-[var(--ink-muted)] truncate mt-0.5">
+                                Tailored ({j.latest_tailoring_run.run_status})
+                              </div>
+                            )}
                           </div>
                         </div>
-                        <div className="shrink-0">
-                          <ScoreBadge score={j.latest_score} />
+                        <div className="shrink-0 text-[11px] text-[var(--ink-muted)] truncate max-w-[140px]">
+                          {j.locations?.[0] || "Remote / Flexible"}
                         </div>
                       </button>
                     );
@@ -556,23 +574,37 @@ function NewTailoringInner() {
                       : ""}
                   </div>
                   {selectedJobDetail.latest_match && (
-                    <div className="flex flex-wrap gap-1.5 pt-1">
-                      {selectedJobDetail.latest_match.matched_skills_json.slice(0, 8).map((s) => (
-                        <span
-                          key={s}
-                          className="px-1.5 py-0.5 rounded bg-[var(--status-ok-bg)] text-[var(--status-ok)] border border-[var(--status-ok-border)]"
-                        >
-                          {s}
-                        </span>
-                      ))}
-                      {selectedJobDetail.latest_match.missing_skills_json.slice(0, 6).map((s) => (
-                        <span
-                          key={s}
-                          className="px-1.5 py-0.5 rounded bg-[var(--status-warn-bg)] text-[var(--status-warn)] border border-[var(--status-warn-border)]"
-                        >
-                          {s}
-                        </span>
-                      ))}
+                    <div className="space-y-1.5 pt-1 border-t border-[var(--border)]">
+                      {selectedJobDetail.latest_match.matched_skills_json.length > 0 && (
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="text-[11px] text-[var(--ink-muted)] font-medium mr-0.5">
+                            Matched:
+                          </span>
+                          {selectedJobDetail.latest_match.matched_skills_json.slice(0, 8).map((s) => (
+                            <span
+                              key={s}
+                              className="px-1.5 py-0.5 rounded bg-[var(--status-ok-bg)] text-[var(--status-ok)] border border-[var(--status-ok-border)]"
+                            >
+                              {s}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                      {selectedJobDetail.latest_match.missing_skills_json.length > 0 && (
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="text-[11px] text-[var(--ink-muted)] font-medium mr-0.5">
+                            Missing:
+                          </span>
+                          {selectedJobDetail.latest_match.missing_skills_json.slice(0, 6).map((s) => (
+                            <span
+                              key={s}
+                              className="px-1.5 py-0.5 rounded bg-[var(--status-warn-bg)] text-[var(--status-warn)] border border-[var(--status-warn-border)]"
+                            >
+                              {s}
+                            </span>
+                          ))}
+                        </div>
+                      )}
                     </div>
                   )}
                   {selectedJobDetail.latest_match &&
@@ -700,7 +732,7 @@ function NewTailoringInner() {
               </label>
             </div>
 
-            <div className="flex flex-wrap items-center gap-3 pt-2">
+            <div className="flex flex-wrap items-center justify-end gap-3 pt-3 border-t border-[var(--border)]">
               <Button type="submit" variant="secondary" disabled={analyzing || starting}>
                 <Sparkles className="w-4 h-4" />
                 {analyzing ? "Evaluating JD..." : "Preview eval & Loop B"}
@@ -724,6 +756,20 @@ function NewTailoringInner() {
             <CardHeader
               title="2. Baseline & Loop B"
               description="Preview deterministic coverage and clarify missing critical skills before generating"
+              action={
+                <span
+                  className={`inline-flex items-center gap-1.5 font-mono text-[10px] tracking-wider uppercase ${
+                    preview ? "text-[var(--signal)] font-semibold" : "text-[var(--ink-muted)]"
+                  }`}
+                >
+                  <span
+                    className={`w-1.5 h-1.5 rounded-full ${
+                      preview ? "bg-[var(--signal)]" : "bg-[var(--ink-muted)]/50"
+                    }`}
+                  />
+                  Live Eval
+                </span>
+              }
             />
             <div className="p-5 space-y-4">
               {!preview ? (

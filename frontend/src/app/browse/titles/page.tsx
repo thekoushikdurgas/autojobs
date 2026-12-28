@@ -64,14 +64,17 @@ function PublicTitlesInner() {
   return (
     <PublicShell>
       <section className="max-w-6xl mx-auto px-4 sm:px-6 py-10 sm:py-12">
-        <h1 className="text-2xl sm:text-3xl font-semibold text-[var(--ink)]">
-          Job Titles ({total})
+        <h1 className="text-2xl sm:text-3xl font-semibold tracking-[-0.02em] text-[var(--ink)] tabular-nums">
+          Job Titles ({total.toLocaleString()})
         </h1>
         <p className="mt-1.5 text-sm text-[var(--ink-secondary)]">
           Explore every open role title, see how many companies are hiring, and jump into matching jobs.
         </p>
 
-        <form onSubmit={handleSubmit} className="mt-6 flex flex-col sm:flex-row gap-2.5 max-w-xl">
+        <form
+          onSubmit={handleSubmit}
+          className="mt-6 max-w-xl bg-[var(--surface)] rounded-[var(--radius-lg)] border border-[var(--border)] shadow-[var(--shadow-card)] p-1.5 flex flex-col sm:flex-row items-stretch sm:items-center gap-1.5"
+        >
           <div className="relative flex-1">
             <Search className="w-4 h-4 text-[var(--ink-muted)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
@@ -79,10 +82,11 @@ function PublicTitlesInner() {
               value={q}
               onChange={(e) => setQ(e.target.value)}
               placeholder="Filter job titles (e.g. Platform Engineer, Staff)..."
-              className="w-full h-10 pl-10 pr-4 text-sm rounded-[var(--radius-md)] bg-[var(--surface)] border border-[var(--border-strong)] text-[var(--ink)] placeholder:text-[var(--ink-muted)] focus:outline-none focus:border-[var(--signal)]"
+              aria-label="Filter job titles"
+              className="w-full h-10 pl-10 pr-4 text-sm bg-transparent text-[var(--ink)] placeholder:text-[var(--ink-muted)] focus:outline-none"
             />
           </div>
-          <Button type="submit" variant="primary" className="h-10 px-4">
+          <Button type="submit" variant="primary" className="h-10 px-4 shrink-0">
             Filter
           </Button>
         </form>
@@ -106,22 +110,29 @@ function PublicTitlesInner() {
                 <Link
                   key={item.slug}
                   href={`/browse/titles/${encodeURIComponent(item.slug)}`}
-                  className="bg-[var(--surface)] rounded-[var(--radius-lg)] p-5 shadow-[var(--shadow-card)] hover:shadow-[var(--shadow-elevated)] transition-shadow flex flex-col justify-between gap-3"
+                  className="bg-[var(--surface)] rounded-[var(--radius-lg)] border border-[var(--border)] p-5 shadow-[var(--shadow-card)] hover:border-[var(--border-strong)] hover:shadow-[var(--shadow-elevated)] transition-all duration-150 flex flex-col justify-between gap-3 group"
                 >
                   <div>
-                    <h2 className="text-base font-semibold text-[var(--ink)] line-clamp-2">
+                    <h2 className="text-[15px] font-semibold text-[var(--ink)] group-hover:text-[var(--signal)] transition-colors line-clamp-2">
                       {item.title}
                     </h2>
-                    <p className="text-xs text-[var(--ink-muted)] mt-1">
-                      {item.open_jobs_count} open role{item.open_jobs_count === 1 ? "" : "s"} •{" "}
-                      {item.company_count} compan{item.company_count === 1 ? "y" : "ies"}
+                    <p className="text-xs text-[var(--ink-muted)] mt-1 tabular-nums">
+                      Across {item.company_count} compan{item.company_count === 1 ? "y" : "ies"}
                     </p>
+                    {item.companies.length > 0 && (
+                      <div className="mt-1.5 text-xs text-[var(--ink-secondary)] truncate">
+                        {item.companies.map((c) => c.name).join(", ")}
+                      </div>
+                    )}
                   </div>
-                  {item.companies.length > 0 && (
-                    <div className="text-xs text-[var(--ink-secondary)] truncate">
-                      {item.companies.map((c) => c.name).join(", ")}
-                    </div>
-                  )}
+                  <div className="pt-2.5 border-t border-[var(--border)] flex items-center justify-between text-xs">
+                    <span className="font-medium text-[var(--signal)] tabular-nums">
+                      {item.open_jobs_count} open role{item.open_jobs_count === 1 ? "" : "s"}
+                    </span>
+                    <span className="text-[var(--ink-secondary)] group-hover:text-[var(--ink)] transition-colors">
+                      Explore →
+                    </span>
+                  </div>
                 </Link>
               ))}
             </div>

@@ -569,7 +569,7 @@ export default function SettingsPage() {
                   description="Controls which roles qualify for scoring and Telegram notifications"
                 />
                 <div className="p-6 space-y-4">
-                  <div className="space-y-2.5 text-sm text-[var(--ink-secondary)]">
+                  <div className="flex flex-wrap items-center gap-x-6 gap-y-2.5 text-sm text-[var(--ink-secondary)]">
                     <label className="flex items-center gap-2.5 cursor-pointer select-none">
                       <input
                         type="checkbox"
@@ -606,44 +606,33 @@ export default function SettingsPage() {
                     </label>
                   </div>
 
-                  <div>
-                    <FieldLabel htmlFor="set-unknown-loc">
-                      Unknown or ambiguous location policy
-                    </FieldLabel>
-                    <Select
-                      id="set-unknown-loc"
-                      value={cfg.location_policy.unknown_location_policy}
-                      onChange={(e) =>
-                        setCfg({
-                          ...cfg,
-                          location_policy: {
-                            ...cfg.location_policy,
-                            unknown_location_policy: e.target.value as
-                              | "needs_review"
-                              | "ineligible"
-                              | "eligible",
-                          },
-                        })
-                      }
-                    >
-                      <option value="needs_review">Retain and mark for review (Recommended)</option>
-                      <option value="ineligible">Treat as ineligible</option>
-                      <option value="eligible">Treat as eligible</option>
-                    </Select>
-                  </div>
-
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div>
-                      <FieldLabel htmlFor="set-custom-loc">
-                        Custom allowed locations (comma-separated)
+                      <FieldLabel htmlFor="set-unknown-loc">
+                        Unknown or ambiguous location policy
                       </FieldLabel>
-                      <Input
-                        id="set-custom-loc"
-                        value={customLocText}
-                        onChange={(e) => setCustomLocText(e.target.value)}
-                        placeholder="e.g. Singapore, Dubai"
-                      />
+                      <Select
+                        id="set-unknown-loc"
+                        value={cfg.location_policy.unknown_location_policy}
+                        onChange={(e) =>
+                          setCfg({
+                            ...cfg,
+                            location_policy: {
+                              ...cfg.location_policy,
+                              unknown_location_policy: e.target.value as
+                                | "needs_review"
+                                | "ineligible"
+                                | "eligible",
+                            },
+                          })
+                        }
+                      >
+                        <option value="needs_review">Retain and mark for review (Recommended)</option>
+                        <option value="ineligible">Treat as ineligible</option>
+                        <option value="eligible">Treat as eligible</option>
+                      </Select>
                     </div>
+
                     <div>
                       <FieldLabel htmlFor="set-tz">Display timezone (IANA)</FieldLabel>
                       <Input
@@ -654,6 +643,18 @@ export default function SettingsPage() {
                         className="font-mono text-xs"
                       />
                     </div>
+                  </div>
+
+                  <div>
+                    <FieldLabel htmlFor="set-custom-loc">
+                      Custom allowed locations (comma-separated)
+                    </FieldLabel>
+                    <Input
+                      id="set-custom-loc"
+                      value={customLocText}
+                      onChange={(e) => setCustomLocText(e.target.value)}
+                      placeholder="e.g. Singapore, Dubai"
+                    />
                   </div>
                 </div>
               </Card>

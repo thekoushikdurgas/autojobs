@@ -802,7 +802,8 @@ function JobsPageInner() {
         </div>
 
         {activeChips.length > 0 && (
-          <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-[var(--border)]">
+          <div className="flex flex-wrap items-center gap-1.5 pt-2.5 border-t border-[var(--border)]">
+            <span className="text-xs font-medium text-[var(--ink-muted)] mr-1">Active:</span>
             {activeChips.map((chip) => (
               <button
                 key={chip.key}
@@ -893,7 +894,7 @@ function JobsPageInner() {
             <RefreshCw className={`w-3.5 h-3.5 ${bulkBusy ? "animate-spin" : ""}`} />
             Re-score
           </Button>
-          <Button variant="secondary" size="sm" disabled={bulkBusy} onClick={handleBulkTailor}>
+          <Button variant="primary" size="sm" disabled={bulkBusy} onClick={handleBulkTailor}>
             <Sparkles className="w-3.5 h-3.5" />
             Tailor resume
           </Button>
@@ -909,7 +910,7 @@ function JobsPageInner() {
 
         <div className="overflow-x-auto">
           <table className="w-full text-sm text-left">
-            <thead className="bg-[var(--surface-subtle)] border-b border-[var(--border)] text-xs font-medium text-[var(--ink-secondary)]">
+            <thead className="bg-[var(--surface-subtle)] border-b border-[var(--border)] text-[11px] uppercase tracking-wider font-semibold text-[var(--ink-muted)]">
               {table.getHeaderGroups().map((hg) => (
                 <tr key={hg.id}>
                   {hg.headers.map((header) => {
@@ -928,7 +929,7 @@ function JobsPageInner() {
                         key={header.id}
                         scope="col"
                         aria-sort={ariaSort}
-                        className={`px-2 py-2.5 font-medium whitespace-nowrap ${header.id === "select" ? "w-9 min-w-[36px] max-w-[36px]" : ""
+                        className={`px-3 py-2.5 font-semibold whitespace-nowrap ${header.id === "select" ? "w-9 min-w-[36px] max-w-[36px]" : ""
                           }`}
                       >
                         {canSort ? (
@@ -983,7 +984,7 @@ function JobsPageInner() {
                       }`}
                   >
                     {row.getVisibleCells().map((cell) => (
-                      <td key={cell.id} className="px-2 py-3 align-middle">
+                      <td key={cell.id} className="px-3 py-3 align-middle">
                         {flexRender(cell.column.columnDef.cell, cell.getContext())}
                       </td>
                     ))}
