@@ -614,10 +614,10 @@ export default function CompanyDetailPage() {
             )}
 
             {/* Company Quality Metrics & Summary */}
-            <Card className="p-5 grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-5 text-sm">
-              <div>
-                <div className="text-xs text-[var(--ink-muted)]">Monitoring status</div>
-                <div className="flex flex-wrap items-center gap-2 mt-1">
+            <Card className="p-5 grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-5 md:gap-0 md:divide-x md:divide-[var(--border)] text-sm">
+              <div className="md:pr-5">
+                <div className="text-xs font-medium text-[var(--ink-muted)]">Monitoring status</div>
+                <div className="flex flex-wrap items-center gap-2 mt-2">
                   <StatusPill
                     status={
                       !company.is_enabled
@@ -640,9 +640,9 @@ export default function CompanyDetailPage() {
                   </span>
                 </div>
               </div>
-              <div>
-                <div className="text-xs text-[var(--ink-muted)]">60+ High-Match %</div>
-                <div className="font-mono text-base font-semibold text-[var(--ink)] tabular-nums mt-1">
+              <div className="md:px-5">
+                <div className="text-xs font-medium text-[var(--ink-muted)]">60+ High-Match %</div>
+                <div className="text-2xl font-semibold text-[var(--ink)] tabular-nums tracking-tight mt-1.5">
                   {qualityMetric
                     ? qualityMetric.eligible_jobs > 0
                       ? `${qualityMetric.high_match_60_pct.toFixed(1)}%`
@@ -650,43 +650,55 @@ export default function CompanyDetailPage() {
                     : "—"}
                 </div>
                 {qualityMetric && (
-                  <div className="text-xs text-[var(--ink-muted)] tabular-nums mt-0.5">
+                  <div className="text-xs text-[var(--ink-muted)] tabular-nums mt-1">
                     {qualityMetric.high_match_60_count} / {qualityMetric.eligible_jobs} eligible
                   </div>
                 )}
               </div>
-              <div>
-                <div className="text-xs text-[var(--ink-muted)]">Eligible / Open Jobs</div>
-                <div className="font-mono text-base font-semibold text-[var(--ink)] tabular-nums mt-1">
-                  {qualityMetric
-                    ? `${qualityMetric.eligible_jobs} / ${qualityMetric.open_jobs}`
-                    : "—"}
+              <div className="md:px-5">
+                <div className="text-xs font-medium text-[var(--ink-muted)]">Eligible / Open Jobs</div>
+                <div className="text-2xl font-semibold text-[var(--ink)] tabular-nums tracking-tight mt-1.5">
+                  {qualityMetric ? (
+                    <>
+                      {qualityMetric.eligible_jobs}{" "}
+                      <span className="text-base font-normal text-[var(--ink-muted)]">
+                        / {qualityMetric.open_jobs}
+                      </span>
+                    </>
+                  ) : (
+                    "—"
+                  )}
                 </div>
                 {qualityMetric && (
-                  <div className="text-xs text-[var(--ink-muted)] tabular-nums mt-0.5">
+                  <div className="text-xs text-[var(--ink-muted)] tabular-nums mt-1">
                     {qualityMetric.matching_coverage_pct.toFixed(1)}% scored
                   </div>
                 )}
               </div>
-              <div>
-                <div className="text-xs text-[var(--ink-muted)]">Missing Scores</div>
-                <div
-                  className={`font-mono text-base font-semibold tabular-nums mt-1 ${
-                    qualityMetric && qualityMetric.missing_score_count > 0
-                      ? "text-[var(--status-warn)]"
-                      : "text-[var(--ink)]"
-                  }`}
-                >
-                  {qualityMetric ? qualityMetric.missing_score_count : "—"}
+              <div className="md:pl-5">
+                <div className="text-xs font-medium text-[var(--ink-muted)]">Missing Scores</div>
+                <div className="flex items-center gap-2 mt-1.5">
+                  <span
+                    className={`text-2xl font-semibold tabular-nums tracking-tight ${
+                      qualityMetric && qualityMetric.missing_score_count > 0
+                        ? "text-[var(--status-warn)]"
+                        : "text-[var(--ink)]"
+                    }`}
+                  >
+                    {qualityMetric ? qualityMetric.missing_score_count : "—"}
+                  </span>
+                  {qualityMetric && qualityMetric.missing_score_count > 0 && (
+                    <StatusPill status="pending" label="pending" />
+                  )}
                 </div>
                 {qualityMetric && (
-                  <div className="text-xs text-[var(--ink-muted)] tabular-nums mt-0.5">
+                  <div className="text-xs text-[var(--ink-muted)] tabular-nums mt-1">
                     {qualityMetric.scored_eligible_jobs} scored eligible
                   </div>
                 )}
               </div>
               {company.notes && (
-                <div className="sm:col-span-2 md:col-span-4 text-xs text-[var(--ink-secondary)] pt-2 border-t border-[var(--border)]">
+                <div className="sm:col-span-2 md:col-span-4 text-xs text-[var(--ink-secondary)] pt-3 mt-1 border-t border-[var(--border)]">
                   Notes: {company.notes}
                 </div>
               )}
@@ -1043,9 +1055,11 @@ export default function CompanyDetailPage() {
                           )}
                         </div>
 
-                        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4 pt-2 border-t border-[var(--border)] text-xs">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4 pt-3 border-t border-[var(--border)] text-xs">
                           <div>
-                            <div className="text-[var(--ink-muted)]">Last attempt / success</div>
+                            <div className="text-[11px] font-medium uppercase tracking-wider text-[var(--ink-muted)]">
+                              Last attempt / success
+                            </div>
                             <div className="font-mono text-[var(--ink)] tabular-nums mt-1">
                               {formatIST(src.last_attempt_at)}
                               <span className="mx-1 text-[var(--border-strong)]">/</span>
@@ -1053,13 +1067,17 @@ export default function CompanyDetailPage() {
                             </div>
                           </div>
                           <div>
-                            <div className="text-[var(--ink-muted)]">Consecutive failures</div>
+                            <div className="text-[11px] font-medium uppercase tracking-wider text-[var(--ink-muted)]">
+                              Consecutive failures
+                            </div>
                             <div className="font-semibold text-[var(--ink)] tabular-nums mt-1">
                               {src.consecutive_failures ?? 0}
                             </div>
                           </div>
                           <div>
-                            <div className="text-[var(--ink-muted)]">Scrape interval</div>
+                            <div className="text-[11px] font-medium uppercase tracking-wider text-[var(--ink-muted)]">
+                              Scrape interval
+                            </div>
                             <div className="font-mono text-[var(--ink)] tabular-nums mt-1">
                               {formatIntervalSeconds(effectiveSec)}
                               {effectiveSec != null && (
@@ -1075,7 +1093,9 @@ export default function CompanyDetailPage() {
                             )}
                           </div>
                           <div>
-                            <div className="text-[var(--ink-muted)]">Next run</div>
+                            <div className="text-[11px] font-medium uppercase tracking-wider text-[var(--ink-muted)]">
+                              Next run
+                            </div>
                             <div className="font-mono text-[var(--ink)] tabular-nums mt-1">
                               {nextRun.primary}
                             </div>
@@ -1188,7 +1208,7 @@ export default function CompanyDetailPage() {
 
             <Card className="overflow-hidden">
               <CardHeader
-                title="Monitoring run history"
+                title={`Monitoring run history (${runs.length})`}
                 description="Recent poll results and job delta counts for this company"
               />
               {runsErr && (
@@ -1208,7 +1228,7 @@ export default function CompanyDetailPage() {
 
               <div className="overflow-x-auto">
                 <table className="w-full text-sm text-left">
-                  <thead className="bg-[var(--surface-subtle)] text-xs font-medium text-[var(--ink-secondary)] border-b border-[var(--border)]">
+                  <thead className="bg-[var(--surface-subtle)] text-[11px] uppercase tracking-wider font-semibold text-[var(--ink-muted)] border-b border-[var(--border)]">
                     <tr>
                       <th scope="col" className="px-4 py-3 w-10">
                         <IndeterminateCheckbox
@@ -1225,34 +1245,40 @@ export default function CompanyDetailPage() {
                         label="Started (IST)"
                         direction={sort?.key === "started_at" ? sort.direction : null}
                         onSort={() => setSort((s) => toggleSort(s, "started_at"))}
+                        className="text-[11px] uppercase tracking-wider"
                       />
-                      <th scope="col" className="px-4 py-3 font-medium whitespace-nowrap">
+                      <th scope="col" className="px-4 py-3 font-semibold whitespace-nowrap">
                         Source
                       </th>
                       <SortableTh
                         label="Status"
                         direction={sort?.key === "status" ? sort.direction : null}
                         onSort={() => setSort((s) => toggleSort(s, "status"))}
+                        className="text-[11px] uppercase tracking-wider"
                       />
                       <SortableTh
                         label="Duration"
                         direction={sort?.key === "duration_ms" ? sort.direction : null}
                         onSort={() => setSort((s) => toggleSort(s, "duration_ms"))}
+                        className="text-[11px] uppercase tracking-wider"
                       />
                       <SortableTh
                         label="Discovered"
                         direction={sort?.key === "jobs_discovered" ? sort.direction : null}
                         onSort={() => setSort((s) => toggleSort(s, "jobs_discovered"))}
+                        className="text-[11px] uppercase tracking-wider"
                       />
                       <SortableTh
                         label="New / Updated / Closed / Repost"
                         direction={sort?.key === "jobs_inserted" ? sort.direction : null}
                         onSort={() => setSort((s) => toggleSort(s, "jobs_inserted"))}
+                        className="text-[11px] uppercase tracking-wider"
                       />
                       <SortableTh
                         label="Error"
                         direction={sort?.key === "error_message" ? sort.direction : null}
                         onSort={() => setSort((s) => toggleSort(s, "error_message"))}
+                        className="text-[11px] uppercase tracking-wider"
                       />
                     </tr>
                   </thead>

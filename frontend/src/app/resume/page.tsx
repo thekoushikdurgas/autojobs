@@ -931,8 +931,8 @@ export default function ResumeProfilePage() {
                 </Button>
               </div>
             ) : (
-              <label className="flex flex-col items-center justify-center gap-1.5 rounded-[var(--radius-md)] border border-dashed border-[var(--border-strong)] bg-[var(--control-bg)] hover:bg-[var(--surface-subtle)] px-4 py-5 text-center cursor-pointer transition-colors duration-150">
-                <span className="w-8 h-8 rounded-full bg-[var(--surface)] border border-[var(--border)] flex items-center justify-center text-[var(--ink-secondary)] shadow-[var(--shadow-xs)]">
+              <label className="flex flex-col items-center justify-center gap-2 rounded-[var(--radius-md)] border border-dashed border-[var(--border-strong)] bg-[var(--control-bg)] hover:bg-[var(--surface-subtle)] px-4 py-6 text-center cursor-pointer transition-colors duration-150">
+                <span className="w-10 h-10 rounded-full bg-[var(--signal-soft)] border border-[var(--signal-border)] flex items-center justify-center text-[var(--signal)] shadow-[var(--shadow-xs)]">
                   <Upload className="w-4 h-4" aria-hidden="true" />
                 </span>
                 <span className="text-xs font-medium text-[var(--ink)]">
@@ -986,8 +986,12 @@ export default function ResumeProfilePage() {
             </label>
 
             {analyzeWithLLM && (health?.available_models?.length ?? 0) > 0 && (
-              <div className="pt-1">
+              <div className="pt-1.5 space-y-1.5">
+                <FieldLabel htmlFor="imp-model" className="mb-0">
+                  Extraction model
+                </FieldLabel>
                 <Select
+                  id="imp-model"
                   aria-label="LLM model for resume extraction"
                   value={model}
                   onChange={(e) => setModel(e.target.value)}

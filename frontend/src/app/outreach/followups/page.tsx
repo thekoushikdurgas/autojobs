@@ -200,7 +200,7 @@ export default function FollowupsAnalyticsPage() {
             <div tabIndex={0} role="region" aria-labelledby={acctTableTitleId} className="responsive-table-wrap">
               <table className="w-full text-sm">
                 <thead>
-                  <tr className="border-b border-[var(--border)] bg-[var(--surface-subtle)] text-left text-xs font-medium text-[var(--ink-secondary)]">
+                  <tr className="border-b border-[var(--border)] bg-[var(--surface-subtle)] text-left text-[11px] font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
                     <SortableTh
                       label="Gmail Account"
                       direction={acctSort?.key === "email" ? acctSort.direction : null}
@@ -227,6 +227,7 @@ export default function FollowupsAnalyticsPage() {
                     />
                     <SortableTh
                       label="Drafted / Queued"
+                      align="right"
                       direction={acctSort?.key === "drafted" ? acctSort.direction : null}
                       onSort={() => {
                         setAcctSort((s) => toggleSort(s, "drafted"));
@@ -235,6 +236,7 @@ export default function FollowupsAnalyticsPage() {
                     />
                     <SortableTh
                       label="Sent Total"
+                      align="right"
                       direction={acctSort?.key === "sent" ? acctSort.direction : null}
                       onSort={() => {
                         setAcctSort((s) => toggleSort(s, "sent"));
@@ -243,6 +245,7 @@ export default function FollowupsAnalyticsPage() {
                     />
                     <SortableTh
                       label="Replies"
+                      align="right"
                       direction={acctSort?.key === "replied" ? acctSort.direction : null}
                       onSort={() => {
                         setAcctSort((s) => toggleSort(s, "replied"));
@@ -251,6 +254,7 @@ export default function FollowupsAnalyticsPage() {
                     />
                     <SortableTh
                       label="Failed"
+                      align="right"
                       direction={acctSort?.key === "failed" ? acctSort.direction : null}
                       onSort={() => {
                         setAcctSort((s) => toggleSort(s, "failed"));
@@ -275,12 +279,12 @@ export default function FollowupsAnalyticsPage() {
                           label={`${a.sent_24h} / ${a.daily_send_limit}`}
                         />
                       </td>
-                      <td className="px-4 py-3 font-mono text-xs tabular-nums">{a.drafted_count}</td>
-                      <td className="px-4 py-3 font-mono text-xs tabular-nums">{a.sent_count}</td>
-                      <td className="px-4 py-3 font-mono text-xs tabular-nums text-[var(--signal)] font-semibold">
+                      <td className="px-4 py-3 text-right font-mono text-xs tabular-nums">{a.drafted_count}</td>
+                      <td className="px-4 py-3 text-right font-mono text-xs tabular-nums">{a.sent_count}</td>
+                      <td className="px-4 py-3 text-right font-mono text-xs tabular-nums text-[var(--signal)] font-semibold">
                         {a.replied_count}
                       </td>
-                      <td className="px-4 py-3 font-mono text-xs tabular-nums text-[var(--ink-muted)]">
+                      <td className="px-4 py-3 text-right font-mono text-xs tabular-nums text-[var(--ink-muted)]">
                         {a.failed_count}
                       </td>
                     </tr>
@@ -382,7 +386,7 @@ export default function FollowupsAnalyticsPage() {
               <div tabIndex={0} role="region" aria-labelledby={tableTitleId} className="responsive-table-wrap">
                 <table className="w-full text-sm">
                   <thead>
-                    <tr className="border-b border-[var(--border)] bg-[var(--surface-subtle)] text-left text-xs font-medium text-[var(--ink-secondary)]">
+                    <tr className="border-b border-[var(--border)] bg-[var(--surface-subtle)] text-left text-[11px] font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
                       <SortableTh
                         label="Campaign"
                         direction={fuSort?.key === "campaign" ? fuSort.direction : null}
@@ -425,7 +429,7 @@ export default function FollowupsAnalyticsPage() {
                           setFuSort((s) => toggleSort(s, "reason"));
                         }}
                       />
-                      <th scope="col" className="px-4 py-3 font-medium text-right">Action</th>
+                      <th scope="col" className="px-4 py-3 font-semibold text-right">Action</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[var(--border)]">
@@ -440,7 +444,7 @@ export default function FollowupsAnalyticsPage() {
                           <div className="font-medium text-[var(--ink)]">{f.recipient_name || f.recipient_email}</div>
                           <div className="text-xs font-mono text-[var(--ink-muted)]">{f.recipient_email}</div>
                         </td>
-                        <td className="px-4 py-3 font-mono text-xs">
+                        <td className="px-4 py-3 font-mono text-xs tabular-nums">
                           <span className="px-2 py-0.5 rounded bg-[var(--surface-subtle)] text-[var(--ink-secondary)]">
                             Step {f.sequence_step}
                           </span>

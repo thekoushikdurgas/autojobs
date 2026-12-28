@@ -6,15 +6,24 @@ import { useEffect, useState } from "react";
 import { ArrowLeft, ArrowUpRight, Building2 } from "lucide-react";
 import { PublicJobCard } from "@/components/public/PublicJobCard";
 import { PublicShell } from "@/components/public/PublicShell";
-import { EmptyState, Skeleton, StatusBanner, buttonClasses } from "@/components/ui/primitives";
+import { Button, EmptyState, Skeleton, StatusBanner, buttonClasses } from "@/components/ui/primitives";
+import { ApiError } from "@/lib/api";
 import { publicApi, type PublicCompanyDetail } from "@/lib/public-api";
+
+const INITIAL_TITLES_LIMIT = 16;
 
 export default function PublicCompanyDetailPage() {
   const params = useParams<{ slug: string }>();
   const slug = params?.slug || "";
   const [data, setData] = useState<PublicCompanyDetail | null>(null);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ message: string; canRetry: boolean } | null>(null);
+  const [retryKey, setRetryKey] = useState(0);
+  const [showAllTitles, setShowAllTitles] = useState(false);
+
+  useEffect(() => {
+    setShowAllTitles(false);
+  }, [slug]);
 
   useEffect(() => {
     if (!slug) return;
@@ -26,8 +35,16 @@ export default function PublicCompanyDetailPage() {
       .then((res) => {
         if (!cancelled) setData(res);
       })
-      .catch(() => {
-        if (!cancelled) setError("Company could not be found.");
+      .catch((err) => {
+        if (!cancelled) {
+          const isNotFound = err instanceof ApiError && err.status === 404;
+          setError({
+            message: isNotFound
+              ? "Company could not be found."
+              : "Could not load company details. Please try again.",
+            canRetry: !isNotFound,
+          });
+        }
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -35,7 +52,7 @@ export default function PublicCompanyDetailPage() {
     return () => {
       cancelled = true;
     };
-  }, [slug]);
+  }, [slug, retryKey]);
 
   return (
     <PublicShell>
@@ -54,7 +71,21 @@ export default function PublicCompanyDetailPage() {
             <Skeleton className="h-48 w-full rounded-[var(--radius-lg)]" />
           </div>
         ) : error || !data ? (
-          <StatusBanner tone="danger">{error || "Company not found."}</StatusBanner>
+          <StatusBanner tone="danger">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <span>{error?.message || "Company not found."}</span>
+              {error?.canRetry && (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => setRetryKey((k) => k + 1)}
+                >
+                  Retry
+                </Button>
+              )}
+            </div>
+          </StatusBanner>
         ) : (
           <div className="space-y-8">
             <script
@@ -120,23 +151,42 @@ export default function PublicCompanyDetailPage() {
                   Job titles at {data.company.name} ({data.titles.length})
                 </h2>
                 <div className="flex flex-wrap gap-2">
-                  {data.titles.map((t) => (
-                    <Link
-                      key={t.slug}
-                      href={`/browse/titles/${encodeURIComponent(t.slug)}`}
-                      className="px-3 py-1.5 rounded-full bg-[var(--surface)] border border-[var(--border)] text-xs font-medium text-[var(--ink-secondary)] hover:border-[var(--signal)] hover:text-[var(--signal)] transition-colors"
+                  {(showAllTitles ? data.titles : data.titles.slice(0, INITIAL_TITLES_LIMIT)).map(
+                    (t) => (
+                      <Link
+                        key={t.slug}
+                        href={`/browse/titles/${encodeURIComponent(t.slug)}`}
+                        className="px-3 py-1.5 rounded-full bg-[var(--surface)] border border-[var(--border)] text-xs font-medium text-[var(--ink-secondary)] hover:border-[var(--signal)] hover:text-[var(--signal)] transition-colors"
+                      >
+                        {t.title} ({t.open_jobs_count})
+                      </Link>
+                    )
+                  )}
+                  {data.titles.length > INITIAL_TITLES_LIMIT && (
+                    <button
+                      type="button"
+                      onClick={() => setShowAllTitles((v) => !v)}
+                      className="px-3 py-1.5 rounded-full bg-[var(--surface-subtle)] border border-[var(--border)] text-xs font-medium text-[var(--signal)] hover:border-[var(--signal)] transition-colors cursor-pointer"
                     >
-                      {t.title} ({t.open_jobs_count})
-                    </Link>
-                  ))}
+                      {showAllTitles ? "Show fewer" : `Show all ${data.titles.length} titles`}
+                    </button>
+                  )}
                 </div>
               </section>
             )}
 
             <section>
-              <h2 className="text-lg font-semibold text-[var(--ink)] mb-4">
-                Open roles at {data.company.name} ({data.jobs.length})
-              </h2>
+              <div className="flex flex-wrap items-baseline justify-between gap-2 mb-4">
+                <h2 className="text-lg font-semibold text-[var(--ink)]">
+                  Open roles at {data.company.name} ({data.jobs.length})
+                </h2>
+                {data.company.open_jobs_count > data.jobs.length && (
+                  <span className="text-xs text-[var(--ink-muted)] tabular-nums">
+                    Showing latest {data.jobs.length.toLocaleString()} of{" "}
+                    {data.company.open_jobs_count.toLocaleString()} open roles
+                  </span>
+                )}
+              </div>
               {data.jobs.length > 0 ? (
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   {data.jobs.map((job) => (

@@ -238,102 +238,117 @@ function HistoryInner() {
       )}
 
       {/* Top KPI Strip (clickable filter shortcuts) */}
-      <Card className="mb-5 overflow-hidden">
-        <div className="grid grid-cols-2 sm:grid-cols-5 divide-y sm:divide-y-0 sm:divide-x divide-[var(--border)]">
-          <button
-            type="button"
-            onClick={() => updateURL({ tab: "ready" })}
-            className={`text-left p-3.5 sm:p-4 transition-colors cursor-pointer hover:bg-[var(--surface-subtle)]/70 ${
-              activeTab === "ready" ? "bg-[var(--signal-soft)]/50" : ""
-            }`}
-          >
-            <div className="text-xs text-[var(--ink-muted)]">Ready ≥ 65%</div>
-            <div className="text-xl font-semibold text-[var(--signal)] tabular-nums mt-0.5">
-              {summary.pending_65_jobs_count}
-            </div>
-          </button>
-          <button
-            type="button"
-            onClick={() =>
-              updateURL({
-                tab: "history",
-                run_status: runStatusFilter === "running" ? "" : "running",
-                status: "",
-              })
-            }
-            className={`text-left p-3.5 sm:p-4 transition-colors cursor-pointer hover:bg-[var(--surface-subtle)]/70 ${
-              activeTab === "history" && runStatusFilter === "running"
-                ? "bg-[var(--surface-subtle)]"
-                : ""
-            }`}
-          >
-            <div className="text-xs text-[var(--ink-muted)]">Running</div>
-            <div className="text-xl font-semibold text-[var(--ink)] tabular-nums mt-0.5">
-              {summary.running_count}
-            </div>
-          </button>
-          <button
-            type="button"
-            onClick={() =>
-              updateURL({
-                tab: "history",
-                run_status: runStatusFilter === "completed" ? "" : "completed",
-                status: "",
-              })
-            }
-            className={`text-left p-3.5 sm:p-4 transition-colors cursor-pointer hover:bg-[var(--surface-subtle)]/70 ${
-              activeTab === "history" && runStatusFilter === "completed"
-                ? "bg-[var(--status-ok-bg)]/50"
-                : ""
-            }`}
-          >
-            <div className="text-xs text-[var(--ink-muted)]">PDF Ready</div>
-            <div className="text-xl font-semibold text-[var(--status-ok)] tabular-nums mt-0.5">
-              {summary.pdf_ready_count}
-            </div>
-          </button>
-          <button
-            type="button"
-            onClick={() =>
-              updateURL({
-                tab: "history",
-                status: statusFilter === "Applied" ? "" : "Applied",
-                run_status: "",
-              })
-            }
-            className={`text-left p-3.5 sm:p-4 transition-colors cursor-pointer hover:bg-[var(--surface-subtle)]/70 ${
-              activeTab === "history" && statusFilter === "Applied"
-                ? "bg-[var(--surface-subtle)]"
-                : ""
-            }`}
-          >
-            <div className="text-xs text-[var(--ink-muted)]">Applied</div>
-            <div className="text-xl font-semibold text-[var(--ink)] tabular-nums mt-0.5">
-              {summary.applied_count}
-            </div>
-          </button>
-          <button
-            type="button"
-            onClick={() =>
-              updateURL({
-                tab: "history",
-                run_status: runStatusFilter === "failed" ? "" : "failed",
-                status: "",
-              })
-            }
-            className={`text-left p-3.5 sm:p-4 col-span-2 sm:col-span-1 transition-colors cursor-pointer hover:bg-[var(--surface-subtle)]/70 ${
-              activeTab === "history" && runStatusFilter === "failed"
-                ? "bg-[var(--status-danger-bg)]/50"
-                : ""
-            }`}
-          >
-            <div className="text-xs text-[var(--ink-muted)]">Failed</div>
-            <div className="text-xl font-semibold text-[var(--status-danger)] tabular-nums mt-0.5">
-              {summary.failed_count}
-            </div>
-          </button>
-        </div>
-      </Card>
+      <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 mb-5">
+        <button
+          type="button"
+          onClick={() => updateURL({ tab: "ready" })}
+          className={`text-left rounded-[var(--radius-lg)] border p-4 transition-colors cursor-pointer ${
+            activeTab === "ready"
+              ? "border-[var(--signal-border)] bg-[var(--signal-soft)]/50"
+              : "border-[var(--border)] bg-[var(--surface)] hover:bg-[var(--surface-subtle)]/70"
+          }`}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-medium text-[var(--ink-muted)]">Ready ≥ 65%</span>
+            <Sparkles className="w-3.5 h-3.5 text-[var(--signal)] shrink-0" aria-hidden="true" />
+          </div>
+          <div className="text-2xl font-semibold text-[var(--signal)] tabular-nums mt-1.5">
+            {summary.pending_65_jobs_count}
+          </div>
+        </button>
+        <button
+          type="button"
+          onClick={() =>
+            updateURL({
+              tab: "history",
+              run_status: runStatusFilter === "running" ? "" : "running",
+              status: "",
+            })
+          }
+          className={`text-left rounded-[var(--radius-lg)] border p-4 transition-colors cursor-pointer ${
+            activeTab === "history" && runStatusFilter === "running"
+              ? "border-[var(--signal-border)] bg-[var(--signal-soft)]/40"
+              : "border-[var(--border)] bg-[var(--surface)] hover:bg-[var(--surface-subtle)]/70"
+          }`}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-medium text-[var(--ink-muted)]">Running</span>
+            <RefreshCw className={`w-3.5 h-3.5 text-[var(--ink-muted)] shrink-0 ${summary.running_count > 0 ? "animate-spin text-[var(--signal)]" : ""}`} aria-hidden="true" />
+          </div>
+          <div className="text-2xl font-semibold text-[var(--ink)] tabular-nums mt-1.5">
+            {summary.running_count}
+          </div>
+        </button>
+        <button
+          type="button"
+          onClick={() =>
+            updateURL({
+              tab: "history",
+              run_status: runStatusFilter === "completed" ? "" : "completed",
+              status: "",
+            })
+          }
+          className={`text-left rounded-[var(--radius-lg)] border p-4 transition-colors cursor-pointer ${
+            activeTab === "history" && runStatusFilter === "completed"
+              ? "border-[var(--status-ok-border)] bg-[var(--status-ok-bg)]/50"
+              : "border-[var(--border)] bg-[var(--surface)] hover:bg-[var(--surface-subtle)]/70"
+          }`}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-medium text-[var(--ink-muted)]">PDF Ready</span>
+            <Download className="w-3.5 h-3.5 text-[var(--status-ok)] shrink-0" aria-hidden="true" />
+          </div>
+          <div className="text-2xl font-semibold text-[var(--status-ok)] tabular-nums mt-1.5">
+            {summary.pdf_ready_count}
+          </div>
+        </button>
+        <button
+          type="button"
+          onClick={() =>
+            updateURL({
+              tab: "history",
+              status: statusFilter === "Applied" ? "" : "Applied",
+              run_status: "",
+            })
+          }
+          className={`text-left rounded-[var(--radius-lg)] border p-4 transition-colors cursor-pointer ${
+            activeTab === "history" && statusFilter === "Applied"
+              ? "border-[var(--signal-border)] bg-[var(--signal-soft)]/40"
+              : "border-[var(--border)] bg-[var(--surface)] hover:bg-[var(--surface-subtle)]/70"
+          }`}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-medium text-[var(--ink-muted)]">Applied</span>
+            <ExternalLink className="w-3.5 h-3.5 text-[var(--ink-muted)] shrink-0" aria-hidden="true" />
+          </div>
+          <div className="text-2xl font-semibold text-[var(--ink)] tabular-nums mt-1.5">
+            {summary.applied_count}
+          </div>
+        </button>
+        <button
+          type="button"
+          onClick={() =>
+            updateURL({
+              tab: "history",
+              run_status: runStatusFilter === "failed" ? "" : "failed",
+              status: "",
+            })
+          }
+          className={`text-left rounded-[var(--radius-lg)] border p-4 col-span-2 sm:col-span-1 transition-colors cursor-pointer ${
+            activeTab === "history" && runStatusFilter === "failed"
+              ? "border-[var(--status-danger-border)] bg-[var(--status-danger-bg)]/50"
+              : "border-[var(--border)] bg-[var(--surface)] hover:bg-[var(--surface-subtle)]/70"
+          }`}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-medium text-[var(--ink-muted)]">Failed</span>
+            <X className="w-3.5 h-3.5 text-[var(--status-danger)] shrink-0" aria-hidden="true" />
+          </div>
+          <div className="text-2xl font-semibold text-[var(--status-danger)] tabular-nums mt-1.5">
+            {summary.failed_count}
+          </div>
+        </button>
+      </div>
 
       {/* Tabs */}
       <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
@@ -610,6 +625,27 @@ function HistoryInner() {
                         ) : null}
                       </div>
 
+                      {r.run_status === "completed" && (
+                        <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-mono tabular-nums mt-2">
+                          <span className="px-2 py-0.5 rounded-[var(--radius-sm)] bg-[var(--surface-subtle)] border border-[var(--border)] text-[var(--ink-secondary)]">
+                            Cov {r.coverage.toFixed(1)}%
+                          </span>
+                          <span className="px-2 py-0.5 rounded-[var(--radius-sm)] bg-[var(--surface-subtle)] border border-[var(--border)] text-[var(--ink-secondary)]">
+                            Qual {r.quality.toFixed(0)}
+                          </span>
+                          <span
+                            title={r.factual_status}
+                            className={`px-2 py-0.5 rounded-[var(--radius-sm)] border font-semibold ${
+                              r.factual_status === "PASS"
+                                ? "bg-[var(--status-ok-bg)] text-[var(--status-ok)] border-[var(--status-ok-border)]"
+                                : "bg-[var(--status-warn-bg)] text-[var(--status-warn)] border-[var(--status-warn-border)]"
+                            }`}
+                          >
+                            {r.factual_status === "REVIEW_REQUIRED" ? "Review" : r.factual_status}
+                          </span>
+                        </div>
+                      )}
+
                       {r.run_status === "failed" && r.error_message && (
                         <div className="mt-1">
                           <ErrorDetailButton
@@ -621,27 +657,6 @@ function HistoryInner() {
                     </div>
 
                     <div className="flex flex-wrap lg:flex-nowrap items-center gap-2 shrink-0">
-                      {r.run_status === "completed" && (
-                        <div className="flex items-center gap-1.5 text-[11px] font-mono tabular-nums shrink-0">
-                          <span className="px-2 py-1 rounded-[var(--radius-sm)] bg-[var(--surface-subtle)] border border-[var(--border)] text-[var(--ink-secondary)]">
-                            Cov {r.coverage.toFixed(1)}%
-                          </span>
-                          <span className="px-2 py-1 rounded-[var(--radius-sm)] bg-[var(--surface-subtle)] border border-[var(--border)] text-[var(--ink-secondary)]">
-                            Qual {r.quality.toFixed(0)}
-                          </span>
-                          <span
-                            title={r.factual_status}
-                            className={`px-2 py-1 rounded-[var(--radius-sm)] border font-semibold ${
-                              r.factual_status === "PASS"
-                                ? "bg-[var(--status-ok-bg)] text-[var(--status-ok)] border-[var(--status-ok-border)]"
-                                : "bg-[var(--status-warn-bg)] text-[var(--status-warn)] border-[var(--status-warn-border)]"
-                            }`}
-                          >
-                            {r.factual_status === "REVIEW_REQUIRED" ? "Review" : r.factual_status}
-                          </span>
-                        </div>
-                      )}
-
                       <div className="flex items-center gap-1.5 shrink-0">
                         {r.pdf_ready && (
                           <a

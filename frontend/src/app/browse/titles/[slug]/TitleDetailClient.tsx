@@ -6,7 +6,8 @@ import { useEffect, useState } from "react";
 import { ArrowLeft, Building2, Sparkles } from "lucide-react";
 import { PublicJobCard } from "@/components/public/PublicJobCard";
 import { PublicShell } from "@/components/public/PublicShell";
-import { EmptyState, Skeleton, StatusBanner } from "@/components/ui/primitives";
+import { Button, EmptyState, Skeleton, StatusBanner } from "@/components/ui/primitives";
+import { ApiError } from "@/lib/api";
 import { publicApi, type PublicTitleDetail } from "@/lib/public-api";
 
 export default function PublicTitleDetailPage() {
@@ -14,7 +15,8 @@ export default function PublicTitleDetailPage() {
   const slug = params?.slug || "";
   const [data, setData] = useState<PublicTitleDetail | null>(null);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ message: string; canRetry: boolean } | null>(null);
+  const [retryKey, setRetryKey] = useState(0);
 
   useEffect(() => {
     if (!slug) return;
@@ -26,8 +28,16 @@ export default function PublicTitleDetailPage() {
       .then((res) => {
         if (!cancelled) setData(res);
       })
-      .catch(() => {
-        if (!cancelled) setError("Job title could not be found.");
+      .catch((err) => {
+        if (!cancelled) {
+          const isNotFound = err instanceof ApiError && err.status === 404;
+          setError({
+            message: isNotFound
+              ? "Job title could not be found."
+              : "Could not load job title details. Please try again.",
+            canRetry: !isNotFound,
+          });
+        }
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -35,7 +45,7 @@ export default function PublicTitleDetailPage() {
     return () => {
       cancelled = true;
     };
-  }, [slug]);
+  }, [slug, retryKey]);
 
   return (
     <PublicShell>
@@ -54,7 +64,21 @@ export default function PublicTitleDetailPage() {
             <Skeleton className="h-48 w-full rounded-[var(--radius-lg)]" />
           </div>
         ) : error || !data ? (
-          <StatusBanner tone="danger">{error || "Job title not found."}</StatusBanner>
+          <StatusBanner tone="danger">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <span>{error?.message || "Job title not found."}</span>
+              {error?.canRetry && (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => setRetryKey((k) => k + 1)}
+                >
+                  Retry
+                </Button>
+              )}
+            </div>
+          </StatusBanner>
         ) : (
           <div className="space-y-8">
             <script
@@ -141,7 +165,7 @@ export default function PublicTitleDetailPage() {
               {data.jobs.length > 0 ? (
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   {data.jobs.map((job) => (
-                    <PublicJobCard key={job.id} job={job} />
+                    <PublicJobCard key={job.id} job={job} hideSimilarRoles />
                   ))}
                 </div>
               ) : (

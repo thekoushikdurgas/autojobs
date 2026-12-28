@@ -137,3 +137,118 @@ async def test_public_search_jobs_companies_and_titles(
     assert chunk_res.json()["items"][0]["slug"] == expected_slug
     assert [c["slug"] for c in sm["companies"]] == ["acme-infra"]
     assert sm["titles"] == ["staff-backend-engineer"]
+
+
+@pytest.mark.asyncio
+async def test_public_titles_filter_noise_and_get_title_detail(
+    api_client: AsyncClient, db_session: AsyncSession
+):
+    co = Company(
+        name="Signal Corp",
+        slug="signal-corp",
+        careers_url="https://signal.example.com/careers",
+        is_enabled=True,
+    )
+    db_session.add(co)
+    await db_session.flush()
+
+    src = CompanySource(
+        company_id=co.id,
+        source_type="greenhouse",
+        source_url="https://signal.example.com/careers",
+        is_enabled=True,
+    )
+    db_session.add(src)
+    await db_session.flush()
+
+    noise_titles = [
+        "View File",
+        "English",
+        "हिन्दी",
+        "Download",
+        "Detailed Advertisement",
+        "View Jobs",
+        "Apply",
+        "Apply Now",
+        "Read More",
+        "Learn More",
+        "Menu",
+        "Home",
+        "Careers",
+        "Search",
+    ]
+    jobs: list[JobPosting] = []
+    for idx, noise in enumerate(noise_titles):
+        jobs.append(
+            JobPosting(
+                company_id=co.id,
+                company_source_id=src.id,
+                source_job_id=f"noise-{idx}",
+                fingerprint=f"fp-noise-{idx}",
+                content_hash=f"ch-noise-{idx}",
+                title=noise,
+                description="Scraped nav link",
+                status="open",
+            )
+        )
+
+    # Create 105 real jobs under the same title slug to exercise the >100 path in public_get_title
+    for idx in range(105):
+        jobs.append(
+            JobPosting(
+                company_id=co.id,
+                company_source_id=src.id,
+                source_job_id=f"real-{idx}",
+                fingerprint=f"fp-real-{idx}",
+                content_hash=f"ch-real-{idx}",
+                title="Platform Engineer",
+                description="Real job description",
+                work_mode="remote" if idx % 2 == 0 else "hybrid",
+                required_skills_json=["Python", "Terraform"],
+                status="open",
+            )
+        )
+
+    db_session.add_all(jobs)
+    await db_session.commit()
+
+    titles_res = await api_client.get("/api/v1/public/titles")
+    assert titles_res.status_code == 200
+    assert titles_res.json()["total"] == 1
+    assert [item["slug"] for item in titles_res.json()["items"]] == ["platform-engineer"]
+
+    search_res = await api_client.get("/api/v1/public/search?type=titles")
+    assert search_res.status_code == 200
+    assert search_res.json()["titles"]["total"] == 1
+    assert [item["slug"] for item in search_res.json()["titles"]["items"]] == [
+        "platform-engineer"
+    ]
+
+    co_res = await api_client.get("/api/v1/public/companies/signal-corp")
+    assert co_res.status_code == 200
+    assert [item["slug"] for item in co_res.json()["titles"]] == ["platform-engineer"]
+
+    sm_data = (await api_client.get("/api/v1/public/sitemap-data")).json()
+    assert sm_data["titles"] == ["platform-engineer"]
+
+    sm_idx = (await api_client.get("/api/v1/public/sitemap-index?chunk_size=100")).json()
+    assert sm_idx["titles_total"] == 1
+
+    sm_chunk = (
+        await api_client.get("/api/v1/public/sitemap-chunk?type=titles&page=1&limit=100")
+    ).json()
+    assert [item["slug"] for item in sm_chunk["items"]] == ["platform-engineer"]
+
+    detail_res = await api_client.get("/api/v1/public/titles/platform-engineer")
+    assert detail_res.status_code == 200
+    detail = detail_res.json()
+    assert detail["title"] == "Platform Engineer"
+    assert detail["slug"] == "platform-engineer"
+    assert detail["open_jobs_count"] == 105
+    assert detail["company_count"] == 1
+    assert detail["companies"][0]["open_jobs_count"] == 105
+    assert len(detail["jobs"]) == 100
+    assert detail["top_skills"] == ["Python", "Terraform"]
+
+    missing_res = await api_client.get("/api/v1/public/titles/does-not-exist")
+    assert missing_res.status_code == 404

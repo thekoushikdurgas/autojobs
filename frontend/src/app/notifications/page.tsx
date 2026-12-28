@@ -354,7 +354,7 @@ export default function NotificationsPage() {
 
           <div className="overflow-x-auto">
             <table className="w-full text-sm text-left">
-              <thead className="bg-[var(--surface-subtle)] border-b border-[var(--border)] text-xs font-medium text-[var(--ink-secondary)]">
+              <thead className="bg-[var(--surface-subtle)] border-b border-[var(--border)] text-[11px] uppercase tracking-wider font-semibold text-[var(--ink-muted)]">
                 <tr>
                   <th scope="col" className="px-4 py-3 w-10">
                     <IndeterminateCheckbox
@@ -371,28 +371,33 @@ export default function NotificationsPage() {
                     label="Job"
                     direction={outboxSort?.key === "job" ? outboxSort.direction : null}
                     onSort={() => setOutboxSort((s) => toggleSort(s, "job"))}
+                    className="text-[11px] uppercase tracking-wider"
                   />
                   <SortableTh
                     label="Status"
                     direction={outboxSort?.key === "status" ? outboxSort.direction : null}
                     onSort={() => setOutboxSort((s) => toggleSort(s, "status"))}
+                    className="text-[11px] uppercase tracking-wider"
                   />
                   <SortableTh
                     label="Attempts"
                     direction={outboxSort?.key === "attempt_count" ? outboxSort.direction : null}
                     onSort={() => setOutboxSort((s) => toggleSort(s, "attempt_count"))}
+                    className="text-[11px] uppercase tracking-wider"
                   />
                   <SortableTh
                     label="Last error"
                     direction={outboxSort?.key === "last_error" ? outboxSort.direction : null}
                     onSort={() => setOutboxSort((s) => toggleSort(s, "last_error"))}
+                    className="text-[11px] uppercase tracking-wider"
                   />
                   <SortableTh
                     label="Created (IST)"
                     direction={outboxSort?.key === "created_at" ? outboxSort.direction : null}
                     onSort={() => setOutboxSort((s) => toggleSort(s, "created_at"))}
+                    className="text-[11px] uppercase tracking-wider"
                   />
-                  <th scope="col" className="px-4 py-3 font-medium text-right">
+                  <th scope="col" className="px-4 py-3 font-semibold text-right">
                     Action
                   </th>
                 </tr>
@@ -510,7 +515,7 @@ export default function NotificationsPage() {
 
           <div className="overflow-x-auto">
             <table className="w-full text-sm text-left">
-              <thead className="bg-[var(--surface-subtle)] border-b border-[var(--border)] text-xs font-medium text-[var(--ink-secondary)]">
+              <thead className="bg-[var(--surface-subtle)] border-b border-[var(--border)] text-[11px] uppercase tracking-wider font-semibold text-[var(--ink-muted)]">
                 <tr>
                   <th scope="col" className="px-4 py-3 w-10">
                     <IndeterminateCheckbox
@@ -527,29 +532,34 @@ export default function NotificationsPage() {
                     label="Sent at (IST)"
                     direction={logSort?.key === "sent_at" ? logSort.direction : null}
                     onSort={() => setLogSort((s) => toggleSort(s, "sent_at"))}
+                    className="text-[11px] uppercase tracking-wider"
                   />
-                  <th scope="col" className="px-4 py-3 font-medium">
+                  <th scope="col" className="px-4 py-3 font-semibold">
                     Job / Alert
                   </th>
                   <SortableTh
                     label="Status"
                     direction={logSort?.key === "status" ? logSort.direction : null}
                     onSort={() => setLogSort((s) => toggleSort(s, "status"))}
+                    className="text-[11px] uppercase tracking-wider"
                   />
                   <SortableTh
                     label="HTTP"
                     direction={logSort?.key === "http_status" ? logSort.direction : null}
                     onSort={() => setLogSort((s) => toggleSort(s, "http_status"))}
+                    className="text-[11px] uppercase tracking-wider"
                   />
                   <SortableTh
                     label="Message ID"
                     direction={logSort?.key === "external_message_id" ? logSort.direction : null}
                     onSort={() => setLogSort((s) => toggleSort(s, "external_message_id"))}
+                    className="text-[11px] uppercase tracking-wider"
                   />
                   <SortableTh
                     label="Error"
                     direction={logSort?.key === "error_message" ? logSort.direction : null}
                     onSort={() => setLogSort((s) => toggleSort(s, "error_message"))}
+                    className="text-[11px] uppercase tracking-wider"
                   />
                 </tr>
               </thead>
@@ -608,8 +618,14 @@ export default function NotificationsPage() {
                         <td className="px-4 py-3">
                           <StatusPill status={log.status} />
                         </td>
-                        <td className="px-4 py-3 font-mono text-xs tabular-nums text-[var(--ink-secondary)]">
-                          {log.http_status ?? "—"}
+                        <td className="px-4 py-3">
+                          {log.http_status != null ? (
+                            <span className="inline-flex items-center px-2 py-0.5 rounded-[var(--radius-sm)] bg-[var(--surface-subtle)] border border-[var(--border)] font-mono text-xs tabular-nums text-[var(--ink-secondary)]">
+                              HTTP {log.http_status}
+                            </span>
+                          ) : (
+                            <span className="font-mono text-xs text-[var(--ink-muted)]">—</span>
+                          )}
                         </td>
                         <td className="px-4 py-3 font-mono text-xs text-[var(--ink-secondary)]">
                           {log.external_message_id || "—"}
@@ -642,12 +658,12 @@ export default function NotificationsPage() {
           />
           <div className="overflow-x-auto">
             <table className="w-full text-sm text-left">
-              <thead className="bg-[var(--surface-subtle)] border-b border-[var(--border)] text-xs font-medium text-[var(--ink-secondary)]">
+              <thead className="bg-[var(--surface-subtle)] border-b border-[var(--border)] text-[11px] uppercase tracking-wider font-semibold text-[var(--ink-muted)]">
                 <tr>
-                  <th scope="col" className="px-4 py-3 font-medium">Command</th>
-                  <th scope="col" className="px-4 py-3 font-medium">Syntax</th>
-                  <th scope="col" className="px-4 py-3 font-medium">Description</th>
-                  <th scope="col" className="px-4 py-3 font-medium">Example</th>
+                  <th scope="col" className="px-4 py-3 font-semibold">Command</th>
+                  <th scope="col" className="px-4 py-3 font-semibold">Syntax</th>
+                  <th scope="col" className="px-4 py-3 font-semibold">Description</th>
+                  <th scope="col" className="px-4 py-3 font-semibold">Example</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[var(--border)]">
@@ -665,8 +681,10 @@ export default function NotificationsPage() {
                 ) : (
                   commands.map((item) => (
                     <tr key={item.command} className="hover:bg-[var(--surface-subtle)]/50">
-                      <td className="px-4 py-3 font-mono text-xs font-semibold text-[var(--signal)] whitespace-nowrap">
-                        {item.command}
+                      <td className="px-4 py-3 whitespace-nowrap">
+                        <span className="inline-flex items-center px-2 py-0.5 rounded-[var(--radius-sm)] bg-[var(--signal-soft)] border border-[var(--signal-border)] font-mono text-xs font-semibold text-[var(--signal-hover)]">
+                          {item.command}
+                        </span>
                       </td>
                       <td className="px-4 py-3 font-mono text-xs text-[var(--ink)] whitespace-nowrap">
                         {item.syntax}
@@ -707,14 +725,14 @@ export default function NotificationsPage() {
           />
           <div className="overflow-x-auto">
             <table className="w-full text-sm text-left">
-              <thead className="bg-[var(--surface-subtle)] border-b border-[var(--border)] text-xs font-medium text-[var(--ink-secondary)]">
+              <thead className="bg-[var(--surface-subtle)] border-b border-[var(--border)] text-[11px] uppercase tracking-wider font-semibold text-[var(--ink-muted)]">
                 <tr>
-                  <th scope="col" className="px-4 py-3 font-medium">Time (IST)</th>
-                  <th scope="col" className="px-4 py-3 font-medium">Command</th>
-                  <th scope="col" className="px-4 py-3 font-medium">Input</th>
-                  <th scope="col" className="px-4 py-3 font-medium">Status</th>
-                  <th scope="col" className="px-4 py-3 font-medium">Replies</th>
-                  <th scope="col" className="px-4 py-3 font-medium">Response / Error</th>
+                  <th scope="col" className="px-4 py-3 font-semibold">Time (IST)</th>
+                  <th scope="col" className="px-4 py-3 font-semibold">Command</th>
+                  <th scope="col" className="px-4 py-3 font-semibold">Input</th>
+                  <th scope="col" className="px-4 py-3 font-semibold">Status</th>
+                  <th scope="col" className="px-4 py-3 font-semibold">Replies</th>
+                  <th scope="col" className="px-4 py-3 font-semibold">Response / Error</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[var(--border)]">

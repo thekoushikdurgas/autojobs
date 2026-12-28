@@ -13,6 +13,7 @@ import {
   Input,
   Select,
   StatusBanner,
+  StatusPill,
   Textarea,
   buttonClasses,
 } from "@/components/ui/primitives";
@@ -237,7 +238,14 @@ export default function NewCampaignPage() {
         <div className="space-y-6 min-w-0">
           {/* Identity & Workflow */}
           <Card>
-            <CardHeader title="Campaign Identity & Authorization" />
+            <CardHeader
+              title="Campaign Identity & Authorization"
+              action={
+                <span className="px-2 py-0.5 rounded bg-[var(--surface-subtle)] border border-[var(--border)] text-[11px] font-mono font-medium uppercase tracking-wider text-[var(--ink-muted)]">
+                  Step 01
+                </span>
+              }
+            />
             <div className="p-6 space-y-5">
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div className="mwg-field">
@@ -285,7 +293,7 @@ export default function NewCampaignPage() {
                 <div className="text-xs font-semibold text-[var(--ink)]">
                   Delivery &amp; Approval Mode
                 </div>
-                <div className="space-y-2">
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
                   {(
                     [
                       {
@@ -309,9 +317,9 @@ export default function NewCampaignPage() {
                     return (
                       <label
                         key={opt.value}
-                        className={`flex items-start gap-3 rounded-[var(--radius-md)] border px-3.5 py-2.5 text-xs cursor-pointer transition-colors duration-150 ${
+                        className={`flex items-start gap-2.5 rounded-[var(--radius-md)] border px-3.5 py-3 text-xs cursor-pointer transition-colors duration-150 ${
                           checked
-                            ? "border-[var(--signal)] bg-[var(--signal-soft)]/50"
+                            ? "border-[var(--signal)] bg-[var(--signal-soft)]/50 ring-1 ring-[var(--signal-border)]"
                             : "border-[var(--border)] hover:bg-[var(--surface-subtle)]/50"
                         }`}
                       >
@@ -411,11 +419,16 @@ export default function NewCampaignPage() {
               }
               description="Drafts and initial sends distribute round-robin by lowest 24h load; same-thread follow-ups stay pinned to each recipient's original Gmail"
               action={
-                !loadingSetup && accounts.length === 0 ? (
-                  <Link href="/settings" className="text-xs font-medium text-[var(--signal)] hover:underline">
-                    Connect Gmail accounts →
-                  </Link>
-                ) : null
+                <div className="flex items-center gap-2">
+                  {!loadingSetup && accounts.length === 0 ? (
+                    <Link href="/settings" className="text-xs font-medium text-[var(--signal)] hover:underline">
+                      Connect Gmail accounts →
+                    </Link>
+                  ) : null}
+                  <span className="px-2 py-0.5 rounded bg-[var(--surface-subtle)] border border-[var(--border)] text-[11px] font-mono font-medium uppercase tracking-wider text-[var(--ink-muted)]">
+                    Step 02
+                  </span>
+                </div>
               }
             />
             <div className="p-6 space-y-4">
@@ -500,6 +513,11 @@ export default function NewCampaignPage() {
             <CardHeader
               title="Target Companies"
               description="Choose tracked companies whose open matching roles and verified employees participate"
+              action={
+                <span className="px-2 py-0.5 rounded bg-[var(--surface-subtle)] border border-[var(--border)] text-[11px] font-mono font-medium uppercase tracking-wider text-[var(--ink-muted)]">
+                  Step 03
+                </span>
+              }
             />
             <div className="p-6 space-y-4">
               <label className="flex items-center gap-2 text-xs font-medium text-[var(--ink)] cursor-pointer">
@@ -586,7 +604,14 @@ export default function NewCampaignPage() {
 
           {/* Schedule & Follow-up Cadence */}
           <Card>
-            <CardHeader title="Matching Window & Follow-ups" />
+            <CardHeader
+              title="Matching Window & Follow-ups"
+              action={
+                <span className="px-2 py-0.5 rounded bg-[var(--surface-subtle)] border border-[var(--border)] text-[11px] font-mono font-medium uppercase tracking-wider text-[var(--ink-muted)]">
+                  Step 04
+                </span>
+              }
+            />
             <div className="p-6 space-y-5">
               <div className="grid grid-cols-2 sm:grid-cols-6 gap-3">
                 <div>
@@ -801,7 +826,11 @@ export default function NewCampaignPage() {
         {/* Sticky Live Campaign Brief Rail */}
         <aside className="lg:sticky lg:top-20 space-y-4">
           <Card>
-            <CardHeader title="Campaign Brief" description="Live configuration summary" />
+            <CardHeader
+              title="Campaign Brief"
+              description="Live configuration summary"
+              action={<StatusPill status="draft" label="Draft" />}
+            />
             <div className="p-5 space-y-4 text-xs">
               <div className="space-y-2.5">
                 <div className="flex items-start justify-between gap-2">

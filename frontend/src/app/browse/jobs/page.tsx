@@ -79,7 +79,7 @@ function PublicJobsListInner() {
             </p>
           </div>
           <span className="text-xs font-mono text-[var(--ink-muted)] shrink-0">
-            Verified infrastructure roles
+            Tracked career openings
           </span>
         </div>
 

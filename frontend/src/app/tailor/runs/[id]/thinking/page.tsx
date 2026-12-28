@@ -131,29 +131,69 @@ export default function ThinkingPage() {
           const stageNum = idx + 1;
           const done = isCompleted || currentStage > stageNum;
           const active = !isCompleted && !isFailed && currentStage === stageNum;
+          const failedHere = isFailed && currentStage === stageNum;
+          const stageStatusLabel = done
+            ? "done"
+            : failedHere
+              ? "failed"
+              : active
+                ? "active"
+                : "pending";
           return (
             <Card
               key={label}
-              className={`p-4 flex items-center gap-2.5 text-xs font-medium ${
+              className={`p-4 flex flex-col justify-between gap-2.5 transition-colors ${
                 done
-                  ? "bg-[var(--status-ok-bg)] text-[var(--status-ok)] ring-1 ring-[var(--status-ok-border)]"
+                  ? "bg-[var(--status-ok-bg)]/45 border-[var(--status-ok-border)]"
                   : active
-                    ? "bg-[var(--signal-soft)] text-[var(--signal)] ring-1 ring-[var(--signal-border)]"
-                    : isFailed && currentStage === stageNum
-                      ? "bg-[var(--status-danger-bg)] text-[var(--status-danger)] ring-1 ring-[var(--status-danger-border)]"
-                      : "text-[var(--ink-muted)]"
+                    ? "bg-[var(--signal-soft)]/45 border-[var(--signal)] ring-1 ring-[var(--signal-border)]"
+                    : failedHere
+                      ? "bg-[var(--status-danger-bg)]/45 border-[var(--status-danger-border)]"
+                      : "bg-[var(--surface)] text-[var(--ink-muted)]"
               }`}
             >
-              {done ? (
-                <CheckCircle2 className="w-4 h-4 shrink-0" />
-              ) : isFailed && currentStage === stageNum ? (
-                <XCircle className="w-4 h-4 shrink-0 text-[var(--status-danger)]" />
-              ) : active ? (
-                <Loader2 className="w-4 h-4 shrink-0 animate-spin" />
-              ) : (
-                <BrainCircuit className="w-4 h-4 shrink-0" />
-              )}
-              <span>{label}</span>
+              <div className="flex items-center justify-between gap-2">
+                {done ? (
+                  <CheckCircle2 className="w-4 h-4 shrink-0 text-[var(--status-ok)]" aria-hidden="true" />
+                ) : failedHere ? (
+                  <XCircle className="w-4 h-4 shrink-0 text-[var(--status-danger)]" aria-hidden="true" />
+                ) : active ? (
+                  <Loader2 className="w-4 h-4 shrink-0 animate-spin text-[var(--signal)]" aria-hidden="true" />
+                ) : (
+                  <BrainCircuit className="w-4 h-4 shrink-0 text-[var(--ink-muted)]" aria-hidden="true" />
+                )}
+                <span
+                  className={`text-[10px] font-mono uppercase tracking-wider px-2 py-0.5 rounded-full border font-semibold tabular-nums ${
+                    done
+                      ? "bg-[var(--status-ok-bg)] text-[var(--status-ok)] border-[var(--status-ok-border)]"
+                      : active
+                        ? "bg-[var(--signal-soft)] text-[var(--signal)] border-[var(--signal-border)]"
+                        : failedHere
+                          ? "bg-[var(--status-danger-bg)] text-[var(--status-danger)] border-[var(--status-danger-border)]"
+                          : "bg-[var(--surface-subtle)] text-[var(--ink-muted)] border-[var(--border)]"
+                  }`}
+                >
+                  {stageStatusLabel}
+                </span>
+              </div>
+              <div>
+                <div
+                  className={`text-xs font-semibold leading-snug ${
+                    done || active || failedHere ? "text-[var(--ink)]" : "text-[var(--ink-muted)]"
+                  }`}
+                >
+                  {label}
+                </div>
+                <div className="text-[11px] text-[var(--ink-muted)] mt-0.5">
+                  {done
+                    ? "Stage verified"
+                    : failedHere
+                      ? "Stopped with error"
+                      : active
+                        ? "Executing…"
+                        : "Queued"}
+                </div>
+              </div>
             </Card>
           );
         })}
@@ -189,9 +229,15 @@ export default function ThinkingPage() {
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="font-semibold text-[var(--ink)]">{ev.title}</div>
-                  <div className="flex items-center gap-2 font-mono text-[11px] text-[var(--ink-muted)] tabular-nums">
-                    {ev.duration_ms ? <span>{ev.duration_ms}ms</span> : null}
-                    <span className="uppercase">{ev.status}</span>
+                  <div className="flex items-center gap-2 font-mono text-[11px] tabular-nums">
+                    {ev.duration_ms ? (
+                      <span className="px-2 py-0.5 rounded bg-[var(--surface-subtle)] border border-[var(--border)] text-[var(--ink-secondary)]">
+                        {ev.duration_ms}ms
+                      </span>
+                    ) : null}
+                    <span className="px-2 py-0.5 rounded-full bg-[var(--surface-subtle)] border border-[var(--border)] text-[var(--ink-muted)] uppercase font-medium">
+                      {ev.status}
+                    </span>
                   </div>
                 </div>
                 {ev.detail && <div className="text-[var(--ink-secondary)]">{ev.detail}</div>}

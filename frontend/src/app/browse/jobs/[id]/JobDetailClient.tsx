@@ -14,7 +14,8 @@ import {
 } from "lucide-react";
 import { PublicJobCard } from "@/components/public/PublicJobCard";
 import { PublicShell } from "@/components/public/PublicShell";
-import { Skeleton, StatusBanner, buttonClasses } from "@/components/ui/primitives";
+import { Button, Skeleton, StatusBanner, buttonClasses } from "@/components/ui/primitives";
+import { ApiError } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { publicApi, type PublicJobDetail } from "@/lib/public-api";
 
@@ -24,7 +25,8 @@ export default function PublicJobDetailPage() {
   const { user } = useAuth();
   const [job, setJob] = useState<PublicJobDetail | null>(null);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ message: string; canRetry: boolean } | null>(null);
+  const [retryKey, setRetryKey] = useState(0);
 
   useEffect(() => {
     if (!jobId) return;
@@ -36,8 +38,16 @@ export default function PublicJobDetailPage() {
       .then((res) => {
         if (!cancelled) setJob(res);
       })
-      .catch(() => {
-        if (!cancelled) setError("Job posting could not be found.");
+      .catch((err) => {
+        if (!cancelled) {
+          const isNotFound = err instanceof ApiError && err.status === 404;
+          setError({
+            message: isNotFound
+              ? "Job posting could not be found."
+              : "Could not load job posting. Please try again.",
+            canRetry: !isNotFound,
+          });
+        }
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -45,7 +55,7 @@ export default function PublicJobDetailPage() {
     return () => {
       cancelled = true;
     };
-  }, [jobId]);
+  }, [jobId, retryKey]);
 
   return (
     <PublicShell>
@@ -64,7 +74,21 @@ export default function PublicJobDetailPage() {
             <Skeleton className="h-64 w-full rounded-[var(--radius-lg)]" />
           </div>
         ) : error || !job ? (
-          <StatusBanner tone="danger">{error || "Job posting not found."}</StatusBanner>
+          <StatusBanner tone="danger">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <span>{error?.message || "Job posting not found."}</span>
+              {error?.canRetry && (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => setRetryKey((k) => k + 1)}
+                >
+                  Retry
+                </Button>
+              )}
+            </div>
+          </StatusBanner>
         ) : (
           <div className="space-y-8">
             <script

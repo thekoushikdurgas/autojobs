@@ -281,7 +281,17 @@ export default function JobDetailPage() {
                         key={ev.id}
                         className="flex items-center justify-between gap-3 border border-[var(--border)] rounded-[var(--radius-md)] px-3.5 py-2.5"
                       >
-                        <span className="font-medium capitalize text-[var(--ink)]">
+                        <span className="flex items-center gap-2.5 font-medium capitalize text-[var(--ink)]">
+                          <span
+                            className={`w-2 h-2 rounded-full shrink-0 ${
+                              ev.event_type === "discovered"
+                                ? "bg-[var(--signal)]"
+                                : ev.event_type === "closed"
+                                  ? "bg-[var(--status-danger)]"
+                                  : "bg-[var(--ink-muted)]"
+                            }`}
+                            aria-hidden="true"
+                          />
                           {ev.event_type.replace("_", " ")}
                         </span>
                         <span className="font-mono text-[var(--ink-muted)] tabular-nums shrink-0">
@@ -386,16 +396,18 @@ export default function JobDetailPage() {
                             <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
                             Potential blockers
                           </div>
-                          {job.latest_match.mandatory_blockers_json.map((b, i) => (
-                            <div key={i} className="leading-relaxed">
-                              - {b}
-                            </div>
-                          ))}
+                          <ul className="list-disc pl-4 space-y-1">
+                            {job.latest_match.mandatory_blockers_json.map((b, i) => (
+                              <li key={i} className="leading-relaxed">
+                                {b}
+                              </li>
+                            ))}
+                          </ul>
                         </div>
                       )}
 
                       <div>
-                        <div className="text-xs font-medium text-[var(--ink-secondary)] mb-2">
+                        <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--ink-muted)] mb-2">
                           Matched skills ({job.latest_match.matched_skills_json.length})
                         </div>
                         <div className="flex flex-wrap gap-1.5">
@@ -415,7 +427,7 @@ export default function JobDetailPage() {
                       </div>
 
                       <div>
-                        <div className="text-xs font-medium text-[var(--ink-secondary)] mb-2">
+                        <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--ink-muted)] mb-2">
                           Missing or weak skills ({job.latest_match.missing_skills_json.length})
                         </div>
                         <div className="flex flex-wrap gap-1.5">
@@ -498,9 +510,9 @@ export default function JobDetailPage() {
             <strong>{job?.company_name}</strong> (minimum 65% match, top qualifying role per verified employee).
           </p>
           {quickError && <StatusBanner tone="danger">{quickError}</StatusBanner>}
-          <fieldset className="space-y-2">
-            <legend className="text-xs font-medium text-[var(--ink)] mb-1">Sending mode</legend>
-            <label className="flex items-start gap-2 text-xs text-[var(--ink-secondary)] cursor-pointer">
+          <fieldset className="space-y-2.5">
+            <legend className="text-xs font-medium text-[var(--ink)] mb-1.5">Sending mode</legend>
+            <label className="flex items-start gap-2.5 rounded-[var(--radius-md)] border border-[var(--border)] p-3 text-xs text-[var(--ink-secondary)] hover:bg-[var(--surface-subtle)]/60 transition-colors cursor-pointer">
               <input
                 type="radio"
                 name="quick-sending-mode"
@@ -513,7 +525,7 @@ export default function JobDetailPage() {
                 <strong className="text-[var(--ink)]">Manual Approval</strong> — review and approve every draft before sending
               </span>
             </label>
-            <label className="flex items-start gap-2 text-xs text-[var(--ink-secondary)] cursor-pointer">
+            <label className="flex items-start gap-2.5 rounded-[var(--radius-md)] border border-[var(--border)] p-3 text-xs text-[var(--ink-secondary)] hover:bg-[var(--surface-subtle)]/60 transition-colors cursor-pointer">
               <input
                 type="radio"
                 name="quick-sending-mode"

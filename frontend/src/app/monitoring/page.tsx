@@ -13,6 +13,7 @@ import { ErrorDetailButton } from "@/components/ui/overlays";
 import {
   Button,
   Card,
+  CardHeader,
   EmptyState,
   Select,
   Skeleton,
@@ -175,47 +176,53 @@ export default function MonitoringPage() {
               overview.worker_scaling ? "lg:grid-cols-5" : "lg:grid-cols-4"
             } gap-4`}
           >
-            <Card className="p-5">
-              <div className="text-xs text-[var(--ink-muted)]">Monitor worker</div>
-              <div className="mt-2">
+            <Card className="p-5 flex flex-col justify-between">
+              <div className="flex items-center justify-between gap-2">
+                <div className="text-xs font-medium text-[var(--ink-muted)]">Monitor worker</div>
                 <StatusPill
                   status={overview.worker_heartbeat.alive ? "online" : "offline"}
-                  label={overview.worker_heartbeat.alive ? "Online (24/7)" : "No heartbeat"}
+                  label={overview.worker_heartbeat.alive ? "Online" : "Offline"}
                 />
               </div>
-              <div className="text-[11px] font-mono text-[var(--ink-muted)] mt-2 tabular-nums">
-                {formatIST(overview.worker_heartbeat.last_heartbeat)}
+              <div className="text-[11px] font-mono text-[var(--ink-muted)] mt-3 tabular-nums">
+                Heartbeat {formatIST(overview.worker_heartbeat.last_heartbeat)}
               </div>
             </Card>
 
-            <Card className="p-5">
-              <div className="text-xs text-[var(--ink-muted)]">Process &amp; notify worker</div>
-              <div className="mt-2">
+            <Card className="p-5 flex flex-col justify-between">
+              <div className="flex items-center justify-between gap-2">
+                <div className="text-xs font-medium text-[var(--ink-muted)]">
+                  Process &amp; notify worker
+                </div>
                 <StatusPill
                   status={overview.worker_heartbeat.workers?.process.alive ? "online" : "offline"}
-                  label={
-                    overview.worker_heartbeat.workers?.process.alive
-                      ? "Online (24/7)"
-                      : "No heartbeat"
-                  }
+                  label={overview.worker_heartbeat.workers?.process.alive ? "Online" : "Offline"}
                 />
               </div>
-              <div className="text-[11px] font-mono text-[var(--ink-muted)] mt-2 tabular-nums">
-                {formatIST(overview.worker_heartbeat.workers?.process.last_heartbeat)}
+              <div className="text-[11px] font-mono text-[var(--ink-muted)] mt-3 tabular-nums">
+                Heartbeat {formatIST(overview.worker_heartbeat.workers?.process.last_heartbeat)}
               </div>
             </Card>
 
-            <Card className="p-5">
-              <div className="text-xs text-[var(--ink-muted)]">Active companies</div>
-              <div className="text-2xl font-semibold text-[var(--ink)] tabular-nums mt-1.5">
-                {overview.active_companies} / {overview.total_companies}
+            <Card className="p-5 flex flex-col justify-between">
+              <div className="text-xs font-medium text-[var(--ink-muted)]">Active companies</div>
+              <div className="text-2xl font-semibold text-[var(--ink)] tabular-nums tracking-tight mt-2">
+                {overview.active_companies}{" "}
+                <span className="text-base font-normal text-[var(--ink-muted)]">
+                  / {overview.total_companies}
+                </span>
+              </div>
+              <div className="text-[11px] text-[var(--ink-muted)] mt-1.5 tabular-nums">
+                {overview.total_companies > 0
+                  ? `${((overview.active_companies / overview.total_companies) * 100).toFixed(1)}% active coverage`
+                  : "No companies configured"}
               </div>
             </Card>
 
-            <Card className="p-5">
-              <div className="text-xs text-[var(--ink-muted)]">Failing sources</div>
+            <Card className="p-5 flex flex-col justify-between">
+              <div className="text-xs font-medium text-[var(--ink-muted)]">Failing sources</div>
               <div
-                className={`text-2xl font-semibold tabular-nums mt-1.5 ${
+                className={`text-2xl font-semibold tabular-nums tracking-tight mt-2 ${
                   overview.failing_sources > 0
                     ? "text-[var(--status-danger)]"
                     : "text-[var(--ink)]"
@@ -223,16 +230,21 @@ export default function MonitoringPage() {
               >
                 {overview.failing_sources}
               </div>
+              <div className="text-[11px] text-[var(--ink-muted)] mt-1.5">
+                {overview.failing_sources > 0 ? "Requires attention" : "All sources healthy"}
+              </div>
             </Card>
 
             {overview.worker_scaling && (
-              <Card className="p-5">
-                <div className="text-xs text-[var(--ink-muted)]">Worker scaling</div>
-                <div className="text-2xl font-semibold text-[var(--ink)] tabular-nums mt-1.5">
-                  {overview.worker_scaling.active_workers} / {overview.worker_scaling.min_workers}–
-                  {overview.worker_scaling.max_workers}
+              <Card className="p-5 flex flex-col justify-between">
+                <div className="text-xs font-medium text-[var(--ink-muted)]">Worker scaling</div>
+                <div className="text-2xl font-semibold text-[var(--ink)] tabular-nums tracking-tight mt-2">
+                  {overview.worker_scaling.active_workers}{" "}
+                  <span className="text-base font-normal text-[var(--ink-muted)]">
+                    / {overview.worker_scaling.min_workers}–{overview.worker_scaling.max_workers}
+                  </span>
                 </div>
-                <div className="text-[11px] font-mono text-[var(--ink-muted)] mt-2 tabular-nums">
+                <div className="text-[11px] font-mono text-[var(--ink-muted)] mt-1.5 tabular-nums">
                   {overview.worker_scaling.cpu_count} vCPU autoscale
                 </div>
               </Card>
@@ -242,6 +254,10 @@ export default function MonitoringPage() {
       )}
 
       <Card className="overflow-hidden">
+        <CardHeader
+          title={`Monitoring runs (${runs.length})`}
+          description="Recent source polls, adapter durations, and job delta counts"
+        />
         <SelectionActionBar
           selectedCount={selectedRuns.length}
           onClear={() => setSelectedIds(new Set())}
@@ -254,7 +270,7 @@ export default function MonitoringPage() {
 
         <div className="overflow-x-auto">
           <table className="w-full text-sm text-left">
-            <thead className="bg-[var(--surface-subtle)] border-b border-[var(--border)] text-xs font-medium text-[var(--ink-secondary)]">
+            <thead className="bg-[var(--surface-subtle)] border-b border-[var(--border)] text-[11px] uppercase tracking-wider font-semibold text-[var(--ink-muted)]">
               <tr>
                 <th scope="col" className="px-3 py-2.5 w-10 min-w-[40px] max-w-[40px]">
                   <IndeterminateCheckbox
@@ -271,36 +287,43 @@ export default function MonitoringPage() {
                   label="Company"
                   direction={sort?.key === "company" ? sort.direction : null}
                   onSort={() => setSort((s) => toggleSort(s, "company"))}
+                  className="text-[11px] uppercase tracking-wider"
                 />
                 <SortableTh
                   label="Adapter"
                   direction={sort?.key === "adapter" ? sort.direction : null}
                   onSort={() => setSort((s) => toggleSort(s, "adapter"))}
+                  className="text-[11px] uppercase tracking-wider"
                 />
                 <SortableTh
                   label="Started (IST)"
                   direction={sort?.key === "started_at" ? sort.direction : null}
                   onSort={() => setSort((s) => toggleSort(s, "started_at"))}
+                  className="text-[11px] uppercase tracking-wider"
                 />
                 <SortableTh
                   label="Duration"
                   direction={sort?.key === "duration_ms" ? sort.direction : null}
                   onSort={() => setSort((s) => toggleSort(s, "duration_ms"))}
+                  className="text-[11px] uppercase tracking-wider"
                 />
                 <SortableTh
                   label="Counts"
                   direction={sort?.key === "jobs_discovered" ? sort.direction : null}
                   onSort={() => setSort((s) => toggleSort(s, "jobs_discovered"))}
+                  className="text-[11px] uppercase tracking-wider"
                 />
                 <SortableTh
                   label="Status"
                   direction={sort?.key === "status" ? sort.direction : null}
                   onSort={() => setSort((s) => toggleSort(s, "status"))}
+                  className="text-[11px] uppercase tracking-wider"
                 />
                 <SortableTh
                   label="Error"
                   direction={sort?.key === "error_message" ? sort.direction : null}
                   onSort={() => setSort((s) => toggleSort(s, "error_message"))}
+                  className="text-[11px] uppercase tracking-wider"
                 />
               </tr>
             </thead>
@@ -340,8 +363,14 @@ export default function MonitoringPage() {
                       <td className="px-3 py-2.5 font-medium text-[var(--ink)] max-w-[160px] truncate">
                         {r.company_name || `Source #${r.company_source_id}`}
                       </td>
-                      <td className="px-3 py-2.5 font-mono text-xs text-[var(--ink-secondary)]">
-                        {r.source_type || "—"}
+                      <td className="px-3 py-2.5">
+                        {r.source_type ? (
+                          <span className="inline-flex items-center px-2 py-0.5 rounded-[var(--radius-sm)] bg-[var(--surface-subtle)] border border-[var(--border)] font-mono text-xs text-[var(--ink-secondary)]">
+                            {r.source_type}
+                          </span>
+                        ) : (
+                          <span className="font-mono text-xs text-[var(--ink-muted)]">—</span>
+                        )}
                       </td>
                       <td className="px-3 py-2.5 font-mono text-xs text-[var(--ink-muted)] tabular-nums whitespace-nowrap">
                         {formatIST(r.started_at)}

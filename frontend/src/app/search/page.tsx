@@ -46,6 +46,7 @@ function SearchPageInner() {
         });
         setData(res);
       } catch {
+        setData(null);
         setError("Could not load search results. Please try again.");
       } finally {
         setLoading(false);
@@ -139,9 +140,9 @@ function SearchPageInner() {
           {(
             [
               { id: "all", label: "All results" },
-              { id: "jobs", label: `Jobs (${jobsTotal})` },
-              { id: "companies", label: `Companies (${companiesTotal})` },
-              { id: "titles", label: `Job Titles (${titlesTotal})` },
+              { id: "jobs", label: `Jobs (${jobsTotal.toLocaleString()})` },
+              { id: "companies", label: `Companies (${companiesTotal.toLocaleString()})` },
+              { id: "titles", label: `Job Titles (${titlesTotal.toLocaleString()})` },
             ] as const
           ).map((tab) => {
             const active = activeType === tab.id;
@@ -172,7 +173,11 @@ function SearchPageInner() {
         )}
 
         {loading ? (
-          <div className="mt-8 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+          <div
+            className={`mt-8 grid grid-cols-1 md:grid-cols-2 ${
+              activeType === "jobs" ? "" : "lg:grid-cols-3"
+            } gap-4`}
+          >
             {[...Array(6)].map((_, i) => (
               <Skeleton key={i} className="h-36 rounded-[var(--radius-lg)]" />
             ))}
@@ -185,7 +190,7 @@ function SearchPageInner() {
                 <div className="flex items-center justify-between gap-2 mb-4">
                   <h2 className="text-lg font-semibold text-[var(--ink)] flex items-center gap-2">
                     <Building2 className="w-4 h-4 text-[var(--signal)]" />
-                    Companies ({companiesTotal})
+                    Companies ({companiesTotal.toLocaleString()})
                   </h2>
                   {activeType === "all" && companiesTotal > 0 && (
                     <Link
@@ -253,7 +258,7 @@ function SearchPageInner() {
                 <div className="flex items-center justify-between gap-2 mb-4">
                   <h2 className="text-lg font-semibold text-[var(--ink)] flex items-center gap-2">
                     <Sparkles className="w-4 h-4 text-[var(--signal)]" />
-                    Job Titles ({titlesTotal})
+                    Job Titles ({titlesTotal.toLocaleString()})
                   </h2>
                   {activeType === "all" && titlesTotal > 0 && (
                     <Link
@@ -308,7 +313,7 @@ function SearchPageInner() {
                 <div className="flex items-center justify-between gap-2 mb-4">
                   <h2 className="text-lg font-semibold text-[var(--ink)] flex items-center gap-2">
                     <Briefcase className="w-4 h-4 text-[var(--signal)]" />
-                    Jobs ({jobsTotal})
+                    Jobs ({jobsTotal.toLocaleString()})
                   </h2>
                   {activeType === "all" && jobsTotal > 0 && (
                     <Link

@@ -685,8 +685,8 @@ export default function PeoplePage() {
               <div tabIndex={0} role="region" aria-labelledby={tableTitleId} className="responsive-table-wrap">
                 <table className="w-full text-sm">
                   <thead>
-                    <tr className="border-b border-[var(--border)] bg-[var(--surface-subtle)] text-left text-xs font-medium text-[var(--ink-secondary)]">
-                      <th scope="col" className="w-9 min-w-[36px] max-w-[36px] px-2.5 py-2.5">
+                    <tr className="border-b border-[var(--border)] bg-[var(--surface-subtle)] text-left text-[11px] font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
+                      <th scope="col" className="w-9 min-w-[36px] max-w-[36px] px-3 py-3">
                         <IndeterminateCheckbox
                           ariaLabel="Select all visible contacts"
                           checked={contactSelection.allSelected}
@@ -718,7 +718,7 @@ export default function PeoplePage() {
                         direction={contactsSort?.key === "source" ? contactsSort.direction : null}
                         onSort={() => setContactsSort((s) => toggleSort(s, "source"))}
                       />
-                      <th scope="col" className="px-2.5 py-2.5 font-medium text-right whitespace-nowrap">Actions</th>
+                      <th scope="col" className="px-3 py-3 font-semibold text-right whitespace-nowrap">Actions</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[var(--border)]">

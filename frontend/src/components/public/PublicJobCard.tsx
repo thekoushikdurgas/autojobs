@@ -4,7 +4,13 @@ import Link from "next/link";
 import { ArrowUpRight, Briefcase, MapPin } from "lucide-react";
 import { publicJobPath, type PublicJobItem } from "@/lib/public-api";
 
-export function PublicJobCard({ job }: { job: PublicJobItem }) {
+export function PublicJobCard({
+  job,
+  hideSimilarRoles = false,
+}: {
+  job: PublicJobItem;
+  hideSimilarRoles?: boolean;
+}) {
   const jobHref = publicJobPath(job);
   const locationText =
     job.locations && job.locations.length > 0
@@ -78,13 +84,17 @@ export function PublicJobCard({ job }: { job: PublicJobItem }) {
       </div>
 
       <div className="pt-3 border-t border-[var(--border)] flex flex-wrap items-center justify-between gap-2 text-xs">
-        <Link
-          href={`/browse/titles/${encodeURIComponent(job.title_slug)}`}
-          className="inline-flex items-center gap-1 text-[var(--ink-muted)] hover:text-[var(--signal)] transition-colors"
-        >
-          <Briefcase className="w-3.5 h-3.5" />
-          Similar roles
-        </Link>
+        {!hideSimilarRoles ? (
+          <Link
+            href={`/browse/titles/${encodeURIComponent(job.title_slug)}`}
+            className="inline-flex items-center gap-1 text-[var(--ink-muted)] hover:text-[var(--signal)] transition-colors"
+          >
+            <Briefcase className="w-3.5 h-3.5" />
+            Similar roles
+          </Link>
+        ) : (
+          <span />
+        )}
         <div className="flex items-center gap-3.5">
           {(job.apply_url || job.job_url) && (
             <a

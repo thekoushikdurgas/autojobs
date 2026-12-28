@@ -34,7 +34,7 @@ const POPULAR_SEARCHES = [
 const WORKFLOW_STEPS = [
   {
     step: "01",
-    title: "01 Monitor",
+    title: "Monitor",
     description:
       "Continuously tracks company career portals and ATS feeds, filtering out stale reposts and surfacing fresh openings.",
     metaLeft: "24/7 Polling",
@@ -43,7 +43,7 @@ const WORKFLOW_STEPS = [
   },
   {
     step: "02",
-    title: "02 Explainable Matching",
+    title: "Explainable Matching",
     description:
       "Scores every role against your verified resume profile with transparent skill-by-skill breakdowns and eligibility checks.",
     metaLeft: "Fit Score",
@@ -52,7 +52,7 @@ const WORKFLOW_STEPS = [
   },
   {
     step: "03",
-    title: "03 Resume Forge",
+    title: "Resume Forge",
     description:
       "Reorders and sharpens your verified experience bullets to match the role's vocabulary—zero fabricated claims or fluff.",
     metaLeft: "LaTeX / PDF",
@@ -61,7 +61,7 @@ const WORKFLOW_STEPS = [
   },
   {
     step: "04",
-    title: "04 Outreach",
+    title: "Outreach",
     description:
       "Coordinates targeted referral outreach, Gmail thread intelligence, and follow-ups from one calm desk.",
     metaLeft: "Direct Track",

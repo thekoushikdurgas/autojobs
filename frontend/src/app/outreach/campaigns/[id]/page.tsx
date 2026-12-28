@@ -356,9 +356,12 @@ export default function CampaignDetailPage() {
           {/* Unified Governance & 30d Window Card */}
           <Card className="overflow-hidden">
             <div className="px-5 py-3.5 border-b border-[var(--border)] bg-[var(--surface-subtle)]/50 flex flex-wrap items-center justify-between gap-3">
-              <div className="flex flex-wrap items-center gap-3">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <span className="text-xs font-semibold text-[var(--ink)]">
+                  Governance &amp; 30d Window
+                </span>
                 <StatusPill status={campaign.status} />
-                <span className="text-xs font-mono text-[var(--ink-secondary)] tabular-nums">
+                <span className="px-2 py-0.5 rounded bg-[var(--surface)] border border-[var(--border)] text-[11px] font-mono text-[var(--ink-secondary)] tabular-nums">
                   {campaign.maximum_match_score != null
                     ? `${campaign.minimum_match_score}–${campaign.maximum_match_score}% match`
                     : `≥${campaign.minimum_match_score}% match`}{" "}
@@ -436,8 +439,10 @@ export default function CampaignDetailPage() {
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-[var(--border)] text-xs">
-              <div className="p-4 space-y-1">
-                <span className="text-[var(--ink-muted)] block">30-Day Window</span>
+              <div className="p-4 space-y-1.5">
+                <span className="text-[11px] font-medium uppercase tracking-wider text-[var(--ink-muted)] block">
+                  30-Day Window
+                </span>
                 <QuotaMeter
                   used={elapsedDays}
                   limit={lifetimeDays}
@@ -451,22 +456,28 @@ export default function CampaignDetailPage() {
                   {campaign.expires_at ? `Expires ${formatIST(campaign.expires_at)}` : "Not started"}
                 </span>
               </div>
-              <div className="p-4 space-y-1">
-                <span className="text-[var(--ink-muted)] block">Sender Gmails</span>
-                <span className="text-[var(--ink)] font-medium block truncate" title={campaign.sender_account_emails?.join(", ") || "All active Gmails"}>
+              <div className="p-4 space-y-1.5">
+                <span className="text-[11px] font-medium uppercase tracking-wider text-[var(--ink-muted)] block">
+                  Sender Gmails
+                </span>
+                <span className="text-[var(--ink)] font-medium block truncate tabular-nums" title={campaign.sender_account_emails?.join(", ") || "All active Gmails"}>
                   {campaign.sender_account_emails && campaign.sender_account_emails.length > 0
                     ? campaign.sender_account_emails.join(", ")
                     : "All active Gmails (auto-balanced)"}
                 </span>
               </div>
-              <div className="p-4 space-y-1">
-                <span className="text-[var(--ink-muted)] block">PDF Attachment</span>
+              <div className="p-4 space-y-1.5">
+                <span className="text-[11px] font-medium uppercase tracking-wider text-[var(--ink-muted)] block">
+                  PDF Attachment
+                </span>
                 <span className="text-[var(--ink)] font-medium block">
                   {campaign.attach_tailored_pdf ? "Tailored PDF enabled" : "Text / HTML only"}
                 </span>
               </div>
-              <div className="p-4 space-y-1">
-                <span className="text-[var(--ink-muted)] block">Funnel Progress</span>
+              <div className="p-4 space-y-1.5">
+                <span className="text-[11px] font-medium uppercase tracking-wider text-[var(--ink-muted)] block">
+                  Funnel Progress
+                </span>
                 <span className="font-mono font-semibold text-[var(--ink)] tabular-nums block">
                   {campaign.recipient_count} recipients • {campaign.sent_count} sent • {campaign.replied_count} replies
                 </span>

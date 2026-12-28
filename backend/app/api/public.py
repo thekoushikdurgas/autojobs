@@ -15,6 +15,7 @@ from app.adapters.base import clean_html_text
 from app.database import get_db
 from app.models.company import Company
 from app.models.job import JobPosting
+from app.services.cache import api_cache
 
 router = APIRouter(prefix="/api/v1/public", tags=["public"])
 
@@ -25,6 +26,37 @@ def slugify_title(title: str) -> str:
     """Normalize a job title into a deterministic URL-safe slug."""
     slug = _SLUG_RE.sub("-", (title or "").strip().lower()).strip("-")
     return slug or "untitled"
+
+
+_NOISE_TITLES: frozenset[str] = frozenset(
+    {
+        "view file",
+        "english",
+        "हिन्दी",
+        "download",
+        "detailed advertisement",
+        "view jobs",
+        "apply",
+        "apply now",
+        "read more",
+        "learn more",
+        "menu",
+        "home",
+        "careers",
+        "search",
+    }
+)
+_NOISE_TITLE_SLUGS: frozenset[str] = frozenset(
+    {slugify_title(t) for t in _NOISE_TITLES} | {"untitled"}
+)
+
+
+def _is_noise_title(title: str) -> bool:
+    """Return True for obvious scraped UI or language-switcher noise titles."""
+    cleaned = (title or "").strip().lower()
+    if not cleaned or cleaned in _NOISE_TITLES:
+        return True
+    return slugify_title(cleaned) in _NOISE_TITLE_SLUGS
 
 
 def build_job_slug(title: str, company_slug: str, job_id: int) -> str:
@@ -74,6 +106,8 @@ def _aggregate_titles(rows: list[tuple[str, int, str, str]]) -> list[dict[str, A
     """Group (title, company_id, company_name, company_slug) rows by normalized title slug."""
     buckets: dict[str, dict[str, Any]] = {}
     for title, cid, cname, cslug in rows:
+        if _is_noise_title(title):
+            continue
         slug = slugify_title(title)
         entry = buckets.get(slug)
         if entry is None:
@@ -490,24 +524,30 @@ async def public_list_titles(
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
     """List distinct job titles with open job counts and hiring companies."""
-    filters = [Company.is_enabled.is_(True)]
-    if job_status == "open":
-        filters.append(JobPosting.status == "open")
-    if q and q.strip():
-        filters.append(JobPosting.title.ilike(f"%{q.strip()}%"))
+    term = (q or "").strip()
+    cache_key = f"public:titles:{term.lower()}:{job_status}:{limit}:{offset}"
 
-    rows = (
-        await db.execute(
-            select(JobPosting.title, Company.id, Company.name, Company.slug)
-            .join(Company, JobPosting.company_id == Company.id)
-            .where(*filters)
-        )
-    ).all()
-    aggregated = _aggregate_titles([(r[0], r[1], r[2], r[3]) for r in rows])
-    return {
-        "total": len(aggregated),
-        "items": aggregated[offset : offset + limit],
-    }
+    async def _load() -> dict[str, Any]:
+        filters = [Company.is_enabled.is_(True)]
+        if job_status == "open":
+            filters.append(JobPosting.status == "open")
+        if term:
+            filters.append(JobPosting.title.ilike(f"%{term}%"))
+
+        rows = (
+            await db.execute(
+                select(JobPosting.title, Company.id, Company.name, Company.slug)
+                .join(Company, JobPosting.company_id == Company.id)
+                .where(*filters)
+            )
+        ).all()
+        aggregated = _aggregate_titles([(r[0], r[1], r[2], r[3]) for r in rows])
+        return {
+            "total": len(aggregated),
+            "items": aggregated[offset : offset + limit],
+        }
+
+    return await api_cache.get_or_load(cache_key, 300.0, _load)
 
 
 @router.get("/titles/{title_slug}")
@@ -517,57 +557,118 @@ async def public_get_title(
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
     """Get a single job title page with matching jobs, hiring companies, and top skills."""
-    filters = [Company.is_enabled.is_(True)]
-    if job_status == "open":
-        filters.append(JobPosting.status == "open")
+    cache_key = f"public:title:{title_slug}:{job_status}"
 
-    rows = (
-        await db.execute(
-            select(JobPosting, Company)
-            .join(Company, JobPosting.company_id == Company.id)
-            .where(*filters)
-            .order_by(desc(JobPosting.first_seen_at), desc(JobPosting.id))
+    async def _load() -> dict[str, Any] | None:
+        filters = [Company.is_enabled.is_(True)]
+        if job_status == "open":
+            filters.append(JobPosting.status == "open")
+
+        id_title_rows = (
+            await db.execute(
+                select(JobPosting.id, JobPosting.title)
+                .join(Company, JobPosting.company_id == Company.id)
+                .where(*filters)
+                .order_by(desc(JobPosting.first_seen_at), desc(JobPosting.id))
+            )
+        ).all()
+
+        matched_rows = [
+            (jid, title) for jid, title in id_title_rows if slugify_title(title) == title_slug
+        ]
+        if not matched_rows:
+            return None
+
+        matched_ids = [jid for jid, _ in matched_rows]
+        title_counts = Counter(title.strip() for _, title in matched_rows)
+        canonical_title = title_counts.most_common(1)[0][0]
+
+        top_rows = (
+            await db.execute(
+                select(JobPosting, Company)
+                .join(Company, JobPosting.company_id == Company.id)
+                .options(
+                    load_only(
+                        JobPosting.id,
+                        JobPosting.company_id,
+                        JobPosting.title,
+                        JobPosting.locations_json,
+                        JobPosting.work_mode,
+                        JobPosting.employment_type,
+                        JobPosting.experience_text,
+                        JobPosting.required_skills_json,
+                        JobPosting.status,
+                        JobPosting.first_seen_at,
+                        JobPosting.last_seen_at,
+                        JobPosting.job_url,
+                        JobPosting.apply_url,
+                    )
+                )
+                .where(JobPosting.id.in_(matched_ids[:100]))
+                .order_by(desc(JobPosting.first_seen_at), desc(JobPosting.id))
+            )
+        ).all()
+
+        if len(matched_ids) <= 100:
+            agg_rows = [
+                (co.id, co.name, co.slug, job.required_skills_json, job.work_mode)
+                for job, co in top_rows
+            ]
+        else:
+            agg_rows = (
+                await db.execute(
+                    select(
+                        Company.id,
+                        Company.name,
+                        Company.slug,
+                        JobPosting.required_skills_json,
+                        JobPosting.work_mode,
+                    )
+                    .join(Company, JobPosting.company_id == Company.id)
+                    .where(JobPosting.id.in_(matched_ids))
+                )
+            ).all()
+
+        companies_map: dict[int, dict[str, Any]] = {}
+        skills_counter: Counter[str] = Counter()
+        work_modes_counter: Counter[str] = Counter()
+
+        for cid, cname, cslug, req_skills, work_mode in agg_rows:
+            co_entry = companies_map.get(cid)
+            if co_entry is None:
+                co_entry = {"id": cid, "name": cname, "slug": cslug, "open_jobs_count": 0}
+                companies_map[cid] = co_entry
+            co_entry["open_jobs_count"] += 1
+            for skill in req_skills or []:
+                if skill:
+                    skills_counter[skill] += 1
+            if work_mode:
+                work_modes_counter[work_mode] += 1
+
+        companies = sorted(
+            companies_map.values(), key=lambda c: (-c["open_jobs_count"], c["name"].lower())
         )
-    ).all()
 
-    matched = [(job, co) for job, co in rows if slugify_title(job.title) == title_slug]
-    if not matched:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Job title not found")
+        return {
+            "title": canonical_title,
+            "slug": title_slug,
+            "open_jobs_count": len(matched_ids),
+            "company_count": len(companies),
+            "companies": companies,
+            "top_skills": [s for s, _ in skills_counter.most_common(15)],
+            "work_modes": [
+                {"mode": mode, "count": count} for mode, count in work_modes_counter.most_common()
+            ],
+            "jobs": [_serialize_public_job_item(job, co) for job, co in top_rows],
+        }
 
-    title_counts = Counter(job.title.strip() for job, _ in matched)
-    canonical_title = title_counts.most_common(1)[0][0]
-    companies_map: dict[int, dict[str, Any]] = {}
-    skills_counter: Counter[str] = Counter()
-    work_modes_counter: Counter[str] = Counter()
-
-    for job, co in matched:
-        co_entry = companies_map.get(co.id)
-        if co_entry is None:
-            co_entry = {"id": co.id, "name": co.name, "slug": co.slug, "open_jobs_count": 0}
-            companies_map[co.id] = co_entry
-        co_entry["open_jobs_count"] += 1
-        for skill in job.required_skills_json or []:
-            if skill:
-                skills_counter[skill] += 1
-        if job.work_mode:
-            work_modes_counter[job.work_mode] += 1
-
-    companies = sorted(
-        companies_map.values(), key=lambda c: (-c["open_jobs_count"], c["name"].lower())
-    )
-
-    return {
-        "title": canonical_title,
-        "slug": title_slug,
-        "open_jobs_count": len(matched),
-        "company_count": len(companies),
-        "companies": companies,
-        "top_skills": [s for s, _ in skills_counter.most_common(15)],
-        "work_modes": [
-            {"mode": mode, "count": count} for mode, count in work_modes_counter.most_common()
-        ],
-        "jobs": [_serialize_public_job_item(job, co) for job, co in matched[:100]],
-    }
+    result = await api_cache.get_or_load(cache_key, 300.0, _load)
+    if result is None:
+        api_cache.invalidate(cache_key)
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Job title not found"
+        )
+    return result
 
 
 @router.get("/sitemap-data")
@@ -613,10 +714,11 @@ async def public_sitemap_data(
                 "lastmod": mod.isoformat() if mod else None,
             }
         )
-        tslug = slugify_title(title)
-        if tslug not in seen_title_slugs:
-            seen_title_slugs.add(tslug)
-            title_slugs.append(tslug)
+        if not _is_noise_title(title):
+            tslug = slugify_title(title)
+            if tslug not in seen_title_slugs:
+                seen_title_slugs.add(tslug)
+                title_slugs.append(tslug)
 
     return {
         "jobs": jobs_out,
@@ -637,42 +739,49 @@ async def public_sitemap_index(
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
     """Return counts and page counts for building a chunked sitemap index."""
-    companies_total = int(
-        await db.scalar(
-            select(func.count(Company.id)).where(Company.is_enabled.is_(True))
-        )
-        or 0
-    )
-    jobs_total = int(
-        await db.scalar(
-            select(func.count(JobPosting.id))
-            .select_from(JobPosting)
-            .join(Company, JobPosting.company_id == Company.id)
-            .where(Company.is_enabled.is_(True), JobPosting.status == "open")
-        )
-        or 0
-    )
-    title_rows = (
-        await db.execute(
-            select(JobPosting.title)
-            .join(Company, JobPosting.company_id == Company.id)
-            .where(Company.is_enabled.is_(True), JobPosting.status == "open")
-        )
-    ).scalars().all()
-    titles_total = len({slugify_title(t) for t in title_rows})
+    cache_key = f"public:sitemap-index:{chunk_size}"
 
-    def _pages(total: int) -> int:
-        return max(1, (total + chunk_size - 1) // chunk_size) if total > 0 else 0
+    async def _load() -> dict[str, Any]:
+        companies_total = int(
+            await db.scalar(
+                select(func.count(Company.id)).where(Company.is_enabled.is_(True))
+            )
+            or 0
+        )
+        jobs_total = int(
+            await db.scalar(
+                select(func.count(JobPosting.id))
+                .select_from(JobPosting)
+                .join(Company, JobPosting.company_id == Company.id)
+                .where(Company.is_enabled.is_(True), JobPosting.status == "open")
+            )
+            or 0
+        )
+        title_rows = (
+            await db.execute(
+                select(JobPosting.title)
+                .join(Company, JobPosting.company_id == Company.id)
+                .where(Company.is_enabled.is_(True), JobPosting.status == "open")
+            )
+        ).scalars().all()
+        titles_total = len(
+            {slugify_title(t) for t in title_rows if not _is_noise_title(t)}
+        )
 
-    return {
-        "chunk_size": chunk_size,
-        "companies_total": companies_total,
-        "companies_pages": _pages(companies_total),
-        "titles_total": titles_total,
-        "titles_pages": _pages(titles_total),
-        "jobs_total": jobs_total,
-        "jobs_pages": _pages(jobs_total),
-    }
+        def _pages(total: int) -> int:
+            return max(1, (total + chunk_size - 1) // chunk_size) if total > 0 else 0
+
+        return {
+            "chunk_size": chunk_size,
+            "companies_total": companies_total,
+            "companies_pages": _pages(companies_total),
+            "titles_total": titles_total,
+            "titles_pages": _pages(titles_total),
+            "jobs_total": jobs_total,
+            "jobs_pages": _pages(jobs_total),
+        }
+
+    return await api_cache.get_or_load(cache_key, 300.0, _load)
 
 
 @router.get("/sitemap-chunk")
@@ -683,80 +792,87 @@ async def public_sitemap_chunk(
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
     """Return one paginated chunk of public URLs for child XML sitemaps."""
-    offset = (page - 1) * limit
+    cache_key = f"public:sitemap-chunk:{type}:{page}:{limit}"
 
-    if type == "companies":
-        rows = (
+    async def _load() -> dict[str, Any]:
+        offset = (page - 1) * limit
+
+        if type == "companies":
+            rows = (
+                await db.execute(
+                    select(Company.slug, Company.updated_at)
+                    .where(Company.is_enabled.is_(True))
+                    .order_by(Company.id.asc())
+                    .offset(offset)
+                    .limit(limit)
+                )
+            ).all()
+            return {
+                "type": "companies",
+                "page": page,
+                "items": [
+                    {
+                        "slug": slug,
+                        "lastmod": updated_at.isoformat() if updated_at else None,
+                    }
+                    for slug, updated_at in rows
+                ],
+            }
+
+        if type == "titles":
+            title_rows = (
+                await db.execute(
+                    select(JobPosting.title)
+                    .join(Company, JobPosting.company_id == Company.id)
+                    .where(Company.is_enabled.is_(True), JobPosting.status == "open")
+                    .order_by(desc(JobPosting.id))
+                )
+            ).scalars().all()
+            seen: set[str] = set()
+            ordered_slugs: list[str] = []
+            for t in title_rows:
+                if _is_noise_title(t):
+                    continue
+                s = slugify_title(t)
+                if s not in seen:
+                    seen.add(s)
+                    ordered_slugs.append(s)
+            chunk = ordered_slugs[offset : offset + limit]
+            return {
+                "type": "titles",
+                "page": page,
+                "items": [{"slug": s, "lastmod": None} for s in chunk],
+            }
+
+        job_rows = (
             await db.execute(
-                select(Company.slug, Company.updated_at)
-                .where(Company.is_enabled.is_(True))
-                .order_by(Company.id.asc())
+                select(
+                    JobPosting.id,
+                    JobPosting.title,
+                    Company.slug,
+                    JobPosting.last_seen_at,
+                    JobPosting.first_seen_at,
+                )
+                .join(Company, JobPosting.company_id == Company.id)
+                .where(Company.is_enabled.is_(True), JobPosting.status == "open")
+                .order_by(desc(JobPosting.id))
                 .offset(offset)
                 .limit(limit)
             )
         ).all()
         return {
-            "type": "companies",
+            "type": "jobs",
             "page": page,
             "items": [
                 {
-                    "slug": slug,
-                    "lastmod": updated_at.isoformat() if updated_at else None,
+                    "id": jid,
+                    "slug": build_job_slug(title, company_slug, jid),
+                    "lastmod": (last_seen or first_seen).isoformat()
+                    if (last_seen or first_seen)
+                    else None,
                 }
-                for slug, updated_at in rows
+                for jid, title, company_slug, last_seen, first_seen in job_rows
             ],
         }
 
-    if type == "titles":
-        title_rows = (
-            await db.execute(
-                select(JobPosting.title)
-                .join(Company, JobPosting.company_id == Company.id)
-                .where(Company.is_enabled.is_(True), JobPosting.status == "open")
-                .order_by(desc(JobPosting.id))
-            )
-        ).scalars().all()
-        seen: set[str] = set()
-        ordered_slugs: list[str] = []
-        for t in title_rows:
-            s = slugify_title(t)
-            if s not in seen:
-                seen.add(s)
-                ordered_slugs.append(s)
-        chunk = ordered_slugs[offset : offset + limit]
-        return {
-            "type": "titles",
-            "page": page,
-            "items": [{"slug": s, "lastmod": None} for s in chunk],
-        }
-
-    job_rows = (
-        await db.execute(
-            select(
-                JobPosting.id,
-                JobPosting.title,
-                Company.slug,
-                JobPosting.last_seen_at,
-                JobPosting.first_seen_at,
-            )
-            .join(Company, JobPosting.company_id == Company.id)
-            .where(Company.is_enabled.is_(True), JobPosting.status == "open")
-            .order_by(desc(JobPosting.id))
-            .offset(offset)
-            .limit(limit)
-        )
-    ).all()
-    return {
-        "type": "jobs",
-        "page": page,
-        "items": [
-            {
-                "id": jid,
-                "slug": build_job_slug(title, company_slug, jid),
-                "lastmod": (last_seen or first_seen).isoformat()
-                if (last_seen or first_seen)
-                else None,
-            }
-            for jid, title, company_slug, last_seen, first_seen in job_rows
-        ],
-    }
+    return await api_cache.get_or_load(cache_key, 300.0, _load)

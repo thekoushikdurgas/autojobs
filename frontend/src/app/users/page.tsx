@@ -92,12 +92,12 @@ export default function UsersPage() {
               <table className="w-full text-sm text-left">
                 <thead className="bg-[var(--surface-subtle)] border-b border-[var(--border)] text-[11px] uppercase tracking-wider text-[var(--ink-muted)]">
                   <tr>
-                    <th className="px-4 py-3 font-semibold">User</th>
-                    <th className="px-4 py-3 font-semibold">Email</th>
-                    <th className="px-4 py-3 font-semibold">Role</th>
-                    <th className="px-4 py-3 font-semibold">Status</th>
-                    <th className="px-4 py-3 font-semibold">Last login</th>
-                    <th className="px-4 py-3 font-semibold text-right">Actions</th>
+                    <th scope="col" className="px-4 py-3 font-semibold">User</th>
+                    <th scope="col" className="px-4 py-3 font-semibold">Email</th>
+                    <th scope="col" className="px-4 py-3 font-semibold">Role</th>
+                    <th scope="col" className="px-4 py-3 font-semibold">Status</th>
+                    <th scope="col" className="px-4 py-3 font-semibold">Last login (IST)</th>
+                    <th scope="col" className="px-4 py-3 font-semibold text-right">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[var(--border)]">
@@ -116,10 +116,10 @@ export default function UsersPage() {
                       return (
                         <tr key={u.id} className="hover:bg-[var(--surface-subtle)]/60">
                           <td className="px-4 py-3.5">
-                            <div className="font-medium text-[var(--ink)]">
-                              {u.full_name || u.username}
+                            <div className="flex items-center gap-2 font-medium text-[var(--ink)]">
+                              <span>{u.full_name || u.username}</span>
                               {isSelf && (
-                                <span className="ml-2 text-[11px] text-[var(--ink-muted)] font-normal">
+                                <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-[var(--signal-soft)] border border-[var(--signal-border)] text-[var(--signal-hover)] text-[11px] font-medium">
                                   (you)
                                 </span>
                               )}
@@ -132,8 +132,13 @@ export default function UsersPage() {
                             {u.email || "—"}
                           </td>
                           <td className="px-4 py-3.5">
-                            <StatusPill status={u.role === "admin" ? "active" : "open"} />
-                            <span className="ml-2 text-xs font-medium capitalize text-[var(--ink-secondary)]">
+                            <span
+                              className={`inline-flex items-center px-2.5 py-0.5 rounded-full border text-xs font-medium capitalize ${
+                                u.role === "admin"
+                                  ? "bg-[var(--status-ok-bg)] text-[var(--status-ok)] border-[var(--status-ok-border)]"
+                                  : "bg-[var(--surface-subtle)] text-[var(--ink-secondary)] border-[var(--border)]"
+                              }`}
+                            >
                               {u.role}
                             </span>
                           </td>
