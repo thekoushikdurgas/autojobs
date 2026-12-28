@@ -31,6 +31,7 @@ import {
   buttonClasses,
 } from "@/components/ui/primitives";
 import { apiFetch } from "@/lib/api";
+import { useAuthOrFetch } from "@/lib/auth";
 import { forgeApi } from "@/lib/forge-api";
 import type {
   ForgeHealthResponse,
@@ -57,6 +58,8 @@ function isOverviewTab(value: string | null): value is OverviewTab {
 }
 
 export default function OverviewPage() {
+  const { isAdmin } = useAuthOrFetch();
+  const visibleTabs = OVERVIEW_TABS.filter((t) => t.id !== "monitoring" || isAdmin);
   const [activeTab, setActiveTab] = useState<OverviewTab>("jobs");
   const [overview, setOverview] = useState<MonitoringOverview | null>(null);
   const [recentJobs, setRecentJobs] = useState<JobListItem[]>([]);
@@ -118,7 +121,7 @@ export default function OverviewPage() {
           })
           .finally(() => setLoading(false)),
         apiFetch<{ total: number; items: JobListItem[] }>(
-          "/api/v1/jobs?limit=8&sort_by=score&include_total=false",
+          "/api/v1/jobs?limit=8&sort_by=score&status=open&location_eligibility=eligible&include_total=false",
           reqOpts
         )
           .then((jobsRes) => {
@@ -174,6 +177,7 @@ export default function OverviewPage() {
 
   const loadMonitoringRuns = useCallback(
     async (forceRefresh = false) => {
+      if (!isAdmin) return;
       if (!forceRefresh && monitoringLoaded.current) return;
       const reqOpts: RequestInit = forceRefresh ? { cache: "reload" } : {};
       try {
@@ -189,7 +193,7 @@ export default function OverviewPage() {
         /* ignore — runs are supplementary */
       }
     },
-    [persistSnapshot]
+    [isAdmin, persistSnapshot]
   );
 
   async function load(forceRefresh = false) {
@@ -202,7 +206,7 @@ export default function OverviewPage() {
     if (activeTab === "jobs" || forceRefresh) {
       await loadJobsTabAux(forceRefresh);
     }
-    if (activeTab === "monitoring" || forceRefresh) {
+    if ((activeTab === "monitoring" || forceRefresh) && isAdmin) {
       await loadMonitoringRuns(forceRefresh);
     }
   }
@@ -254,12 +258,16 @@ export default function OverviewPage() {
   }, [loadCore]);
 
   useEffect(() => {
+    if (!isAdmin && activeTab === "monitoring") {
+      setActiveTab("jobs");
+      return;
+    }
     if (activeTab === "jobs") {
       void loadJobsTabAux(false);
-    } else if (activeTab === "monitoring") {
+    } else if (activeTab === "monitoring" && isAdmin) {
       void loadMonitoringRuns(false);
     }
-  }, [activeTab, loadJobsTabAux, loadMonitoringRuns]);
+  }, [activeTab, isAdmin, loadJobsTabAux, loadMonitoringRuns]);
 
   function selectTab(tab: OverviewTab) {
     setActiveTab(tab);
@@ -273,9 +281,9 @@ export default function OverviewPage() {
     e.preventDefault();
     const nextIdx =
       e.key === "ArrowRight"
-        ? (idx + 1) % OVERVIEW_TABS.length
-        : (idx - 1 + OVERVIEW_TABS.length) % OVERVIEW_TABS.length;
-    const nextTab = OVERVIEW_TABS[nextIdx];
+        ? (idx + 1) % visibleTabs.length
+        : (idx - 1 + visibleTabs.length) % visibleTabs.length;
+    const nextTab = visibleTabs[nextIdx];
     selectTab(nextTab.id);
     document.getElementById(`overview-tab-${nextTab.id}`)?.focus();
   }
@@ -322,7 +330,7 @@ export default function OverviewPage() {
       aria-label="Overview sections"
       className="flex items-center gap-1 overflow-x-auto -mb-px"
     >
-      {OVERVIEW_TABS.map((tab, idx) => {
+      {visibleTabs.map((tab, idx) => {
         const Icon = tab.icon;
         const selected = activeTab === tab.id;
         return (

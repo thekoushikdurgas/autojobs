@@ -64,7 +64,7 @@ export default function LoginPage() {
           </div>
         </div>
 
-        <div className="bg-[var(--surface)] rounded-[var(--radius-lg)] border border-[var(--border)] shadow-[var(--shadow-elevated)] p-6 sm:p-7">
+        <div className="bg-[var(--surface)] rounded-[var(--radius-lg)] shadow-[var(--shadow-elevated)] p-6 sm:p-7">
           <div className="mb-5">
             <h2 className="text-base font-semibold text-[var(--ink)]">
               Sign in to your desk

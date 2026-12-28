@@ -14,6 +14,7 @@ export default function PublicTitleDetailPage() {
   const params = useParams<{ slug: string }>();
   const slug = params?.slug || "";
   const [data, setData] = useState<PublicTitleDetail | null>(null);
+  const [selectedWorkMode, setSelectedWorkMode] = useState<string>("all");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<{ message: string; canRetry: boolean } | null>(null);
   const [retryKey, setRetryKey] = useState(0);
@@ -104,7 +105,7 @@ export default function PublicTitleDetailPage() {
                 ]),
               }}
             />
-            <div className="bg-[var(--surface)] rounded-[var(--radius-lg)] border border-[var(--border)] shadow-[var(--shadow-card)] p-6 sm:p-8 space-y-5">
+            <div className="bg-[var(--surface)] rounded-[var(--radius-lg)] shadow-[var(--shadow-card)] p-6 sm:p-8 space-y-5">
               <div>
                 <div className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[var(--signal)]">
                   <Sparkles className="w-4 h-4" />
@@ -159,21 +160,62 @@ export default function PublicTitleDetailPage() {
             </div>
 
             <section>
-              <h2 className="text-lg font-semibold text-[var(--ink)] mb-4 tabular-nums">
-                Open {data.title} positions ({data.jobs.length})
-              </h2>
-              {data.jobs.length > 0 ? (
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  {data.jobs.map((job) => (
-                    <PublicJobCard key={job.id} job={job} hideSimilarRoles />
-                  ))}
-                </div>
-              ) : (
-                <EmptyState
-                  title="No open roles for this title"
-                  description="Check back after the next monitoring cycle or browse all open jobs."
-                />
-              )}
+              <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+                <h2 className="text-lg font-semibold text-[var(--ink)] tabular-nums">
+                  Open {data.title} positions (
+                  {selectedWorkMode === "all"
+                    ? data.jobs.length
+                    : data.jobs.filter((j) => j.work_mode === selectedWorkMode).length}
+                  )
+                </h2>
+                {data.work_modes && data.work_modes.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setSelectedWorkMode("all")}
+                      className={`px-2.5 py-1 rounded-full text-xs font-medium transition-colors cursor-pointer ${
+                        selectedWorkMode === "all"
+                          ? "bg-[var(--signal)] text-white"
+                          : "bg-[var(--surface-subtle)] text-[var(--ink-secondary)] hover:text-[var(--ink)]"
+                      }`}
+                    >
+                      All ({data.jobs.length})
+                    </button>
+                    {data.work_modes.map((wm) => (
+                      <button
+                        key={wm.mode}
+                        type="button"
+                        onClick={() => setSelectedWorkMode(wm.mode)}
+                        className={`px-2.5 py-1 rounded-full text-xs font-medium capitalize transition-colors cursor-pointer ${
+                          selectedWorkMode === wm.mode
+                            ? "bg-[var(--signal)] text-white"
+                            : "bg-[var(--surface-subtle)] text-[var(--ink-secondary)] hover:text-[var(--ink)]"
+                        }`}
+                      >
+                        {wm.mode} ({wm.count})
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+              {(() => {
+                const filteredJobs =
+                  selectedWorkMode === "all"
+                    ? data.jobs
+                    : data.jobs.filter((j) => j.work_mode === selectedWorkMode);
+                return filteredJobs.length > 0 ? (
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    {filteredJobs.map((job) => (
+                      <PublicJobCard key={job.id} job={job} hideSimilarRoles />
+                    ))}
+                  </div>
+                ) : (
+                  <EmptyState
+                    title="No open roles for this work mode"
+                    description="Try selecting All work modes or browse all open jobs."
+                  />
+                );
+              })()}
             </section>
           </div>
         )}

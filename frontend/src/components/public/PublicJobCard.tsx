@@ -22,7 +22,7 @@ export function PublicJobCard({
   const isRemote = job.work_mode === "remote";
 
   return (
-    <article className="bg-[var(--surface)] rounded-[var(--radius-lg)] border border-[var(--border)] p-5 shadow-[var(--shadow-card)] flex flex-col justify-between gap-4 hover:border-[var(--border-strong)] hover:shadow-[var(--shadow-elevated)] transition-all duration-150">
+    <article className="bg-[var(--surface)] rounded-[var(--radius-lg)] p-5 shadow-[var(--shadow-card)] flex flex-col justify-between gap-4 hover:shadow-[var(--shadow-elevated)] transition-all duration-150">
       <div className="space-y-2.5">
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
