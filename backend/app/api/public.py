@@ -13,7 +13,7 @@ from sqlalchemy.orm import load_only
 
 from app.adapters.base import clean_html_text
 from app.database import get_db
-from app.models.company import Company
+from app.models.company import Company, CompanySource
 from app.models.job import JobPosting
 from app.services.cache import api_cache
 
@@ -155,6 +155,46 @@ def _aggregate_titles(rows: list[tuple[str, int, str, str]]) -> list[dict[str, A
         )
     result.sort(key=lambda item: (-item["open_jobs_count"], item["title"].lower()))
     return result
+
+
+@router.get("/stats")
+async def public_stats(
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, int]:
+    """Return lightweight cached catalog totals for public landing and browse pages."""
+
+    async def _load() -> dict[str, int]:
+        open_jobs_count = int(
+            await db.scalar(
+                select(func.count(JobPosting.id))
+                .select_from(JobPosting)
+                .join(Company, JobPosting.company_id == Company.id)
+                .where(Company.is_enabled.is_(True), JobPosting.status == "open")
+            )
+            or 0
+        )
+        active_companies_count = int(
+            await db.scalar(
+                select(func.count(Company.id)).where(Company.is_enabled.is_(True))
+            )
+            or 0
+        )
+        active_sources_count = int(
+            await db.scalar(
+                select(func.count(CompanySource.id))
+                .select_from(CompanySource)
+                .join(Company, CompanySource.company_id == Company.id)
+                .where(Company.is_enabled.is_(True), CompanySource.is_enabled.is_(True))
+            )
+            or 0
+        )
+        return {
+            "open_jobs_count": open_jobs_count,
+            "active_companies_count": active_companies_count,
+            "active_sources_count": active_sources_count,
+        }
+
+    return await api_cache.get_or_load("public:stats", 120.0, _load)
 
 
 @router.get("/search")
@@ -483,10 +523,12 @@ async def public_list_companies(
 async def public_get_company(
     slug_or_id: str,
     job_status: Literal["open", "all"] = Query(default="open", alias="status"),
+    limit: int = Query(default=200, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
     """Get a single company profile with its open jobs and job titles."""
-    cache_key = f"public:company:{slug_or_id}:{job_status}"
+    cache_key = f"public:company:{slug_or_id}:{job_status}:{limit}:{offset}"
 
     async def _load() -> dict[str, Any] | None:
         if slug_or_id.isdigit():
@@ -511,7 +553,8 @@ async def public_get_company(
                 .options(load_only(*_PUBLIC_JOB_LOAD_ONLY))
                 .where(*job_filters)
                 .order_by(desc(JobPosting.first_seen_at), desc(JobPosting.id))
-                .limit(200)
+                .offset(offset)
+                .limit(limit)
             )
         ).scalars().all()
 
@@ -545,6 +588,7 @@ async def public_get_company(
                 "total_jobs_count": total_count,
             },
             "titles": titles,
+            "jobs_total": open_count if job_status == "open" else total_count,
             "jobs": [_serialize_public_job_item(j, company) for j in jobs],
         }
 

@@ -46,9 +46,16 @@ export interface PublicTitleItem {
   companies: Array<{ id: number; name: string; slug: string }>;
 }
 
+export interface PublicStats {
+  open_jobs_count: number;
+  active_companies_count: number;
+  active_sources_count: number;
+}
+
 export interface PublicCompanyDetail {
   company: PublicCompanyItem;
   titles: PublicTitleItem[];
+  jobs_total?: number;
   jobs: PublicJobItem[];
 }
 
@@ -86,6 +93,8 @@ export function publicJobPath(job: Pick<PublicJobItem, "id" | "slug">): string {
 }
 
 export const publicApi = {
+  stats: () => apiFetch<PublicStats>("/api/v1/public/stats"),
+
   search: (params: {
     q?: string;
     type?: "all" | "jobs" | "companies" | "titles";
@@ -115,9 +124,17 @@ export const publicApi = {
       `/api/v1/public/companies${buildQuery(params)}`
     ),
 
-  getCompany: (slugOrId: string, status: "open" | "all" = "open") =>
+  getCompany: (
+    slugOrId: string,
+    status: "open" | "all" = "open",
+    params?: { limit?: number; offset?: number }
+  ) =>
     apiFetch<PublicCompanyDetail>(
-      `/api/v1/public/companies/${encodeURIComponent(slugOrId)}${buildQuery({ status })}`
+      `/api/v1/public/companies/${encodeURIComponent(slugOrId)}${buildQuery({
+        status,
+        limit: params?.limit,
+        offset: params?.offset,
+      })}`
     ),
 
   listTitles: (params: { q?: string; status?: "open" | "all"; limit?: number; offset?: number }) =>

@@ -177,6 +177,10 @@ Prioritized from `@audit-public` (`#61`):
 
 ## 6. Playbook Changelog
 
+### `2026-12-29` — Backend & Public API Parity (`GET /api/v1/public/stats` + Company Pagination)
+- **`backend/app/api/public.py`:** Added cached `GET /api/v1/public/stats` (`open_jobs_count`, `active_companies_count`, `active_sources_count`) and `limit`/`offset`/`jobs_total` pagination on `GET /api/v1/public/companies/{slug_or_id}`.
+- **`frontend/src/lib/public-api.ts` & `frontend/src/app/page.tsx`:** Wired `publicApi.stats()` into the `/` landing hero CTAs.
+
 ### `2026-12-29` — P2 Stitch Alignment Batch 4 (`/companies`, `/monitoring`, `/settings`)
 - **`/companies` (`frontend/src/app/companies/page.tsx`):** Capitalized adapter badges and converted `Notes` & `Adapter config JSON` in the Add Company drawer from `<Input>` to `<Textarea>`.
 - **`/monitoring` (`frontend/src/app/monitoring/page.tsx`):** Capitalized adapter badges and formatted run durations in seconds (`(r.duration_ms / 1000).toFixed(1)s`).

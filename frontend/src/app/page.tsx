@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   Activity,
   ArrowRight,
@@ -21,6 +21,7 @@ import {
 import { PublicShell } from "@/components/public/PublicShell";
 import { Button, buttonClasses } from "@/components/ui/primitives";
 import { useAuth } from "@/lib/auth";
+import { publicApi, type PublicStats } from "@/lib/public-api";
 
 const POPULAR_SEARCHES = [
   "Staff Infrastructure",
@@ -95,7 +96,21 @@ export default function HomePage() {
   const router = useRouter();
   const { user, loading } = useAuth();
   const [searchQuery, setSearchQuery] = useState("");
+  const [stats, setStats] = useState<PublicStats | null>(null);
   const isSignedIn = Boolean(user);
+
+  useEffect(() => {
+    let cancelled = false;
+    publicApi
+      .stats()
+      .then((res) => {
+        if (!cancelled) setStats(res);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   function handleSearchSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -179,10 +194,10 @@ export default function HomePage() {
               </>
             )}
             <Link href="/browse/jobs" className={buttonClasses("ghost", "md")}>
-              Browse all jobs
+              {stats ? `Browse ${stats.open_jobs_count.toLocaleString()} open jobs` : "Browse all jobs"}
             </Link>
             <Link href="/browse/companies" className={buttonClasses("ghost", "md")}>
-              Companies
+              {stats ? `${stats.active_companies_count.toLocaleString()} companies` : "Companies"}
             </Link>
             <Link href="/browse/titles" className={buttonClasses("ghost", "md")}>
               Job titles
