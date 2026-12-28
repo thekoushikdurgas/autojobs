@@ -5,10 +5,13 @@ function getBackendOrigin(): string {
   return raw || "http://localhost:8000";
 }
 
-export async function fetchPublicJson<T>(path: string): Promise<T | null> {
+export async function fetchPublicJson<T>(
+  path: string,
+  timeoutMs = 4000
+): Promise<T | null> {
   const origin = getBackendOrigin();
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 4000);
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     const res = await fetch(`${origin}${path}`, {
       signal: controller.signal,

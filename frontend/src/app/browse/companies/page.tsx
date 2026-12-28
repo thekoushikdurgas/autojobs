@@ -4,14 +4,18 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useState } from "react";
 import { ArrowUpRight, Search } from "lucide-react";
+import { PaginationControls } from "@/components/public/PaginationControls";
 import { PublicShell } from "@/components/public/PublicShell";
 import { Button, EmptyState, Skeleton, StatusBanner } from "@/components/ui/primitives";
 import { publicApi, type PublicCompanyItem } from "@/lib/public-api";
+
+const PAGE_SIZE = 60;
 
 function PublicCompaniesInner() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const initialQ = searchParams.get("q") || "";
+  const currentPage = Math.max(1, Number(searchParams.get("page") || "1") || 1);
 
   const [q, setQ] = useState(initialQ);
   const [companies, setCompanies] = useState<PublicCompanyItem[]>([]);
@@ -19,13 +23,14 @@ function PublicCompaniesInner() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const loadCompanies = useCallback(async (query: string) => {
+  const loadCompanies = useCallback(async (query: string, pageNum: number) => {
     setLoading(true);
     setError(null);
     try {
       const res = await publicApi.listCompanies({
         q: query.trim() || undefined,
-        limit: 120,
+        limit: PAGE_SIZE,
+        offset: (pageNum - 1) * PAGE_SIZE,
       });
       setCompanies(res.items);
       setTotal(res.total);
@@ -38,14 +43,22 @@ function PublicCompaniesInner() {
 
   useEffect(() => {
     const query = searchParams.get("q") || "";
+    const pageNum = Math.max(1, Number(searchParams.get("page") || "1") || 1);
     setQ(query);
-    void loadCompanies(query);
+    void loadCompanies(query, pageNum);
   }, [searchParams, loadCompanies]);
+
+  function buildHref(nextQ: string, targetPage = 1) {
+    const sp = new URLSearchParams();
+    if (nextQ.trim()) sp.set("q", nextQ.trim());
+    if (targetPage > 1) sp.set("page", String(targetPage));
+    const qs = sp.toString();
+    return qs ? `/browse/companies?${qs}` : "/browse/companies";
+  }
 
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    const trimmed = q.trim();
-    router.push(trimmed ? `/browse/companies?q=${encodeURIComponent(trimmed)}` : "/browse/companies");
+    router.push(buildHref(q, 1));
   }
 
   return (
@@ -87,47 +100,55 @@ function PublicCompaniesInner() {
             ))}
           </div>
         ) : companies.length > 0 ? (
-          <div className="mt-8 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-            {companies.map((co) => (
-              <div
-                key={co.id}
-                className="bg-[var(--surface)] rounded-[var(--radius-lg)] p-5 shadow-[var(--shadow-card)] flex flex-col justify-between gap-3"
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
+          <>
+            <div className="mt-8 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+              {companies.map((co) => (
+                <div
+                  key={co.id}
+                  className="bg-[var(--surface)] rounded-[var(--radius-lg)] p-5 shadow-[var(--shadow-card)] flex flex-col justify-between gap-3"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <Link
+                        href={`/browse/companies/${encodeURIComponent(co.slug)}`}
+                        className="text-base font-semibold text-[var(--ink)] hover:text-[var(--signal)] truncate block"
+                      >
+                        {co.name}
+                      </Link>
+                      <p className="text-xs text-[var(--ink-muted)] mt-1">
+                        {co.open_jobs_count} open role{co.open_jobs_count === 1 ? "" : "s"} •{" "}
+                        {co.total_jobs_count} tracked
+                      </p>
+                    </div>
+                    <a
+                      href={co.careers_url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      aria-label={`${co.name} official careers`}
+                      className="p-1.5 rounded-[var(--radius-sm)] text-[var(--ink-muted)] hover:text-[var(--ink)] hover:bg-[var(--surface-subtle)] shrink-0"
+                    >
+                      <ArrowUpRight className="w-4 h-4" />
+                    </a>
+                  </div>
+
+                  <div className="pt-2 border-t border-[var(--border)] flex items-center justify-between text-xs">
                     <Link
                       href={`/browse/companies/${encodeURIComponent(co.slug)}`}
-                      className="text-base font-semibold text-[var(--ink)] hover:text-[var(--signal)] truncate block"
+                      className="font-medium text-[var(--signal)] hover:underline"
                     >
-                      {co.name}
+                      View company jobs →
                     </Link>
-                    <p className="text-xs text-[var(--ink-muted)] mt-1">
-                      {co.open_jobs_count} open role{co.open_jobs_count === 1 ? "" : "s"} •{" "}
-                      {co.total_jobs_count} tracked
-                    </p>
                   </div>
-                  <a
-                    href={co.careers_url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    aria-label={`${co.name} official careers`}
-                    className="p-1.5 rounded-[var(--radius-sm)] text-[var(--ink-muted)] hover:text-[var(--ink)] hover:bg-[var(--surface-subtle)] shrink-0"
-                  >
-                    <ArrowUpRight className="w-4 h-4" />
-                  </a>
                 </div>
-
-                <div className="pt-2 border-t border-[var(--border)] flex items-center justify-between text-xs">
-                  <Link
-                    href={`/browse/companies/${encodeURIComponent(co.slug)}`}
-                    className="font-medium text-[var(--signal)] hover:underline"
-                  >
-                    View company jobs →
-                  </Link>
-                </div>
-              </div>
-            ))}
-          </div>
+              ))}
+            </div>
+            <PaginationControls
+              total={total}
+              limit={PAGE_SIZE}
+              page={currentPage}
+              buildHref={(p) => buildHref(q, p)}
+            />
+          </>
         ) : (
           <div className="mt-8">
             <EmptyState

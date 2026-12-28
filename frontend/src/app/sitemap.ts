@@ -3,18 +3,10 @@ import { SITE_URL, fetchPublicJson } from "@/lib/seo";
 
 export const dynamic = "force-dynamic";
 
-interface SitemapJob {
-  id: number;
-  last_seen_at?: string | null;
-  first_seen_at?: string | null;
-}
-
-interface SitemapCompany {
-  slug: string;
-}
-
-interface SitemapTitle {
-  slug: string;
+interface SitemapDataResponse {
+  jobs: Array<{ id: number; lastmod?: string | null }>;
+  companies: Array<{ slug: string; lastmod?: string | null }>;
+  titles: string[];
 }
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
@@ -52,44 +44,44 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     },
   ];
 
-  const [jobsRes, companiesRes, titlesRes] = await Promise.all([
-    fetchPublicJson<{ items: SitemapJob[] }>("/api/v1/public/jobs?limit=100"),
-    fetchPublicJson<{ items: SitemapCompany[] }>("/api/v1/public/companies?limit=200"),
-    fetchPublicJson<{ items: SitemapTitle[] }>("/api/v1/public/titles?limit=200"),
-  ]);
-
-  if (jobsRes?.items) {
-    for (const job of jobsRes.items) {
-      const mod = job.last_seen_at || job.first_seen_at;
-      entries.push({
-        url: `${SITE_URL}/browse/jobs/${job.id}`,
-        lastModified: mod ? new Date(mod) : now,
-        changeFrequency: "daily",
-        priority: 0.8,
-      });
-    }
+  const data = await fetchPublicJson<SitemapDataResponse>(
+    "/api/v1/public/sitemap-data?limit=49000",
+    15000
+  );
+  if (!data) {
+    return entries;
   }
 
-  if (companiesRes?.items) {
-    for (const co of companiesRes.items) {
-      entries.push({
-        url: `${SITE_URL}/browse/companies/${encodeURIComponent(co.slug)}`,
-        lastModified: now,
-        changeFrequency: "daily",
-        priority: 0.8,
-      });
-    }
+  const MAX_URLS = 49900;
+
+  for (const co of data.companies || []) {
+    if (entries.length >= MAX_URLS) break;
+    entries.push({
+      url: `${SITE_URL}/browse/companies/${encodeURIComponent(co.slug)}`,
+      lastModified: co.lastmod ? new Date(co.lastmod) : now,
+      changeFrequency: "daily",
+      priority: 0.85,
+    });
   }
 
-  if (titlesRes?.items) {
-    for (const t of titlesRes.items) {
-      entries.push({
-        url: `${SITE_URL}/browse/titles/${encodeURIComponent(t.slug)}`,
-        lastModified: now,
-        changeFrequency: "daily",
-        priority: 0.75,
-      });
-    }
+  for (const slug of data.titles || []) {
+    if (entries.length >= MAX_URLS) break;
+    entries.push({
+      url: `${SITE_URL}/browse/titles/${encodeURIComponent(slug)}`,
+      lastModified: now,
+      changeFrequency: "daily",
+      priority: 0.8,
+    });
+  }
+
+  for (const job of data.jobs || []) {
+    if (entries.length >= MAX_URLS) break;
+    entries.push({
+      url: `${SITE_URL}/browse/jobs/${job.id}`,
+      lastModified: job.lastmod ? new Date(job.lastmod) : now,
+      changeFrequency: "daily",
+      priority: 0.75,
+    });
   }
 
   return entries;

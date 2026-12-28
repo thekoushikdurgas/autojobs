@@ -3,16 +3,20 @@
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useState } from "react";
 import { Search } from "lucide-react";
+import { PaginationControls } from "@/components/public/PaginationControls";
 import { PublicJobCard } from "@/components/public/PublicJobCard";
 import { PublicShell } from "@/components/public/PublicShell";
 import { Button, EmptyState, Skeleton, StatusBanner } from "@/components/ui/primitives";
 import { publicApi, type PublicJobItem } from "@/lib/public-api";
+
+const PAGE_SIZE = 48;
 
 function PublicJobsListInner() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const initialQ = searchParams.get("q") || "";
   const initialMode = searchParams.get("work_mode") || "";
+  const currentPage = Math.max(1, Number(searchParams.get("page") || "1") || 1);
 
   const [q, setQ] = useState(initialQ);
   const [workMode, setWorkMode] = useState(initialMode);
@@ -21,14 +25,15 @@ function PublicJobsListInner() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const loadJobs = useCallback(async (query: string, mode: string) => {
+  const loadJobs = useCallback(async (query: string, mode: string, pageNum: number) => {
     setLoading(true);
     setError(null);
     try {
       const res = await publicApi.listJobs({
         q: query.trim() || undefined,
         work_mode: mode || undefined,
-        limit: 48,
+        limit: PAGE_SIZE,
+        offset: (pageNum - 1) * PAGE_SIZE,
       });
       setJobs(res.items);
       setTotal(res.total);
@@ -42,17 +47,23 @@ function PublicJobsListInner() {
   useEffect(() => {
     const query = searchParams.get("q") || "";
     const mode = searchParams.get("work_mode") || "";
+    const pageNum = Math.max(1, Number(searchParams.get("page") || "1") || 1);
     setQ(query);
     setWorkMode(mode);
-    void loadJobs(query, mode);
+    void loadJobs(query, mode, pageNum);
   }, [searchParams, loadJobs]);
 
-  function applyFilters(nextQ: string, nextMode: string) {
+  function buildHref(nextQ: string, nextMode: string, targetPage = 1) {
     const sp = new URLSearchParams();
     if (nextQ.trim()) sp.set("q", nextQ.trim());
     if (nextMode) sp.set("work_mode", nextMode);
+    if (targetPage > 1) sp.set("page", String(targetPage));
     const qs = sp.toString();
-    router.push(qs ? `/browse/jobs?${qs}` : "/browse/jobs");
+    return qs ? `/browse/jobs?${qs}` : "/browse/jobs";
+  }
+
+  function applyFilters(nextQ: string, nextMode: string) {
+    router.push(buildHref(nextQ, nextMode, 1));
   }
 
   return (
@@ -119,11 +130,19 @@ function PublicJobsListInner() {
             ))}
           </div>
         ) : jobs.length > 0 ? (
-          <div className="mt-8 grid grid-cols-1 md:grid-cols-2 gap-4">
-            {jobs.map((job) => (
-              <PublicJobCard key={job.id} job={job} />
-            ))}
-          </div>
+          <>
+            <div className="mt-8 grid grid-cols-1 md:grid-cols-2 gap-4">
+              {jobs.map((job) => (
+                <PublicJobCard key={job.id} job={job} />
+              ))}
+            </div>
+            <PaginationControls
+              total={total}
+              limit={PAGE_SIZE}
+              page={currentPage}
+              buildHref={(p) => buildHref(q, workMode, p)}
+            />
+          </>
         ) : (
           <div className="mt-8">
             <EmptyState

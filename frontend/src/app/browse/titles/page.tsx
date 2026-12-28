@@ -4,14 +4,18 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useState } from "react";
 import { Search } from "lucide-react";
+import { PaginationControls } from "@/components/public/PaginationControls";
 import { PublicShell } from "@/components/public/PublicShell";
 import { Button, EmptyState, Skeleton, StatusBanner } from "@/components/ui/primitives";
 import { publicApi, type PublicTitleItem } from "@/lib/public-api";
+
+const PAGE_SIZE = 60;
 
 function PublicTitlesInner() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const initialQ = searchParams.get("q") || "";
+  const currentPage = Math.max(1, Number(searchParams.get("page") || "1") || 1);
 
   const [q, setQ] = useState(initialQ);
   const [titles, setTitles] = useState<PublicTitleItem[]>([]);
@@ -19,13 +23,14 @@ function PublicTitlesInner() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const loadTitles = useCallback(async (query: string) => {
+  const loadTitles = useCallback(async (query: string, pageNum: number) => {
     setLoading(true);
     setError(null);
     try {
       const res = await publicApi.listTitles({
         q: query.trim() || undefined,
-        limit: 120,
+        limit: PAGE_SIZE,
+        offset: (pageNum - 1) * PAGE_SIZE,
       });
       setTitles(res.items);
       setTotal(res.total);
@@ -38,14 +43,22 @@ function PublicTitlesInner() {
 
   useEffect(() => {
     const query = searchParams.get("q") || "";
+    const pageNum = Math.max(1, Number(searchParams.get("page") || "1") || 1);
     setQ(query);
-    void loadTitles(query);
+    void loadTitles(query, pageNum);
   }, [searchParams, loadTitles]);
+
+  function buildHref(nextQ: string, targetPage = 1) {
+    const sp = new URLSearchParams();
+    if (nextQ.trim()) sp.set("q", nextQ.trim());
+    if (targetPage > 1) sp.set("page", String(targetPage));
+    const qs = sp.toString();
+    return qs ? `/browse/titles?${qs}` : "/browse/titles";
+  }
 
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    const trimmed = q.trim();
-    router.push(trimmed ? `/browse/titles?q=${encodeURIComponent(trimmed)}` : "/browse/titles");
+    router.push(buildHref(q, 1));
   }
 
   return (
@@ -87,30 +100,38 @@ function PublicTitlesInner() {
             ))}
           </div>
         ) : titles.length > 0 ? (
-          <div className="mt-8 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-            {titles.map((item) => (
-              <Link
-                key={item.slug}
-                href={`/browse/titles/${encodeURIComponent(item.slug)}`}
-                className="bg-[var(--surface)] rounded-[var(--radius-lg)] p-5 shadow-[var(--shadow-card)] hover:shadow-[var(--shadow-elevated)] transition-shadow flex flex-col justify-between gap-3"
-              >
-                <div>
-                  <h2 className="text-base font-semibold text-[var(--ink)] line-clamp-2">
-                    {item.title}
-                  </h2>
-                  <p className="text-xs text-[var(--ink-muted)] mt-1">
-                    {item.open_jobs_count} open role{item.open_jobs_count === 1 ? "" : "s"} •{" "}
-                    {item.company_count} compan{item.company_count === 1 ? "y" : "ies"}
-                  </p>
-                </div>
-                {item.companies.length > 0 && (
-                  <div className="text-xs text-[var(--ink-secondary)] truncate">
-                    {item.companies.map((c) => c.name).join(", ")}
+          <>
+            <div className="mt-8 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+              {titles.map((item) => (
+                <Link
+                  key={item.slug}
+                  href={`/browse/titles/${encodeURIComponent(item.slug)}`}
+                  className="bg-[var(--surface)] rounded-[var(--radius-lg)] p-5 shadow-[var(--shadow-card)] hover:shadow-[var(--shadow-elevated)] transition-shadow flex flex-col justify-between gap-3"
+                >
+                  <div>
+                    <h2 className="text-base font-semibold text-[var(--ink)] line-clamp-2">
+                      {item.title}
+                    </h2>
+                    <p className="text-xs text-[var(--ink-muted)] mt-1">
+                      {item.open_jobs_count} open role{item.open_jobs_count === 1 ? "" : "s"} •{" "}
+                      {item.company_count} compan{item.company_count === 1 ? "y" : "ies"}
+                    </p>
                   </div>
-                )}
-              </Link>
-            ))}
-          </div>
+                  {item.companies.length > 0 && (
+                    <div className="text-xs text-[var(--ink-secondary)] truncate">
+                      {item.companies.map((c) => c.name).join(", ")}
+                    </div>
+                  )}
+                </Link>
+              ))}
+            </div>
+            <PaginationControls
+              total={total}
+              limit={PAGE_SIZE}
+              page={currentPage}
+              buildHref={(p) => buildHref(q, p)}
+            />
+          </>
         ) : (
           <div className="mt-8">
             <EmptyState

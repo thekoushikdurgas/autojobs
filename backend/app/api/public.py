@@ -540,3 +540,57 @@ async def public_get_title(
         ],
         "jobs": [_serialize_public_job_item(job, co) for job, co in matched[:100]],
     }
+
+
+@router.get("/sitemap-data")
+async def public_sitemap_data(
+    limit: int = Query(default=49000, ge=1, le=50000),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """Return compact identifiers for all public jobs, companies, and job titles for sitemap.xml."""
+    company_rows = (
+        await db.execute(
+            select(Company.slug, Company.updated_at)
+            .where(Company.is_enabled.is_(True))
+            .order_by(Company.id.asc())
+        )
+    ).all()
+
+    job_rows = (
+        await db.execute(
+            select(JobPosting.id, JobPosting.title, JobPosting.last_seen_at, JobPosting.first_seen_at)
+            .join(Company, JobPosting.company_id == Company.id)
+            .where(Company.is_enabled.is_(True), JobPosting.status == "open")
+            .order_by(desc(JobPosting.id))
+            .limit(limit)
+        )
+    ).all()
+
+    seen_title_slugs: set[str] = set()
+    title_slugs: list[str] = []
+    jobs_out: list[dict[str, Any]] = []
+
+    for jid, title, last_seen, first_seen in job_rows:
+        mod = last_seen or first_seen
+        jobs_out.append(
+            {
+                "id": jid,
+                "lastmod": mod.isoformat() if mod else None,
+            }
+        )
+        tslug = slugify_title(title)
+        if tslug not in seen_title_slugs:
+            seen_title_slugs.add(tslug)
+            title_slugs.append(tslug)
+
+    return {
+        "jobs": jobs_out,
+        "companies": [
+            {
+                "slug": slug,
+                "lastmod": updated_at.isoformat() if updated_at else None,
+            }
+            for slug, updated_at in company_rows
+        ],
+        "titles": title_slugs,
+    }

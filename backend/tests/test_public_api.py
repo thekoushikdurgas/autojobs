@@ -72,6 +72,7 @@ async def test_public_search_jobs_companies_and_titles(
     )
     db_session.add_all([j1, j2])
     await db_session.commit()
+    j1_id = j1.id
 
     # Unified search (unauthenticated)
     res = await api_client.get("/api/v1/public/search?q=Backend")
@@ -95,7 +96,7 @@ async def test_public_search_jobs_companies_and_titles(
     assert len(co_detail.json()["jobs"]) == 1
 
     # Individual job page (cleans HTML description)
-    job_detail = await api_client.get(f"/api/v1/public/jobs/{j1.id}")
+    job_detail = await api_client.get(f"/api/v1/public/jobs/{j1_id}")
     assert job_detail.status_code == 200
     assert "Build distributed Python and Kubernetes systems." in job_detail.json()["description"]
 
@@ -108,3 +109,12 @@ async def test_public_search_jobs_companies_and_titles(
     # Disabled company returns 404
     hidden_res = await api_client.get("/api/v1/public/companies/hidden-corp")
     assert hidden_res.status_code == 404
+
+    # Compact sitemap-data endpoint includes enabled company, open job, and title slug
+    sm_res = await api_client.get("/api/v1/public/sitemap-data")
+    assert sm_res.status_code == 200
+    sm = sm_res.json()
+    assert len(sm["jobs"]) == 1
+    assert sm["jobs"][0]["id"] == j1_id
+    assert [c["slug"] for c in sm["companies"]] == ["acme-infra"]
+    assert sm["titles"] == ["staff-backend-engineer"]
