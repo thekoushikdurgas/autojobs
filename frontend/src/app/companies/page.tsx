@@ -393,7 +393,7 @@ export default function CompaniesPage() {
 
   function handleExportSelected() {
     downloadCsv(
-      "autojobs-selected-companies.csv",
+      "infrahirejobs-selected-companies.csv",
       [
         "ID",
         "Company",
@@ -867,7 +867,7 @@ export default function CompaniesPage() {
         open={showAdd}
         onClose={() => setShowAdd(false)}
         title="Add company source"
-        description="AutoJobs detects common ATS adapters automatically from the careers URL"
+        description="InfraHireJobs detects common ATS adapters automatically from the careers URL"
         maxWidth="max-w-lg"
       >
         <form onSubmit={handleCreate} className="p-5 space-y-4">

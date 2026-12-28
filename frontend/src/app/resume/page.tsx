@@ -133,7 +133,7 @@ export default function ResumeProfilePage() {
       await loadAll(saved.id);
       toast.success(
         `Saved "${saved.basics.name}" (v${saved.version})${
-          saved.is_active ? " and synced to AutoJobs matcher." : "."
+          saved.is_active ? " and synced to InfraHireJobs matcher." : "."
         }`
       );
     } catch (e) {
@@ -364,7 +364,7 @@ export default function ResumeProfilePage() {
   return (
     <AppShell
       title="Resume profile"
-      subtitle="Single source of truth for AutoJobs 65%+ job matching and grounded Resume Forge tailoring"
+      subtitle="Single source of truth for InfraHireJobs 65%+ job matching and grounded Resume Forge tailoring"
       tabs={headerTabs}
       actions={
         <>
@@ -470,7 +470,7 @@ export default function ResumeProfilePage() {
                 <CardHeader
                   title="Basics, contact & matching targets"
                   description={`Profile ID: ${selected.id} (v${selected.version})${
-                    selected.is_active ? " • Active for AutoJobs 65% matching" : ""
+                    selected.is_active ? " • Active for InfraHireJobs 65% matching" : ""
                   }`}
                   action={
                     <Button

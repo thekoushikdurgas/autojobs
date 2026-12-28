@@ -551,7 +551,7 @@ function JobsPageInner() {
     }
 
     downloadCsv(
-      "autojobs-selected-jobs.csv",
+      "infrahirejobs-selected-jobs.csv",
       [
         "ID",
         "Title",

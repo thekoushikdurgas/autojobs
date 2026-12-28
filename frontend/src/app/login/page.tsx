@@ -25,8 +25,8 @@ export default function LoginPage() {
         method: "POST",
         body: JSON.stringify({ username, password }),
       });
-      toast.success("Signed in to AutoJobs.");
-      router.push("/");
+      toast.success("Signed in to InfraHireJobs.");
+      router.push("/dashboard");
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Invalid username/email or password.");
     } finally {
@@ -43,7 +43,7 @@ export default function LoginPage() {
           </div>
           <div className="min-w-0">
             <h1 className="text-xl font-semibold text-[var(--ink)] leading-tight">
-              AutoJobs
+              InfraHireJobs
             </h1>
             <p className="text-xs text-[var(--ink-muted)] mt-0.5">
               24/7 career monitoring and explainable resume matching
@@ -119,7 +119,7 @@ export default function LoginPage() {
           </form>
 
           <div className="mt-5 pt-4 border-t border-[var(--border)] text-center text-xs text-[var(--ink-muted)]">
-            New to AutoJobs?{" "}
+            New to InfraHireJobs?{" "}
             <Link
               href="/register"
               className="font-medium text-[var(--signal)] hover:underline"

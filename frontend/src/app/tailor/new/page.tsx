@@ -441,7 +441,7 @@ function NewTailoringInner() {
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="inline-flex items-center gap-2 text-xs font-semibold text-[var(--ink)]">
                   <Briefcase className="w-3.5 h-3.5 text-[var(--signal)]" />
-                  Pick from scraped AutoJobs listings
+                  Pick from scraped InfraHireJobs listings
                 </div>
                 <div className="flex items-center gap-2">
                   <SegmentedTabs

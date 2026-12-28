@@ -15,6 +15,7 @@ from app.api.health import router as health_router
 from app.api.jobs import router as jobs_router
 from app.api.monitoring import router as monitoring_router
 from app.api.notifications import router as notifications_router
+from app.api.public import router as public_router
 from app.api.resume import router as resume_router
 from app.api.settings import router as settings_router
 from app.api.users import router as users_router
@@ -68,6 +69,7 @@ app.add_middleware(
 
 _UNCACHED_SUFFIXES = ("/progress", "/pdf", "/tex", "/diff", "/download")
 _DOMAIN_TTL: dict[str, float] = {
+    "public": 120.0,
     "companies": 300.0,
     "settings": 60.0,
     "users": 60.0,
@@ -111,6 +113,8 @@ async def http_response_cache_middleware(request: Request, call_next) -> Respons
             api_cache.invalidate_prefix(f"http:{domain}:")
             if domain in ("companies", "jobs", "resume", "settings", "notifications"):
                 api_cache.invalidate_prefix("http:monitoring:")
+            if domain in ("companies", "jobs"):
+                api_cache.invalidate_prefix("http:public:")
             if domain in ("auth", "users"):
                 api_cache.invalidate_prefix("http:auth:")
                 api_cache.invalidate_prefix("http:users:")
@@ -249,6 +253,7 @@ if SAOperationalError is not None:
 
 
 app.include_router(health_router)
+app.include_router(public_router)
 app.include_router(auth_router)
 app.include_router(companies_router)
 app.include_router(jobs_router)

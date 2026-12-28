@@ -8,7 +8,7 @@ import CampaignsListPage from "@/app/outreach/campaigns/page";
 import NewCampaignPage from "@/app/outreach/campaigns/new/page";
 import FollowupsAnalyticsPage from "@/app/outreach/followups/page";
 import InboxIntelligencePage from "@/app/outreach/inbox/page";
-import OverviewPage from "@/app/page";
+import OverviewPage from "@/app/dashboard/page";
 import PeoplePage from "@/app/outreach/people/page";
 
 vi.mock("next/navigation", () => ({

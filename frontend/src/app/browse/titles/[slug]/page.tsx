@@ -1,0 +1,129 @@
+"use client";
+
+import Link from "next/link";
+import { useParams } from "next/navigation";
+import { useEffect, useState } from "react";
+import { ArrowLeft, Building2, Sparkles } from "lucide-react";
+import { PublicJobCard } from "@/components/public/PublicJobCard";
+import { PublicShell } from "@/components/public/PublicShell";
+import { Skeleton, StatusBanner } from "@/components/ui/primitives";
+import { publicApi, type PublicTitleDetail } from "@/lib/public-api";
+
+export default function PublicTitleDetailPage() {
+  const params = useParams<{ slug: string }>();
+  const slug = params?.slug || "";
+  const [data, setData] = useState<PublicTitleDetail | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!slug) return;
+    let cancelled = false;
+    setLoading(true);
+    setError(null);
+    publicApi
+      .getTitle(slug, "open")
+      .then((res) => {
+        if (!cancelled) setData(res);
+      })
+      .catch(() => {
+        if (!cancelled) setError("Job title could not be found.");
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [slug]);
+
+  return (
+    <PublicShell>
+      <section className="max-w-6xl mx-auto px-4 sm:px-6 py-10 sm:py-12">
+        <Link
+          href="/browse/titles"
+          className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--ink-muted)] hover:text-[var(--ink)] mb-6"
+        >
+          <ArrowLeft className="w-3.5 h-3.5" />
+          Back to all job titles
+        </Link>
+
+        {loading ? (
+          <div className="space-y-4">
+            <Skeleton className="h-28 w-full rounded-[var(--radius-lg)]" />
+            <Skeleton className="h-48 w-full rounded-[var(--radius-lg)]" />
+          </div>
+        ) : error || !data ? (
+          <StatusBanner tone="danger">{error || "Job title not found."}</StatusBanner>
+        ) : (
+          <div className="space-y-8">
+            <div className="bg-[var(--surface)] rounded-[var(--radius-lg)] shadow-[var(--shadow-card)] p-6 sm:p-8 space-y-5">
+              <div>
+                <div className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[var(--signal)]">
+                  <Sparkles className="w-4 h-4" />
+                  Job Title Overview
+                </div>
+                <h1 className="mt-1.5 text-2xl sm:text-3xl font-semibold text-[var(--ink)]">
+                  {data.title}
+                </h1>
+                <p className="mt-1 text-sm text-[var(--ink-secondary)]">
+                  {data.open_jobs_count} open role{data.open_jobs_count === 1 ? "" : "s"} across{" "}
+                  {data.company_count} compan{data.company_count === 1 ? "y" : "ies"}
+                </p>
+              </div>
+
+              {data.top_skills.length > 0 && (
+                <div>
+                  <h2 className="text-xs font-semibold uppercase tracking-wider text-[var(--ink-muted)] mb-2">
+                    Commonly requested skills
+                  </h2>
+                  <div className="flex flex-wrap gap-1.5">
+                    {data.top_skills.map((skill) => (
+                      <span
+                        key={skill}
+                        className="px-2.5 py-1 rounded-[var(--radius-sm)] bg-[var(--signal-soft)] border border-[var(--signal-border)] text-xs text-[var(--signal)] font-medium"
+                      >
+                        {skill}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {data.companies.length > 0 && (
+                <div>
+                  <h2 className="text-xs font-semibold uppercase tracking-wider text-[var(--ink-muted)] mb-2">
+                    Companies hiring for {data.title}
+                  </h2>
+                  <div className="flex flex-wrap gap-2">
+                    {data.companies.map((c) => (
+                      <Link
+                        key={c.id}
+                        href={`/browse/companies/${encodeURIComponent(c.slug)}`}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[var(--surface-subtle)] text-xs font-medium text-[var(--ink-secondary)] hover:text-[var(--signal)] transition-colors"
+                      >
+                        <Building2 className="w-3.5 h-3.5" />
+                        {c.name} ({c.open_jobs_count})
+                      </Link>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <section>
+              <h2 className="text-lg font-semibold text-[var(--ink)] mb-4">
+                Open {data.title} positions ({data.jobs.length})
+              </h2>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {data.jobs.map((job) => (
+                  <PublicJobCard key={job.id} job={job} />
+                ))}
+              </div>
+            </section>
+          </div>
+        )}
+      </section>
+    </PublicShell>
+  );
+}

@@ -1084,10 +1084,10 @@ export default function PeoplePage() {
             <div className="px-5 py-3 flex flex-wrap items-center justify-between gap-2 bg-[var(--surface-subtle)]/20 border-b border-[var(--border)]">
               <div>
                 <h3 className="text-sm font-semibold text-[var(--ink)]">
-                  AutoJobs Companies — OpenSearch Contact Counts ({osCompanyTotal})
+                  InfraHireJobs Companies — OpenSearch Contact Counts ({osCompanyTotal})
                 </h3>
                 <p className="text-xs text-[var(--ink-muted)]">
-                  Live verified contact counts in OpenSearch for your tracked AutoJobs companies.
+                  Live verified contact counts in OpenSearch for your tracked InfraHireJobs companies.
                 </p>
               </div>
               <div className="flex items-center gap-2">
@@ -1221,7 +1221,7 @@ export default function PeoplePage() {
                           />
                         </th>
                         <SortableTh
-                          label="AutoJobs Company"
+                          label="InfraHireJobs Company"
                           direction={osCompanyCountSort?.key === "company_name" ? osCompanyCountSort.direction : null}
                           onSort={() => setOsCompanyCountSort((s) => toggleSort(s, "company_name"))}
                         />
@@ -1348,7 +1348,7 @@ export default function PeoplePage() {
                       {sortedCompanyCounts.length === 0 && (
                         <tr>
                           <td colSpan={5} className="px-4 py-6 text-center text-xs text-[var(--ink-muted)]">
-                            No AutoJobs companies found.
+                            No InfraHireJobs companies found.
                           </td>
                         </tr>
                       )}
@@ -1613,10 +1613,10 @@ export default function PeoplePage() {
             <div className="px-5 py-3 flex flex-wrap items-center justify-between gap-2 bg-[var(--surface-subtle)]/20 border-b border-[var(--border)]">
               <div>
                 <h3 className="text-sm font-semibold text-[var(--ink)]">
-                  AutoJobs Companies — OpenSearch Contact Counts ({osCompanyTotal})
+                  InfraHireJobs Companies — OpenSearch Contact Counts ({osCompanyTotal})
                 </h3>
                 <p className="text-xs text-[var(--ink-muted)]">
-                  Live verified contact counts in OpenSearch for your tracked AutoJobs companies.
+                  Live verified contact counts in OpenSearch for your tracked InfraHireJobs companies.
                 </p>
               </div>
               <div className="flex items-center gap-2">
@@ -1750,7 +1750,7 @@ export default function PeoplePage() {
                           />
                         </th>
                         <SortableTh
-                          label="AutoJobs Company"
+                          label="InfraHireJobs Company"
                           direction={osCompanyCountSort?.key === "company_name" ? osCompanyCountSort.direction : null}
                           onSort={() => setOsCompanyCountSort((s) => toggleSort(s, "company_name"))}
                         />
@@ -1877,7 +1877,7 @@ export default function PeoplePage() {
                       {sortedCompanyCounts.length === 0 && (
                         <tr>
                           <td colSpan={5} className="px-4 py-6 text-center text-xs text-[var(--ink-muted)]">
-                            No AutoJobs companies found.
+                            No InfraHireJobs companies found.
                           </td>
                         </tr>
                       )}

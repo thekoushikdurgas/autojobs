@@ -43,8 +43,8 @@ export default function RegisterPage() {
           password,
         }),
       });
-      toast.success("Account created! Welcome to AutoJobs.");
-      router.push("/");
+      toast.success("Account created! Welcome to InfraHireJobs.");
+      router.push("/dashboard");
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Could not create account.");
     } finally {
@@ -61,7 +61,7 @@ export default function RegisterPage() {
           </div>
           <div className="min-w-0">
             <h1 className="text-xl font-semibold text-[var(--ink)] leading-tight">
-              AutoJobs
+              InfraHireJobs
             </h1>
             <p className="text-xs text-[var(--ink-muted)] mt-0.5">
               24/7 career monitoring and explainable resume matching

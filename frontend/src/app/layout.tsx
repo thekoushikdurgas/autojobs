@@ -4,9 +4,9 @@ import { AuthProvider } from "@/lib/auth";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "AutoJobs — Career Monitoring & Matching Desk",
+  title: "InfraHireJobs — Career Monitoring & Matching Desk",
   description:
-    "Self-hosted 24/7 career-page monitoring, explainable resume matching, and Telegram alert dashboard.",
+    "24/7 career-page monitoring, explainable resume matching, grounded resume tailoring, and outreach automation.",
 };
 
 export default function RootLayout({

@@ -1,0 +1,542 @@
+"""Public unauthenticated catalog & search endpoints for jobs, companies, and job titles."""
+
+from __future__ import annotations
+
+import re
+from collections import Counter
+from typing import Any, Literal
+
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from sqlalchemy import and_, case, desc, func, or_, select
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import joinedload, load_only
+
+from app.adapters.base import clean_html_text
+from app.database import get_db
+from app.models.company import Company
+from app.models.job import JobPosting
+
+router = APIRouter(prefix="/api/v1/public", tags=["public"])
+
+_SLUG_RE = re.compile(r"[^a-z0-9]+")
+
+
+def slugify_title(title: str) -> str:
+    """Normalize a job title into a deterministic URL-safe slug."""
+    slug = _SLUG_RE.sub("-", (title or "").strip().lower()).strip("-")
+    return slug or "untitled"
+
+
+def _serialize_public_job_item(job: JobPosting, company: Company) -> dict[str, Any]:
+    return {
+        "id": job.id,
+        "title": job.title,
+        "title_slug": slugify_title(job.title),
+        "company_id": company.id,
+        "company_name": company.name,
+        "company_slug": company.slug,
+        "locations": job.locations_json or [],
+        "work_mode": job.work_mode,
+        "employment_type": job.employment_type,
+        "experience_text": job.experience_text,
+        "required_skills": (job.required_skills_json or [])[:12],
+        "status": job.status,
+        "first_seen_at": job.first_seen_at.isoformat() if job.first_seen_at else None,
+        "last_seen_at": job.last_seen_at.isoformat() if job.last_seen_at else None,
+        "job_url": job.job_url,
+        "apply_url": job.apply_url,
+    }
+
+
+def _aggregate_titles(rows: list[tuple[str, int, str, str]]) -> list[dict[str, Any]]:
+    """Group (title, company_id, company_name, company_slug) rows by normalized title slug."""
+    buckets: dict[str, dict[str, Any]] = {}
+    for title, cid, cname, cslug in rows:
+        slug = slugify_title(title)
+        entry = buckets.get(slug)
+        if entry is None:
+            entry = {
+                "title": title.strip(),
+                "slug": slug,
+                "open_jobs_count": 0,
+                "companies_map": {},
+                "_title_counts": Counter(),
+            }
+            buckets[slug] = entry
+        entry["open_jobs_count"] += 1
+        entry["_title_counts"][title.strip()] += 1
+        entry["companies_map"][cid] = {"id": cid, "name": cname, "slug": cslug}
+
+    result: list[dict[str, Any]] = []
+    for entry in buckets.values():
+        canonical_title = entry["_title_counts"].most_common(1)[0][0]
+        companies = sorted(entry["companies_map"].values(), key=lambda c: c["name"].lower())
+        result.append(
+            {
+                "title": canonical_title,
+                "slug": entry["slug"],
+                "open_jobs_count": entry["open_jobs_count"],
+                "company_count": len(companies),
+                "companies": companies[:6],
+            }
+        )
+    result.sort(key=lambda item: (-item["open_jobs_count"], item["title"].lower()))
+    return result
+
+
+@router.get("/search")
+async def public_search(
+    q: str | None = None,
+    type: Literal["all", "jobs", "companies", "titles"] = Query(default="all"),
+    work_mode: str | None = None,
+    job_status: Literal["open", "all"] = Query(default="open", alias="status"),
+    limit: int = Query(default=24, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """Unified public search across jobs, companies, and job titles."""
+    term = (q or "").strip()
+    like = f"%{term}%" if term else None
+
+    jobs_payload: dict[str, Any] = {"total": 0, "items": []}
+    companies_payload: dict[str, Any] = {"total": 0, "items": []}
+    titles_payload: dict[str, Any] = {"total": 0, "items": []}
+
+    if type in ("all", "jobs"):
+        filters = [Company.is_enabled.is_(True)]
+        if job_status == "open":
+            filters.append(JobPosting.status == "open")
+        if work_mode:
+            filters.append(JobPosting.work_mode == work_mode)
+        if like:
+            filters.append(
+                or_(
+                    JobPosting.title.ilike(like),
+                    Company.name.ilike(like),
+                    JobPosting.description.ilike(like),
+                )
+            )
+        total = int(
+            await db.scalar(
+                select(func.count(JobPosting.id))
+                .select_from(JobPosting)
+                .join(Company, JobPosting.company_id == Company.id)
+                .where(*filters)
+            )
+            or 0
+        )
+        rows = (
+            await db.execute(
+                select(JobPosting, Company)
+                .join(Company, JobPosting.company_id == Company.id)
+                .options(
+                    load_only(
+                        JobPosting.id,
+                        JobPosting.company_id,
+                        JobPosting.title,
+                        JobPosting.locations_json,
+                        JobPosting.work_mode,
+                        JobPosting.employment_type,
+                        JobPosting.experience_text,
+                        JobPosting.required_skills_json,
+                        JobPosting.status,
+                        JobPosting.first_seen_at,
+                        JobPosting.last_seen_at,
+                        JobPosting.job_url,
+                        JobPosting.apply_url,
+                    )
+                )
+                .where(*filters)
+                .order_by(desc(JobPosting.first_seen_at), desc(JobPosting.id))
+                .offset(offset if type == "jobs" else 0)
+                .limit(limit if type == "jobs" else min(limit, 12))
+            )
+        ).all()
+        jobs_payload = {
+            "total": total,
+            "items": [_serialize_public_job_item(job, co) for job, co in rows],
+        }
+
+    if type in ("all", "companies"):
+        c_filters = [Company.is_enabled.is_(True)]
+        if like:
+            c_filters.append(Company.name.ilike(like))
+        c_total = int(
+            await db.scalar(select(func.count(Company.id)).where(*c_filters)) or 0
+        )
+        open_count_expr = func.coalesce(
+            func.sum(case((JobPosting.status == "open", 1), else_=0)), 0
+        ).label("open_jobs_count")
+        c_rows = (
+            await db.execute(
+                select(
+                    Company.id,
+                    Company.name,
+                    Company.slug,
+                    Company.careers_url,
+                    open_count_expr,
+                    func.count(JobPosting.id).label("total_jobs_count"),
+                )
+                .outerjoin(JobPosting, JobPosting.company_id == Company.id)
+                .where(*c_filters)
+                .group_by(Company.id)
+                .order_by(desc(open_count_expr), Company.name.asc())
+                .offset(offset if type == "companies" else 0)
+                .limit(limit if type == "companies" else min(limit, 12))
+            )
+        ).all()
+        companies_payload = {
+            "total": c_total,
+            "items": [
+                {
+                    "id": r.id,
+                    "name": r.name,
+                    "slug": r.slug,
+                    "careers_url": r.careers_url,
+                    "open_jobs_count": int(r.open_jobs_count or 0),
+                    "total_jobs_count": int(r.total_jobs_count or 0),
+                }
+                for r in c_rows
+            ],
+        }
+
+    if type in ("all", "titles"):
+        t_filters = [Company.is_enabled.is_(True)]
+        if job_status == "open":
+            t_filters.append(JobPosting.status == "open")
+        if work_mode:
+            t_filters.append(JobPosting.work_mode == work_mode)
+        if like:
+            t_filters.append(JobPosting.title.ilike(like))
+        t_rows = (
+            await db.execute(
+                select(JobPosting.title, Company.id, Company.name, Company.slug)
+                .join(Company, JobPosting.company_id == Company.id)
+                .where(*t_filters)
+            )
+        ).all()
+        aggregated = _aggregate_titles([(r[0], r[1], r[2], r[3]) for r in t_rows])
+        t_offset = offset if type == "titles" else 0
+        t_limit = limit if type == "titles" else min(limit, 12)
+        titles_payload = {
+            "total": len(aggregated),
+            "items": aggregated[t_offset : t_offset + t_limit],
+        }
+
+    return {
+        "query": term,
+        "jobs": jobs_payload,
+        "companies": companies_payload,
+        "titles": titles_payload,
+    }
+
+
+@router.get("/jobs")
+async def public_list_jobs(
+    q: str | None = None,
+    company_slug: str | None = None,
+    work_mode: str | None = None,
+    job_status: Literal["open", "all"] = Query(default="open", alias="status"),
+    limit: int = Query(default=30, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """List public job postings."""
+    filters = [Company.is_enabled.is_(True)]
+    if job_status == "open":
+        filters.append(JobPosting.status == "open")
+    if company_slug:
+        filters.append(Company.slug == company_slug)
+    if work_mode:
+        filters.append(JobPosting.work_mode == work_mode)
+    if q and q.strip():
+        like = f"%{q.strip()}%"
+        filters.append(
+            or_(
+                JobPosting.title.ilike(like),
+                Company.name.ilike(like),
+                JobPosting.description.ilike(like),
+            )
+        )
+
+    total = int(
+        await db.scalar(
+            select(func.count(JobPosting.id))
+            .select_from(JobPosting)
+            .join(Company, JobPosting.company_id == Company.id)
+            .where(*filters)
+        )
+        or 0
+    )
+    rows = (
+        await db.execute(
+            select(JobPosting, Company)
+            .join(Company, JobPosting.company_id == Company.id)
+            .where(*filters)
+            .order_by(desc(JobPosting.first_seen_at), desc(JobPosting.id))
+            .offset(offset)
+            .limit(limit)
+        )
+    ).all()
+    return {
+        "total": total,
+        "items": [_serialize_public_job_item(job, co) for job, co in rows],
+    }
+
+
+@router.get("/jobs/{job_id}")
+async def public_get_job(
+    job_id: int,
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """Get a single public job posting with company info and related roles."""
+    row = (
+        await db.execute(
+            select(JobPosting, Company)
+            .join(Company, JobPosting.company_id == Company.id)
+            .options(joinedload(JobPosting.company))
+            .where(JobPosting.id == job_id, Company.is_enabled.is_(True))
+        )
+    ).first()
+    if row is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Job not found",
+        )
+    job, company = row
+
+    related_rows = (
+        await db.execute(
+            select(JobPosting, Company)
+            .join(Company, JobPosting.company_id == Company.id)
+            .where(
+                Company.is_enabled.is_(True),
+                JobPosting.status == "open",
+                JobPosting.id != job.id,
+                or_(
+                    JobPosting.company_id == company.id,
+                    JobPosting.title.ilike(f"%{job.title.split(' ')[0]}%"),
+                ),
+            )
+            .order_by(
+                desc(JobPosting.company_id == company.id),
+                desc(JobPosting.first_seen_at),
+            )
+            .limit(6)
+        )
+    ).all()
+
+    return {
+        **_serialize_public_job_item(job, company),
+        "company_careers_url": company.careers_url,
+        "description": clean_html_text(job.description) if job.description else None,
+        "preferred_skills": job.preferred_skills_json or [],
+        "experience_min_years": job.experience_min_years,
+        "experience_max_years": job.experience_max_years,
+        "related_jobs": [_serialize_public_job_item(r_job, r_co) for r_job, r_co in related_rows],
+    }
+
+
+@router.get("/companies")
+async def public_list_companies(
+    q: str | None = None,
+    limit: int = Query(default=60, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """List enabled companies with open and total job counts."""
+    filters = [Company.is_enabled.is_(True)]
+    if q and q.strip():
+        filters.append(Company.name.ilike(f"%{q.strip()}%"))
+
+    total = int(await db.scalar(select(func.count(Company.id)).where(*filters)) or 0)
+    open_count_expr = func.coalesce(
+        func.sum(case((JobPosting.status == "open", 1), else_=0)), 0
+    ).label("open_jobs_count")
+    rows = (
+        await db.execute(
+            select(
+                Company.id,
+                Company.name,
+                Company.slug,
+                Company.careers_url,
+                open_count_expr,
+                func.count(JobPosting.id).label("total_jobs_count"),
+            )
+            .outerjoin(JobPosting, JobPosting.company_id == Company.id)
+            .where(*filters)
+            .group_by(Company.id)
+            .order_by(desc(open_count_expr), Company.name.asc())
+            .offset(offset)
+            .limit(limit)
+        )
+    ).all()
+    return {
+        "total": total,
+        "items": [
+            {
+                "id": r.id,
+                "name": r.name,
+                "slug": r.slug,
+                "careers_url": r.careers_url,
+                "open_jobs_count": int(r.open_jobs_count or 0),
+                "total_jobs_count": int(r.total_jobs_count or 0),
+            }
+            for r in rows
+        ],
+    }
+
+
+@router.get("/companies/{slug_or_id}")
+async def public_get_company(
+    slug_or_id: str,
+    job_status: Literal["open", "all"] = Query(default="open", alias="status"),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """Get a single company profile with its open jobs and job titles."""
+    if slug_or_id.isdigit():
+        cond = and_(
+            Company.is_enabled.is_(True),
+            or_(Company.slug == slug_or_id, Company.id == int(slug_or_id)),
+        )
+    else:
+        cond = and_(Company.is_enabled.is_(True), Company.slug == slug_or_id)
+
+    company = await db.scalar(select(Company).where(cond))
+    if company is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Company not found")
+
+    job_filters = [JobPosting.company_id == company.id]
+    if job_status == "open":
+        job_filters.append(JobPosting.status == "open")
+
+    jobs = (
+        await db.execute(
+            select(JobPosting)
+            .where(*job_filters)
+            .order_by(desc(JobPosting.first_seen_at), desc(JobPosting.id))
+            .limit(200)
+        )
+    ).scalars().all()
+
+    open_count = int(
+        await db.scalar(
+            select(func.count(JobPosting.id)).where(
+                JobPosting.company_id == company.id,
+                JobPosting.status == "open",
+            )
+        )
+        or 0
+    )
+    total_count = int(
+        await db.scalar(
+            select(func.count(JobPosting.id)).where(JobPosting.company_id == company.id)
+        )
+        or 0
+    )
+
+    titles = _aggregate_titles(
+        [(j.title, company.id, company.name, company.slug) for j in jobs]
+    )
+
+    return {
+        "company": {
+            "id": company.id,
+            "name": company.name,
+            "slug": company.slug,
+            "careers_url": company.careers_url,
+            "open_jobs_count": open_count,
+            "total_jobs_count": total_count,
+        },
+        "titles": titles,
+        "jobs": [_serialize_public_job_item(j, company) for j in jobs],
+    }
+
+
+@router.get("/titles")
+async def public_list_titles(
+    q: str | None = None,
+    job_status: Literal["open", "all"] = Query(default="open", alias="status"),
+    limit: int = Query(default=60, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """List distinct job titles with open job counts and hiring companies."""
+    filters = [Company.is_enabled.is_(True)]
+    if job_status == "open":
+        filters.append(JobPosting.status == "open")
+    if q and q.strip():
+        filters.append(JobPosting.title.ilike(f"%{q.strip()}%"))
+
+    rows = (
+        await db.execute(
+            select(JobPosting.title, Company.id, Company.name, Company.slug)
+            .join(Company, JobPosting.company_id == Company.id)
+            .where(*filters)
+        )
+    ).all()
+    aggregated = _aggregate_titles([(r[0], r[1], r[2], r[3]) for r in rows])
+    return {
+        "total": len(aggregated),
+        "items": aggregated[offset : offset + limit],
+    }
+
+
+@router.get("/titles/{title_slug}")
+async def public_get_title(
+    title_slug: str,
+    job_status: Literal["open", "all"] = Query(default="open", alias="status"),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """Get a single job title page with matching jobs, hiring companies, and top skills."""
+    filters = [Company.is_enabled.is_(True)]
+    if job_status == "open":
+        filters.append(JobPosting.status == "open")
+
+    rows = (
+        await db.execute(
+            select(JobPosting, Company)
+            .join(Company, JobPosting.company_id == Company.id)
+            .where(*filters)
+            .order_by(desc(JobPosting.first_seen_at), desc(JobPosting.id))
+        )
+    ).all()
+
+    matched = [(job, co) for job, co in rows if slugify_title(job.title) == title_slug]
+    if not matched:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Job title not found")
+
+    title_counts = Counter(job.title.strip() for job, _ in matched)
+    canonical_title = title_counts.most_common(1)[0][0]
+    companies_map: dict[int, dict[str, Any]] = {}
+    skills_counter: Counter[str] = Counter()
+    work_modes_counter: Counter[str] = Counter()
+
+    for job, co in matched:
+        co_entry = companies_map.get(co.id)
+        if co_entry is None:
+            co_entry = {"id": co.id, "name": co.name, "slug": co.slug, "open_jobs_count": 0}
+            companies_map[co.id] = co_entry
+        co_entry["open_jobs_count"] += 1
+        for skill in job.required_skills_json or []:
+            if skill:
+                skills_counter[skill] += 1
+        if job.work_mode:
+            work_modes_counter[job.work_mode] += 1
+
+    companies = sorted(
+        companies_map.values(), key=lambda c: (-c["open_jobs_count"], c["name"].lower())
+    )
+
+    return {
+        "title": canonical_title,
+        "slug": title_slug,
+        "open_jobs_count": len(matched),
+        "company_count": len(companies),
+        "companies": companies,
+        "top_skills": [s for s, _ in skills_counter.most_common(15)],
+        "work_modes": [
+            {"mode": mode, "count": count} for mode, count in work_modes_counter.most_common()
+        ],
+        "jobs": [_serialize_public_job_item(job, co) for job, co in matched[:100]],
+    }

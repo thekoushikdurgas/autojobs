@@ -22,7 +22,7 @@ vi.mock("next/navigation", () => ({
   useRouter: () => ({ replace: routerReplaceMock, push: routerPushMock }),
   usePathname: () => "/jobs",
   useSearchParams: () => currentSearchParams,
-  useParams: () => ({ id: "run_ultra_long_id_01" }),
+  useParams: () => ({ id: "run_ultra_long_id_01", slug: "acme-infra" }),
 }));
 
 vi.mock("@/lib/api", () => {
@@ -75,7 +75,12 @@ vi.mock("sonner", () => ({
 
 import { ApiError, apiFetch } from "@/lib/api";
 import { forgeApi } from "@/lib/forge-api";
-import OverviewPage from "@/app/page";
+import HomePage from "@/app/page";
+import SearchPage from "@/app/search/page";
+import PublicJobDetailPage from "@/app/browse/jobs/[id]/page";
+import PublicCompanyDetailPage from "@/app/browse/companies/[slug]/page";
+import PublicTitleDetailPage from "@/app/browse/titles/[slug]/page";
+import OverviewPage from "@/app/dashboard/page";
 import JobsPage from "@/app/jobs/page";
 import CompaniesPage from "@/app/companies/page";
 import RegisterPage from "@/app/register/page";
@@ -103,6 +108,17 @@ describe("Core desk & Resume Forge page states", () => {
 
   afterEach(() => {
     vi.useRealTimers();
+  });
+
+  it("HomePage renders InfraHireJobs landing page with sign-in CTA when logged out", async () => {
+    mockedApiFetch.mockRejectedValue(new ApiError(401, "Authentication required"));
+    render(<HomePage />);
+
+    expect(screen.getAllByText("InfraHireJobs").length).toBeGreaterThan(0);
+    expect(screen.getByRole("link", { name: /Sign in to Dashboard/i })).toHaveAttribute(
+      "href",
+      "/login"
+    );
   });
 
   it("Overview renders Signal Summary Strip and worst-case long titles cleanly", async () => {
@@ -325,5 +341,142 @@ describe("Core desk & Resume Forge page states", () => {
 
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("dialog", { name: "Navigation menu" })).not.toBeInTheDocument();
+  });
+
+  it("SearchPage renders public jobs, companies, and titles from /api/v1/public/search", async () => {
+    currentSearchParams = new URLSearchParams("q=Backend");
+    mockedApiFetch.mockImplementation(async (path: string) => {
+      if (path.startsWith("/api/v1/public/search")) {
+        return {
+          query: "Backend",
+          jobs: {
+            total: 1,
+            items: [
+              {
+                id: 101,
+                title: "Staff Backend Engineer",
+                title_slug: "staff-backend-engineer",
+                company_id: 1,
+                company_name: "Acme Infra",
+                company_slug: "acme-infra",
+                locations: ["Remote"],
+                work_mode: "remote",
+                employment_type: "Full-time",
+                experience_text: null,
+                required_skills: ["Python", "Kubernetes"],
+                status: "open",
+                first_seen_at: null,
+                last_seen_at: null,
+                job_url: "https://acme.example.com/jobs/101",
+                apply_url: "https://acme.example.com/jobs/101/apply",
+              },
+            ],
+          },
+          companies: {
+            total: 1,
+            items: [
+              {
+                id: 1,
+                name: "Acme Infra",
+                slug: "acme-infra",
+                careers_url: "https://acme.example.com/careers",
+                open_jobs_count: 1,
+                total_jobs_count: 1,
+              },
+            ],
+          },
+          titles: {
+            total: 1,
+            items: [
+              {
+                title: "Staff Backend Engineer",
+                slug: "staff-backend-engineer",
+                open_jobs_count: 1,
+                company_count: 1,
+                companies: [{ id: 1, name: "Acme Infra", slug: "acme-infra" }],
+              },
+            ],
+          },
+        };
+      }
+      throw new ApiError(401, "Authentication required");
+    });
+
+    render(<SearchPage />);
+
+    expect(await screen.findByRole("heading", { name: "Jobs (1)" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Companies (1)" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Job Titles (1)" })).toBeInTheDocument();
+    expect(screen.getAllByText("Staff Backend Engineer").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Acme Infra").length).toBeGreaterThan(0);
+  });
+
+  it("PublicJobDetailPage, PublicCompanyDetailPage, and PublicTitleDetailPage render individual public views", async () => {
+    mockedApiFetch.mockImplementation(async (path: string) => {
+      if (path.startsWith("/api/v1/public/jobs/")) {
+        return {
+          id: 101,
+          title: "Staff Backend Engineer",
+          title_slug: "staff-backend-engineer",
+          company_id: 1,
+          company_name: "Acme Infra",
+          company_slug: "acme-infra",
+          company_careers_url: "https://acme.example.com/careers",
+          locations: ["Remote"],
+          work_mode: "remote",
+          employment_type: "Full-time",
+          experience_text: null,
+          required_skills: ["Python"],
+          preferred_skills: ["Go"],
+          experience_min_years: null,
+          experience_max_years: null,
+          description: "Build resilient backend services.",
+          status: "open",
+          first_seen_at: null,
+          last_seen_at: null,
+          job_url: "https://acme.example.com/jobs/101",
+          apply_url: null,
+          related_jobs: [],
+        };
+      }
+      if (path.startsWith("/api/v1/public/companies/")) {
+        return {
+          company: {
+            id: 1,
+            name: "Acme Infra",
+            slug: "acme-infra",
+            careers_url: "https://acme.example.com/careers",
+            open_jobs_count: 1,
+            total_jobs_count: 1,
+          },
+          titles: [],
+          jobs: [],
+        };
+      }
+      if (path.startsWith("/api/v1/public/titles/")) {
+        return {
+          title: "Staff Backend Engineer",
+          slug: "staff-backend-engineer",
+          open_jobs_count: 1,
+          company_count: 1,
+          companies: [{ id: 1, name: "Acme Infra", slug: "acme-infra", open_jobs_count: 1 }],
+          top_skills: ["Python"],
+          work_modes: [{ mode: "remote", count: 1 }],
+          jobs: [],
+        };
+      }
+      throw new ApiError(401, "Authentication required");
+    });
+
+    const { unmount } = render(<PublicJobDetailPage />);
+    expect(await screen.findByText("Build resilient backend services.")).toBeInTheDocument();
+    unmount();
+
+    const coView = render(<PublicCompanyDetailPage />);
+    expect(await screen.findByRole("heading", { name: "Acme Infra" })).toBeInTheDocument();
+    coView.unmount();
+
+    render(<PublicTitleDetailPage />);
+    expect(await screen.findByRole("heading", { name: "Staff Backend Engineer" })).toBeInTheDocument();
   });
 });

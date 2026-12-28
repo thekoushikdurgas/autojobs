@@ -240,7 +240,7 @@ export default function NotificationsPage() {
 
   function handleExportOutbox() {
     downloadCsv(
-      "autojobs-notification-outbox.csv",
+      "infrahirejobs-notification-outbox.csv",
       ["Outbox ID", "Job", "Status", "Attempts", "Last Error", "Created (IST)"],
       selectedOutboxItems.map((item) => [
         item.id,
@@ -258,7 +258,7 @@ export default function NotificationsPage() {
 
   function handleExportLogs() {
     downloadCsv(
-      "autojobs-notification-logs.csv",
+      "infrahirejobs-notification-logs.csv",
       ["Log ID", "Sent At (IST)", "Status", "HTTP Status", "Message ID", "Error"],
       selectedLogItems.map((log) => [
         log.id,

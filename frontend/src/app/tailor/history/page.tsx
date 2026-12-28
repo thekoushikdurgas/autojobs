@@ -459,7 +459,7 @@ function HistoryInner() {
               <div className="py-5">
                 <EmptyState
                   title="All ≥ 65% matched jobs are tailored"
-                  description="When AutoJobs scrapes new eligible roles scoring ≥ 65%, they will appear here ready for 1-click tailoring."
+                  description="When InfraHireJobs scrapes new eligible roles scoring ≥ 65%, they will appear here ready for 1-click tailoring."
                   action={
                     <Link href="/jobs" className={buttonClasses("secondary", "sm")}>
                       Browse all jobs

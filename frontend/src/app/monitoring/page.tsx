@@ -94,7 +94,7 @@ export default function MonitoringPage() {
 
   function handleExportSelected() {
     downloadCsv(
-      "autojobs-monitoring-runs.csv",
+      "infrahirejobs-monitoring-runs.csv",
       [
         "Run ID",
         "Company",

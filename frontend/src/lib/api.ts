@@ -226,7 +226,13 @@ async function performFetch<T>(
       /* ignore storage errors */
     }
     const p = window.location.pathname;
-    if (!p.startsWith("/login") && !p.startsWith("/register")) {
+    const isPublicPath =
+      p === "/" ||
+      p.startsWith("/search") ||
+      p.startsWith("/browse") ||
+      p.startsWith("/login") ||
+      p.startsWith("/register");
+    if (!isPublicPath) {
       window.location.href = "/login";
     }
     const detail =

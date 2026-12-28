@@ -265,7 +265,7 @@ export default function CompanyDetailPage() {
 
   function handleExportSelectedRuns() {
     downloadCsv(
-      `autojobs-${(company?.name || "company").toLowerCase().replace(/\s+/g, "-")}-runs.csv`,
+      `infrahirejobs-${(company?.name || "company").toLowerCase().replace(/\s+/g, "-")}-runs.csv`,
       ["Run ID", "Started (IST)", "Status", "Duration (ms)", "Discovered", "New", "Updated", "Closed", "Reposted", "Error"],
       selectedRuns.map((r) => [
         r.id,

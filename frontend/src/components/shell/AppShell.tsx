@@ -29,7 +29,7 @@ import { apiFetch } from "@/lib/api";
 import { useAuthOrFetch } from "@/lib/auth";
 
 const BASE_NAV_ITEMS = [
-  { href: "/", label: "Overview", icon: LayoutDashboard, adminOnly: false },
+  { href: "/dashboard", label: "Overview", icon: LayoutDashboard, adminOnly: false },
   { href: "/jobs", label: "Jobs", icon: Briefcase, adminOnly: false },
   { href: "/companies", label: "Companies", icon: Building2, adminOnly: false },
   { href: "/resume", label: "Resume Profile", icon: FileText, adminOnly: false },
@@ -52,7 +52,7 @@ const OUTREACH_NAV_ITEMS = [
 ];
 
 const MOBILE_BAR_ITEMS = [
-  { href: "/", label: "Overview", icon: LayoutDashboard },
+  { href: "/dashboard", label: "Overview", icon: LayoutDashboard },
   { href: "/jobs", label: "Jobs", icon: Briefcase },
   { href: "/companies", label: "Companies", icon: Building2 },
   { href: "/resume", label: "Resume", icon: FileText },
@@ -81,7 +81,7 @@ export function AppShell({
 
   useEffect(() => {
     try {
-      const saved = window.localStorage.getItem("autojobs_sidebar_collapsed_v1");
+      const saved = window.localStorage.getItem("infrahirejobs_sidebar_collapsed_v1");
       if (saved === "true") setPinnedCollapsed(true);
     } catch {
       /* ignore storage errors */
@@ -93,7 +93,7 @@ export function AppShell({
       const next = !prev;
       if (!next) setHoverExpanded(false);
       try {
-        window.localStorage.setItem("autojobs_sidebar_collapsed_v1", String(next));
+        window.localStorage.setItem("infrahirejobs_sidebar_collapsed_v1", String(next));
       } catch {
         /* ignore storage errors */
       }
@@ -130,7 +130,7 @@ export function AppShell({
   const displayName = user ? user.full_name || user.username : "Account";
   const roleLabel = user ? (isAdmin ? "Admin" : "Member") : "";
   const isMobilePrimaryRoute = MOBILE_BAR_ITEMS.some((item) =>
-    item.href === "/" ? pathname === "/" : pathname === item.href || pathname.startsWith(item.href + "/")
+    item.href === "/dashboard" ? pathname === "/dashboard" : pathname === item.href || pathname.startsWith(item.href + "/")
   );
 
   function renderNavLinks(onNavigate?: () => void, collapsed = false) {
@@ -139,7 +139,7 @@ export function AppShell({
     ) =>
       items.map(({ href, label, icon: Icon, exact }) => {
         const active =
-          href === "/" || exact
+          href === "/dashboard" || exact
             ? pathname === href
             : pathname === href ||
             pathname.startsWith(href + "/") ||
@@ -221,8 +221,8 @@ export function AppShell({
             }`}
         >
           <Link
-            href="/"
-            title={!sidebarExpanded ? "AutoJobs — Career signal monitor" : undefined}
+            href="/dashboard"
+            title={!sidebarExpanded ? "InfraHireJobs — Career signal monitor" : undefined}
             className="flex items-center gap-2.5 group rounded-[var(--radius-md)] p-1 -m-1 min-w-0 transition-colors duration-150 hover:bg-[var(--surface-rail-hover)]"
           >
             <span className="w-8 h-8 rounded-[var(--radius-md)] bg-[var(--signal)] text-white flex items-center justify-center shrink-0 shadow-[var(--shadow-xs)] transition-transform duration-150 group-hover:scale-105">
@@ -231,7 +231,7 @@ export function AppShell({
             {sidebarExpanded && (
               <div className="min-w-0">
                 <div className="text-[14px] font-semibold tracking-tight text-[var(--ink)] leading-tight truncate">
-                  AutoJobs
+                  InfraHireJobs
                 </div>
                 <div className="text-[11px] text-[var(--ink-muted)] leading-tight mt-0.5 truncate">
                   Career signal monitor
@@ -319,7 +319,7 @@ export function AppShell({
                   <Radio className="w-3.5 h-3.5" />
                 </span>
                 <div className="leading-tight">
-                  <span className="font-semibold text-[var(--ink)] text-sm block">AutoJobs</span>
+                  <span className="font-semibold text-[var(--ink)] text-sm block">InfraHireJobs</span>
                   <span className="text-[11px] text-[var(--ink-muted)] block">
                     Career signal monitor
                   </span>
