@@ -5,6 +5,7 @@ import { useParams, useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState } from "react";
 import { AlertTriangle, ArrowLeft, ExternalLink, FileCode2, Send } from "lucide-react";
 import { AppShell } from "@/components/shell/AppShell";
+import { FormattedJobDescription } from "@/components/public/FormattedJobDescription";
 import { EligibilityBadge, ScoreBadge } from "@/components/ui/ScoreBadge";
 import { ScoreBar } from "@/components/ui/ScoreBar";
 import {
@@ -264,9 +265,7 @@ export default function JobDetailPage() {
                 <h2 className="text-sm font-semibold text-[var(--ink)] mb-2.5">
                   Job description
                 </h2>
-                <div className="text-sm text-[var(--ink-secondary)] whitespace-pre-wrap [overflow-wrap:anywhere] leading-relaxed max-w-[74ch]">
-                  {job.description || "No description extracted from source."}
-                </div>
+                <FormattedJobDescription description={job.description} />
               </Card>
 
               <Card>

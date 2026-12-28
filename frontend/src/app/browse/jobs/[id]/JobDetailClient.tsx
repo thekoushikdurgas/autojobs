@@ -12,11 +12,14 @@ import {
   MapPin,
   Sparkles,
 } from "lucide-react";
+import { FormattedJobDescription } from "@/components/public/FormattedJobDescription";
 import { PublicJobCard } from "@/components/public/PublicJobCard";
 import { PublicShell } from "@/components/public/PublicShell";
 import { Button, Skeleton, StatusBanner, buttonClasses } from "@/components/ui/primitives";
 import { ApiError } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
+import { formatIST } from "@/lib/format";
+import { extractTechSkills } from "@/lib/jd-parser";
 import { publicApi, type PublicJobDetail } from "@/lib/public-api";
 
 export default function PublicJobDetailPage() {
@@ -199,53 +202,115 @@ export default function PublicJobDetailPage() {
                 </div>
               </div>
 
-              {(job.required_skills.length > 0 || job.preferred_skills.length > 0) && (
-                <div className="mt-6 pt-6 border-t border-[var(--border)] grid grid-cols-1 md:grid-cols-2 gap-6">
-                  {job.required_skills.length > 0 && (
-                    <div>
-                      <h2 className="text-xs font-semibold uppercase tracking-wider text-[var(--ink-muted)] mb-2.5">
-                        Required skills
-                      </h2>
-                      <div className="flex flex-wrap gap-1.5">
-                        {job.required_skills.map((skill) => (
-                          <span
-                            key={skill}
-                            className="px-2.5 py-1 rounded-[var(--radius-sm)] bg-[var(--signal-soft)] border border-[var(--signal-border)] text-xs text-[var(--signal)] font-medium"
-                          >
-                            {skill}
-                          </span>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-                  {job.preferred_skills.length > 0 && (
-                    <div>
-                      <h2 className="text-xs font-semibold uppercase tracking-wider text-[var(--ink-muted)] mb-2.5">
-                        Preferred skills
-                      </h2>
-                      <div className="flex flex-wrap gap-1.5">
-                        {job.preferred_skills.map((skill) => (
-                          <span
-                            key={skill}
-                            className="px-2.5 py-1 rounded-[var(--radius-sm)] bg-[var(--surface-subtle)] text-xs text-[var(--ink-secondary)]"
-                          >
-                            {skill}
-                          </span>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-                </div>
+              {(job.required_skills.length > 0 ||
+                job.preferred_skills.length > 0 ||
+                extractTechSkills(job.description).length > 0 ||
+                job.experience_text ||
+                job.work_mode ||
+                job.employment_type ||
+                job.first_seen_at) && (
+                <dl className="mt-6 pt-5 border-t border-[var(--border)] grid grid-cols-2 sm:grid-cols-4 gap-4">
+                  <div>
+                    <dt className="text-[11px] font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
+                      Experience
+                    </dt>
+                    <dd className="mt-1 text-sm font-medium text-[var(--ink)]">
+                      {job.experience_text ||
+                        (job.experience_min_years !== null &&
+                        job.experience_min_years !== undefined
+                          ? job.experience_max_years
+                            ? `${job.experience_min_years}–${job.experience_max_years} yrs`
+                            : `${job.experience_min_years}+ yrs`
+                          : "Not specified")}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-[11px] font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
+                      Work Mode
+                    </dt>
+                    <dd className="mt-1 text-sm font-medium text-[var(--ink)] capitalize">
+                      {job.work_mode && job.work_mode !== "unknown"
+                        ? job.work_mode
+                        : "Not specified"}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-[11px] font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
+                      Employment Type
+                    </dt>
+                    <dd className="mt-1 text-sm font-medium text-[var(--ink)]">
+                      {job.employment_type || "Not specified"}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-[11px] font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
+                      First Seen
+                    </dt>
+                    <dd className="mt-1 text-sm font-medium text-[var(--ink)] font-mono tabular-nums">
+                      {job.first_seen_at ? formatIST(job.first_seen_at) : "—"}
+                    </dd>
+                  </div>
+                </dl>
               )}
+
+              {(() => {
+                const fallbackSkills =
+                  job.required_skills.length > 0
+                    ? []
+                    : extractTechSkills(job.description);
+                const primarySkills =
+                  job.required_skills.length > 0
+                    ? job.required_skills
+                    : fallbackSkills;
+                if (primarySkills.length === 0 && job.preferred_skills.length === 0) {
+                  return null;
+                }
+                return (
+                  <div className="mt-6 pt-6 border-t border-[var(--border)] grid grid-cols-1 md:grid-cols-2 gap-6">
+                    {primarySkills.length > 0 && (
+                      <div>
+                        <h2 className="text-xs font-semibold uppercase tracking-wider text-[var(--ink-muted)] mb-2.5">
+                          {job.required_skills.length > 0 ? "Required skills" : "Key skills"}
+                        </h2>
+                        <div className="flex flex-wrap gap-1.5">
+                          {primarySkills.map((skill) => (
+                            <span
+                              key={skill}
+                              className="px-2.5 py-1 rounded-[var(--radius-sm)] bg-[var(--signal-soft)] border border-[var(--signal-border)] text-xs text-[var(--signal)] font-medium"
+                            >
+                              {skill}
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                    {job.preferred_skills.length > 0 && (
+                      <div>
+                        <h2 className="text-xs font-semibold uppercase tracking-wider text-[var(--ink-muted)] mb-2.5">
+                          Preferred skills
+                        </h2>
+                        <div className="flex flex-wrap gap-1.5">
+                          {job.preferred_skills.map((skill) => (
+                            <span
+                              key={skill}
+                              className="px-2.5 py-1 rounded-[var(--radius-sm)] bg-[var(--surface-subtle)] text-xs text-[var(--ink-secondary)]"
+                            >
+                              {skill}
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
 
               {job.description && (
                 <div className="mt-6 pt-6 border-t border-[var(--border)]">
                   <h2 className="text-base font-semibold text-[var(--ink)] mb-3">
                     Job description
                   </h2>
-                  <div className="max-w-3xl text-[15px] text-[var(--ink-secondary)] leading-relaxed whitespace-pre-line">
-                    {job.description}
-                  </div>
+                  <FormattedJobDescription description={job.description} />
                 </div>
               )}
             </div>
