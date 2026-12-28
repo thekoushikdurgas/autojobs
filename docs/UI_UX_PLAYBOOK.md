@@ -177,6 +177,11 @@ Prioritized from `@audit-public` (`#61`):
 
 ## 6. Playbook Changelog
 
+### `2026-12-29` — P1 Stitch Alignment Batch 3 (`AppShell`, `/jobs`, `/browse/companies`, `/browse/titles`)
+- **`AppShell.tsx` (`frontend/src/components/shell/AppShell.tsx`):** Made the sidebar expand/collapse toggle accessible even when collapsed (`md:w-[68px]`).
+- **`/jobs` (`frontend/src/app/jobs/page.tsx`):** Added the `tailored` filter (`All tailoring`, `Tailored only`, `Untailored only`) synced to URL params and `GET /api/v1/jobs`, plus a responsive mobile card view (`md:hidden`) alongside the desktop table (`hidden md:block`).
+- **`/browse/companies` & `/browse/titles`:** Removed redundant double `1px` borders alongside `--shadow-card` on directory cards.
+
 ### `2026-12-29` — P1 Stitch Alignment Batch 2 (`/search`, `/tailor/new`, `/outreach/campaigns/new`, `/outreach/campaigns/[id]`)
 - **`/search` (`frontend/src/app/search/page.tsx`):** Removed redundant double `1px` borders alongside `--shadow-card` on search form, company cards, and job title cards.
 - **`/tailor/new` (`frontend/src/app/tailor/new/page.tsx`):** Added `/tailor/new` mono badge alongside `Grounded Mode` in Step 1 header.

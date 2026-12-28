@@ -173,7 +173,7 @@ describe("Core desk & Resume Forge page states", () => {
 
     expect(await screen.findByText(/Search: "Architect"/i)).toBeInTheDocument();
     expect(screen.getByText(/Score >= 70%/i)).toBeInTheDocument();
-    expect(screen.getByText(WORST_CASE_JOBS[0].title)).toBeInTheDocument();
+    expect(screen.getAllByText(WORST_CASE_JOBS[0].title)[0]).toBeInTheDocument();
     expect(screen.getAllByText("Unscored").length).toBeGreaterThanOrEqual(2);
   });
 

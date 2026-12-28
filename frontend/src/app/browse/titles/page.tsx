@@ -110,7 +110,7 @@ function PublicTitlesInner() {
                 <Link
                   key={item.slug}
                   href={`/browse/titles/${encodeURIComponent(item.slug)}`}
-                  className="bg-[var(--surface)] rounded-[var(--radius-lg)] border border-[var(--border)] p-5 shadow-[var(--shadow-card)] hover:border-[var(--border-strong)] hover:shadow-[var(--shadow-elevated)] transition-all duration-150 flex flex-col justify-between gap-3 group"
+                  className="bg-[var(--surface)] rounded-[var(--radius-lg)] p-5 shadow-[var(--shadow-card)] hover:shadow-[var(--shadow-elevated)] transition-all duration-150 flex flex-col justify-between gap-3 group"
                 >
                   <div>
                     <h2 className="text-[15px] font-semibold text-[var(--ink)] group-hover:text-[var(--signal)] transition-colors line-clamp-2">

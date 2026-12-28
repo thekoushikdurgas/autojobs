@@ -243,22 +243,20 @@ export function AppShell({
               </div>
             )}
           </Link>
-          {sidebarExpanded && (
-            <button
-              type="button"
-              onClick={toggleSidebar}
-              aria-label={pinnedCollapsed ? "Pin sidebar open" : "Collapse sidebar"}
-              aria-expanded={!pinnedCollapsed}
-              title={pinnedCollapsed ? "Pin sidebar open" : "Collapse sidebar"}
-              className="p-1.5 rounded-[var(--radius-sm)] text-[var(--ink-muted)] hover:text-[var(--ink)] hover:bg-[var(--surface-rail-hover)] transition-colors duration-150 cursor-pointer shrink-0"
-            >
-              {pinnedCollapsed ? (
-                <PanelLeftOpen className="w-4 h-4" />
-              ) : (
-                <PanelLeftClose className="w-4 h-4" />
-              )}
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={toggleSidebar}
+            aria-label={pinnedCollapsed ? "Pin sidebar open" : "Collapse sidebar"}
+            aria-expanded={!pinnedCollapsed}
+            title={pinnedCollapsed ? "Pin sidebar open" : "Collapse sidebar"}
+            className="p-1.5 rounded-[var(--radius-sm)] text-[var(--ink-muted)] hover:text-[var(--ink)] hover:bg-[var(--surface-rail-hover)] transition-colors duration-150 cursor-pointer shrink-0"
+          >
+            {pinnedCollapsed ? (
+              <PanelLeftOpen className="w-4 h-4" />
+            ) : (
+              <PanelLeftClose className="w-4 h-4" />
+            )}
+          </button>
         </div>
 
         <nav aria-label="Primary navigation" className="flex-1 px-2.5 py-4 overflow-y-auto">

@@ -66,6 +66,7 @@ function JobsPageInner() {
   );
   const [workMode, setWorkMode] = useState(() => searchParams.get("work_mode") ?? "");
   const [minScore, setMinScore] = useState(() => searchParams.get("min_score") ?? "");
+  const [tailored, setTailored] = useState(() => searchParams.get("tailored") ?? "");
   const [repostedOnly, setRepostedOnly] = useState(
     () => searchParams.get("reposted_only") === "true"
   );
@@ -139,6 +140,7 @@ function JobsPageInner() {
     if (eligibility) sp.set("location_eligibility", eligibility);
     if (workMode) sp.set("work_mode", workMode);
     if (minScore) sp.set("min_score", minScore);
+    if (tailored) sp.set("tailored", tailored);
     if (repostedOnly) sp.set("reposted_only", "true");
     const activeSort = sorting[0];
     const effectiveSortBy = activeSort ? activeSort.id : sortBy;
@@ -152,7 +154,7 @@ function JobsPageInner() {
     if (typeof window !== "undefined" && window.location.pathname + window.location.search !== targetUrl) {
       window.history.replaceState(null, "", targetUrl);
     }
-  }, [q, companyId, status, eligibility, workMode, minScore, repostedOnly, sortBy, sorting, page]);
+  }, [q, companyId, status, eligibility, workMode, minScore, tailored, repostedOnly, sortBy, sorting, page]);
 
   useEffect(() => {
     const params = new URLSearchParams();
@@ -166,6 +168,7 @@ function JobsPageInner() {
     } else if (minScore) {
       params.set("min_score", minScore);
     }
+    if (tailored) params.set("tailored", tailored);
     if (repostedOnly) params.set("reposted_only", "true");
     const activeSort = sorting[0];
     const effectiveSortBy = activeSort ? activeSort.id : sortBy;
@@ -190,6 +193,7 @@ function JobsPageInner() {
           !eligibility &&
           !workMode &&
           !minScore &&
+          !tailored &&
           !repostedOnly &&
           effectiveSortBy === "first_seen_at" &&
           effectiveSortDir === "desc" &&
@@ -206,7 +210,7 @@ function JobsPageInner() {
         setFetchErr(err instanceof ApiError ? err.message : "Could not load discovered jobs.");
       })
       .finally(() => setLoading(false));
-  }, [q, companyId, status, eligibility, workMode, minScore, repostedOnly, sortBy, sorting, page, reloadTick]);
+  }, [q, companyId, status, eligibility, workMode, minScore, tailored, repostedOnly, sortBy, sorting, page, reloadTick]);
 
   function handleSortingChange(updater: Updater<SortingState>) {
     setSorting((prev) => {
@@ -731,7 +735,7 @@ function JobsPageInner() {
           </Select>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 items-center">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-center">
           <Select
             aria-label="Filter by status"
             value={status}
@@ -785,6 +789,19 @@ function JobsPageInner() {
             <option value="location">Sort: Location</option>
             <option value="location_eligibility">Sort: Eligibility</option>
             <option value="status">Sort: Status</option>
+          </Select>
+
+          <Select
+            aria-label="Filter by tailoring"
+            value={tailored}
+            onChange={(e) => {
+              setTailored(e.target.value);
+              setPage(0);
+            }}
+          >
+            <option value="">All tailoring</option>
+            <option value="tailored">Tailored only</option>
+            <option value="untailored">Untailored only</option>
           </Select>
 
           <label className="inline-flex items-center gap-2 text-sm text-[var(--ink-secondary)] px-1 cursor-pointer select-none">
@@ -908,7 +925,61 @@ function JobsPageInner() {
           </Button>
         </SelectionActionBar>
 
-        <div className="overflow-x-auto">
+        {/* Mobile Card View (< md) */}
+        <div className="md:hidden divide-y divide-[var(--border)]">
+          {loading && jobs.length === 0 ? (
+            <div className="p-4 space-y-3">
+              {Array.from({ length: 4 }).map((_, i) => (
+                <div key={i} className="h-24 rounded-[var(--radius-md)] bg-[var(--surface-subtle)] animate-pulse" />
+              ))}
+            </div>
+          ) : jobs.length === 0 ? (
+            <div className="p-4">
+              <EmptyState
+                title="No jobs match your filters"
+                description="Try clearing search keywords, company filters, or score thresholds."
+              />
+            </div>
+          ) : (
+            jobs.map((job) => (
+              <div key={job.id} className="p-4 space-y-2.5">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <Link
+                      href={`/jobs/${job.id}`}
+                      className="text-sm font-semibold text-[var(--ink)] hover:text-[var(--signal)] line-clamp-2"
+                    >
+                      {job.title}
+                    </Link>
+                    <div className="text-xs text-[var(--ink-secondary)] mt-0.5">
+                      {job.company_name} · {job.work_mode || "unknown"}
+                    </div>
+                  </div>
+                  <ScoreBadge score={job.latest_score} />
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <div className="flex items-center gap-1.5">
+                    <EligibilityBadge status={job.location_eligibility} />
+                    <StatusPill status={job.status} />
+                  </div>
+                  {job.apply_url && (
+                    <a
+                      href={job.apply_url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 font-medium text-[var(--signal)] hover:underline"
+                    >
+                      Apply
+                      <ExternalLink className="w-3 h-3" />
+                    </a>
+                  )}
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+
+        <div className="hidden md:block overflow-x-auto">
           <table className="w-full text-sm text-left">
             <thead className="bg-[var(--surface-subtle)] border-b border-[var(--border)] text-[11px] uppercase tracking-wider font-semibold text-[var(--ink-muted)]">
               {table.getHeaderGroups().map((hg) => (
