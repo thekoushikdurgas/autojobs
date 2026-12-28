@@ -97,7 +97,7 @@ function SearchPageInner() {
 
         <form
           onSubmit={handleSubmit}
-          className="mt-6 bg-[var(--surface)] rounded-[var(--radius-lg)] border border-[var(--border)] shadow-[var(--shadow-card)] p-1.5 flex flex-col sm:flex-row items-stretch sm:items-center gap-1.5"
+          className="mt-6 bg-[var(--surface)] rounded-[var(--radius-lg)] shadow-[var(--shadow-card)] p-1.5 flex flex-col sm:flex-row items-stretch sm:items-center gap-1.5"
         >
           <div className="relative flex-1">
             <Search className="w-4 h-4 text-[var(--ink-muted)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -207,7 +207,7 @@ function SearchPageInner() {
                     {data.companies.items.map((company) => (
                       <div
                         key={company.id}
-                        className="bg-[var(--surface)] rounded-[var(--radius-lg)] border border-[var(--border)] p-4 shadow-[var(--shadow-card)] hover:border-[var(--border-strong)] hover:shadow-[var(--shadow-elevated)] transition-all duration-150 flex flex-col justify-between gap-3"
+                        className="bg-[var(--surface)] rounded-[var(--radius-lg)] p-4 shadow-[var(--shadow-card)] hover:shadow-[var(--shadow-elevated)] transition-all duration-150 flex flex-col justify-between gap-3"
                       >
                         <div className="flex items-start justify-between gap-3">
                           <div className="flex items-center gap-3 min-w-0">
@@ -276,7 +276,7 @@ function SearchPageInner() {
                       <Link
                         key={item.slug}
                         href={`/browse/titles/${encodeURIComponent(item.slug)}`}
-                        className="bg-[var(--surface)] rounded-[var(--radius-lg)] border border-[var(--border)] p-4 shadow-[var(--shadow-card)] hover:border-[var(--border-strong)] hover:shadow-[var(--shadow-elevated)] transition-all duration-150 flex flex-col justify-between gap-3 group"
+                        className="bg-[var(--surface)] rounded-[var(--radius-lg)] p-4 shadow-[var(--shadow-card)] hover:shadow-[var(--shadow-elevated)] transition-all duration-150 flex flex-col justify-between gap-3 group"
                       >
                         <div>
                           <div className="text-[15px] font-semibold text-[var(--ink)] group-hover:text-[var(--signal)] transition-colors line-clamp-1">

@@ -269,6 +269,11 @@ export default function CampaignDetailPage() {
       }
       actions={
         <>
+          {campaign && (
+            <span className="px-2.5 py-1 rounded-[var(--radius-sm)] bg-[var(--surface-subtle)] border border-[var(--border)] font-mono text-[11px] font-medium text-[var(--ink-secondary)] tabular-nums">
+              CMP-{campaign.id}
+            </span>
+          )}
           <Link href="/outreach/campaigns" className={buttonClasses("secondary", "sm")}>
             <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
             Campaigns

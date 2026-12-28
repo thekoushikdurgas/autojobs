@@ -353,9 +353,14 @@ function NewTailoringInner() {
             title="1. Source profile & target job description"
             description="Every tailored bullet is strictly grounded to your verified profile"
             action={
-              <span className="px-2 py-0.5 rounded-[var(--radius-sm)] bg-[var(--surface-subtle)] border border-[var(--border)] font-mono text-[10px] tracking-wider uppercase text-[var(--ink-muted)]">
-                Grounded Mode
-              </span>
+              <div className="flex items-center gap-2">
+                <span className="px-2 py-0.5 rounded-[var(--radius-sm)] bg-[var(--signal-soft)] border border-[var(--signal-border)] font-mono text-[10px] tracking-wider text-[var(--signal)]">
+                  /tailor/new
+                </span>
+                <span className="px-2 py-0.5 rounded-[var(--radius-sm)] bg-[var(--surface-subtle)] border border-[var(--border)] font-mono text-[10px] tracking-wider uppercase text-[var(--ink-muted)]">
+                  Grounded Mode
+                </span>
+              </div>
             }
           />
           <form onSubmit={handlePreviewEval} className="p-6 space-y-5">

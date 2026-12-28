@@ -177,6 +177,12 @@ Prioritized from `@audit-public` (`#61`):
 
 ## 6. Playbook Changelog
 
+### `2026-12-29` — P1 Stitch Alignment Batch 2 (`/search`, `/tailor/new`, `/outreach/campaigns/new`, `/outreach/campaigns/[id]`)
+- **`/search` (`frontend/src/app/search/page.tsx`):** Removed redundant double `1px` borders alongside `--shadow-card` on search form, company cards, and job title cards.
+- **`/tailor/new` (`frontend/src/app/tailor/new/page.tsx`):** Added `/tailor/new` mono badge alongside `Grounded Mode` in Step 1 header.
+- **`/outreach/campaigns/new` (`frontend/src/app/outreach/campaigns/new/page.tsx`):** Added `Outreach & Referrals / Campaigns / New Campaign` breadcrumb and updated Step 04 numeric grid from `sm:grid-cols-6` to Stitch's `sm:grid-cols-3`.
+- **`/outreach/campaigns/[id]` (`frontend/src/app/outreach/campaigns/[id]/page.tsx`):** Added `CMP-{id}` mono badge in header actions.
+
 ### `2026-12-29` — P1 Stitch Alignment Batch 1 (`/companies/[id]`, `/notifications`, `/tailor/history`, `/outreach/followups`)
 - **`/companies/[id]` (`frontend/src/app/companies/[id]/page.tsx`):** Added `← Back to Companies` breadcrumb, `Sorted by Started IST ↓` header indicator, and formatted run durations in seconds (`(duration_ms / 1000).toFixed(1)s`).
 - **`/notifications` (`frontend/src/app/notifications/page.tsx`):** Surfaced always-visible `Export CSV` button in the Outbox `CardHeader` and replaced the `Telegram bot commands` table with Stitch's 2-column card grid.

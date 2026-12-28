@@ -234,6 +234,18 @@ export default function NewCampaignPage() {
         </StatusBanner>
       )}
 
+      <nav aria-label="Breadcrumb" className="mb-4 flex items-center gap-1.5 text-xs text-[var(--ink-muted)]">
+        <Link href="/outreach/campaigns" className="hover:text-[var(--signal)] transition-colors">
+          Outreach &amp; Referrals
+        </Link>
+        <span aria-hidden="true">/</span>
+        <Link href="/outreach/campaigns" className="hover:text-[var(--signal)] transition-colors">
+          Campaigns
+        </Link>
+        <span aria-hidden="true">/</span>
+        <span className="font-medium text-[var(--ink)]">New Campaign</span>
+      </nav>
+
       <form onSubmit={handleSubmit} className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_320px] gap-6 items-start">
         <div className="space-y-6 min-w-0">
           {/* Identity & Workflow */}
@@ -613,7 +625,7 @@ export default function NewCampaignPage() {
               }
             />
             <div className="p-6 space-y-5">
-              <div className="grid grid-cols-2 sm:grid-cols-6 gap-3">
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
                 <div>
                   <FieldLabel htmlFor="min-score">Min match %</FieldLabel>
                   <Input
