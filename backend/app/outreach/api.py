@@ -2248,25 +2248,37 @@ async def outreach_analytics(
     sent_24h_map = {int(aid): int(cnt) for aid, cnt in acct_24h_rows if aid is not None}
     reply_map = {int(aid): int(cnt) for aid, cnt in acct_reply_rows if aid is not None}
 
-    accounts_breakdown = [
-        {
-            "id": a.id,
-            "email_address": a.email_address,
-            "status": a.status,
-            "daily_send_limit": a.daily_send_limit,
-            "last_sync_at": a.last_sync_at,
-            "last_error": a.last_error,
-            "drafted_count": sum(
-                msg_stats.get(a.id, {}).get(k, 0)
-                for k in ("needs_approval", "approved", "queued", "retry_pending")
-            ),
-            "sent_count": msg_stats.get(a.id, {}).get("sent", 0),
-            "sent_24h": sent_24h_map.get(a.id, 0),
-            "failed_count": msg_stats.get(a.id, {}).get("failed", 0),
-            "replied_count": reply_map.get(a.id, 0),
-        }
-        for a in accts
-    ]
+    accounts_breakdown = []
+    for a in accts:
+        sent_cnt = msg_stats.get(a.id, {}).get("sent", 0)
+        sent_24h_cnt = sent_24h_map.get(a.id, 0)
+        replied_cnt = reply_map.get(a.id, 0)
+        acct_reply_rate = round((replied_cnt / sent_cnt) * 100, 1) if sent_cnt > 0 else 0.0
+        acct_quota_status = (
+            "Near Limit"
+            if a.daily_send_limit and (sent_24h_cnt / a.daily_send_limit) >= 0.85
+            else "Healthy"
+        )
+        accounts_breakdown.append(
+            {
+                "id": a.id,
+                "email_address": a.email_address,
+                "status": a.status,
+                "daily_send_limit": a.daily_send_limit,
+                "last_sync_at": a.last_sync_at,
+                "last_error": a.last_error,
+                "drafted_count": sum(
+                    msg_stats.get(a.id, {}).get(k, 0)
+                    for k in ("needs_approval", "approved", "queued", "retry_pending")
+                ),
+                "sent_count": sent_cnt,
+                "sent_24h": sent_24h_cnt,
+                "failed_count": msg_stats.get(a.id, {}).get("failed", 0),
+                "replied_count": replied_cnt,
+                "reply_rate_pct": acct_reply_rate,
+                "quota_status": acct_quota_status,
+            }
+        )
 
     return {
         "messages_by_status": by_msg_status,

@@ -286,6 +286,7 @@ class MonitoringRunResponse(BaseModel):
     company_source_id: int
     company_name: str | None = None
     source_type: str | None = None
+    source_url: str | None = None
     status: str
     started_at: datetime
     finished_at: datetime | None = None
@@ -347,6 +348,7 @@ class NotificationOutboxResponse(BaseModel):
     payload_json: dict[str, Any]
     status: str
     attempt_count: int
+    max_attempts: int = 3
     next_retry_at: datetime | None = None
     last_error: str | None = None
     created_at: datetime

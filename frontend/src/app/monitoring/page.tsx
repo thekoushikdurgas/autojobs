@@ -360,8 +360,21 @@ export default function MonitoringPage() {
                           ariaLabel={`Select run #${r.id}`}
                         />
                       </td>
-                      <td className="px-3 py-2.5 font-medium text-[var(--ink)] max-w-[160px] truncate">
-                        {r.company_name || `Source #${r.company_source_id}`}
+                      <td className="px-3 py-2.5 max-w-[180px]">
+                        <div className="font-medium text-[var(--ink)] truncate">
+                          {r.company_name || `Source #${r.company_source_id}`}
+                        </div>
+                        {r.source_url && (
+                          <div className="font-mono text-[11px] text-[var(--ink-muted)] truncate">
+                            {(() => {
+                              try {
+                                return new URL(r.source_url).hostname;
+                              } catch {
+                                return r.source_url;
+                              }
+                            })()}
+                          </div>
+                        )}
                       </td>
                       <td className="px-3 py-2.5">
                         {r.source_type ? (

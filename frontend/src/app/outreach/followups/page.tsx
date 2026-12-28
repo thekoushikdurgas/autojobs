@@ -251,8 +251,9 @@ export default function FollowupsAnalyticsPage() {
                         setAcctPage(0);
                       }}
                     />
-                    <SortableTh
-                      label="Failed"
+                      <th scope="col" className="px-4 py-3 font-semibold text-right">Reply Rate</th>
+                      <SortableTh
+                        label="Failed"
                       align="right"
                       direction={acctSort?.key === "failed" ? acctSort.direction : null}
                       onSort={() => {
@@ -269,7 +270,20 @@ export default function FollowupsAnalyticsPage() {
                         {a.email_address}
                       </td>
                       <td className="px-4 py-3">
-                        <StatusPill status={a.status} />
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <StatusPill status={a.status} />
+                          {a.quota_status && (
+                            <span
+                              className={`px-2 py-0.5 rounded-full text-[11px] font-medium ${
+                                a.quota_status === "Near Limit"
+                                  ? "bg-[var(--status-warn-bg)] text-[var(--status-warn)] border border-[var(--status-warn-border)]"
+                                  : "bg-[var(--status-ok-bg)] text-[var(--status-ok)] border border-[var(--status-ok-border)]"
+                              }`}
+                            >
+                              {a.quota_status}
+                            </span>
+                          )}
+                        </div>
                       </td>
                       <td className="px-4 py-3">
                         <QuotaMeter
@@ -282,6 +296,9 @@ export default function FollowupsAnalyticsPage() {
                       <td className="px-4 py-3 text-right font-mono text-xs tabular-nums">{a.sent_count}</td>
                       <td className="px-4 py-3 text-right font-mono text-xs tabular-nums text-[var(--signal)] font-semibold">
                         {a.replied_count}
+                      </td>
+                      <td className="px-4 py-3 text-right font-mono text-xs tabular-nums text-[var(--signal)] font-semibold">
+                        {a.reply_rate_pct ?? (a.sent_count > 0 ? Number(((a.replied_count / a.sent_count) * 100).toFixed(1)) : 0)}%
                       </td>
                       <td className="px-4 py-3 text-right font-mono text-xs tabular-nums text-[var(--ink-muted)]">
                         {a.failed_count}

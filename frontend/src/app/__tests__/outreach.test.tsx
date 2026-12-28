@@ -530,7 +530,7 @@ describe("Outreach UI workflows", () => {
     });
 
     render(<FollowupsAnalyticsPage />);
-    expect(await screen.findByText("40%")).toBeInTheDocument();
+    expect((await screen.findAllByText("40%"))[0]).toBeInTheDocument();
     expect(screen.getByText("sender1@gmail.com")).toBeInTheDocument();
     expect(await screen.findByText("Referrals 91-100%")).toBeInTheDocument();
     expect(screen.getByText(/Scheduled & Historical Follow-ups \(544/i)).toBeInTheDocument();

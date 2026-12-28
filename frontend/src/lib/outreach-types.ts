@@ -449,6 +449,8 @@ export interface OutreachAccountAnalytics {
   sent_24h: number;
   failed_count: number;
   replied_count: number;
+  reply_rate_pct?: number;
+  quota_status?: string;
 }
 
 export interface OutreachAnalytics {

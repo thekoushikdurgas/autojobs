@@ -254,6 +254,7 @@ export interface MonitoringRun {
   company_source_id: number;
   company_name: string | null;
   source_type: string | null;
+  source_url?: string | null;
   status: string;
   started_at: string;
   finished_at: string | null;
@@ -309,6 +310,7 @@ export interface NotificationOutbox {
   payload_json: Record<string, unknown>;
   status: string;
   attempt_count: number;
+  max_attempts?: number;
   next_retry_at: string | null;
   last_error: string | null;
   created_at: string;

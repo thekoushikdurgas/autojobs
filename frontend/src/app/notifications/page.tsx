@@ -463,7 +463,7 @@ export default function NotificationsPage() {
                           <StatusPill status={item.status} />
                         </td>
                         <td className="px-4 py-3 text-xs font-mono tabular-nums text-[var(--ink-secondary)]">
-                          {item.attempt_count}
+                          {item.attempt_count} / {item.max_attempts ?? 3}
                         </td>
                         <td className="px-4 py-3">
                           <ErrorDetailButton

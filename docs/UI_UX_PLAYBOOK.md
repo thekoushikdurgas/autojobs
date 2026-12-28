@@ -177,6 +177,11 @@ Prioritized from `@audit-public` (`#61`):
 
 ## 6. Playbook Changelog
 
+### `2026-12-29` — Backend & Frontend Parity Batch (`MonitoringRun.source_url`, `Outbox.max_attempts`, `Account.reply_rate_pct` / `quota_status`)
+- **`backend/app/schemas/__init__.py` & `backend/app/api/monitoring.py`:** Added `source_url` to `MonitoringRunResponse` and `max_attempts` to `NotificationOutboxResponse`.
+- **`backend/app/outreach/api.py`:** Added per-account `reply_rate_pct` and `quota_status` (`Healthy` / `Near Limit`) to `GET /api/v1/outreach/analytics`.
+- **`frontend/`:** Wired `source_url` domain subtitle in `/monitoring`, `attempt_count / max_attempts` in `/notifications`, and `Reply Rate` + `quota_status` pill in `/outreach/followups`.
+
 ### `2026-12-29` — Backend & Public API Parity (`GET /api/v1/public/stats` + Company Pagination)
 - **`backend/app/api/public.py`:** Added cached `GET /api/v1/public/stats` (`open_jobs_count`, `active_companies_count`, `active_sources_count`) and `limit`/`offset`/`jobs_total` pagination on `GET /api/v1/public/companies/{slug_or_id}`.
 - **`frontend/src/lib/public-api.ts` & `frontend/src/app/page.tsx`:** Wired `publicApi.stats()` into the `/` landing hero CTAs.

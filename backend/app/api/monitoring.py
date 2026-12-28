@@ -159,7 +159,12 @@ async def api_monitoring_runs(
 ) -> list[MonitoringRunResponse]:
     stmt = select(MonitoringRun).options(
         selectinload(MonitoringRun.company_source)
-        .load_only(CompanySource.id, CompanySource.company_id, CompanySource.source_type)
+        .load_only(
+            CompanySource.id,
+            CompanySource.company_id,
+            CompanySource.source_type,
+            CompanySource.source_url,
+        )
         .selectinload(CompanySource.company)
         .load_only(Company.id, Company.name)
     )
@@ -201,6 +206,7 @@ async def api_monitoring_runs(
                     else None
                 ),
                 source_type=r.company_source.source_type if r.company_source else None,
+                source_url=r.company_source.source_url if r.company_source else None,
                 status=r.status,
                 started_at=r.started_at,
                 finished_at=r.finished_at,
