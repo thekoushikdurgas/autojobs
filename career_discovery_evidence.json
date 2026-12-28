@@ -1,0 +1,2362 @@
+{
+  "all_companies_sources_audit": {
+    "audit_timestamp_utc": "2026-12-27T19:43:38.477088+00:00",
+    "totals": {
+      "total_companies": 1228,
+      "total_sources": 1227,
+      "companies_missing_sources": 1,
+      "duplicate_company_names": 0,
+      "duplicate_company_slugs": 0,
+      "duplicate_canonical_careers_urls": 0,
+      "duplicate_careers_hosts": 7,
+      "duplicate_company_domains": 304,
+      "duplicate_canonical_source_urls": 0
+    },
+    "source_health_breakdown": {
+      "healthy": 699,
+      "disabled": 446,
+      "failing": 82
+    },
+    "source_type_breakdown": {
+      "generic_html": 1114,
+      "workday": 41,
+      "greenhouse": 32,
+      "smartrecruiters": 18,
+      "ashby": 13,
+      "lever": 6,
+      "nvidia": 1,
+      "google": 1,
+      "eightfold": 1
+    },
+    "source_error_class_breakdown": {
+      "http_403_waf": 136,
+      "http_404": 89,
+      "connect_timeout": 83,
+      "ssl_tls": 68,
+      "other_error": 55,
+      "dns_error": 38,
+      "read_timeout": 24,
+      "http_429": 18,
+      "http_5xx": 9,
+      "redirect_error": 2
+    },
+    "missing_sources": [
+      {
+        "id": 1228,
+        "name": "CGI",
+        "slug": "cgi",
+        "careers_url": "https://cgi.njoyn.com/corp/xweb/xweb.asp?clid=21001&page=joblisting"
+      }
+    ]
+  },
+  "live_discovery_and_rejections": {
+    "audit_timestamp_utc": "2026-12-27T19:46:20.371237+00:00",
+    "elapsed_seconds": 87.11,
+    "companies_probed": 36,
+    "total_discovered_verified_sources": 97,
+    "total_rejected_sources": 102,
+    "total_detected_unsupported_ats": 1,
+    "total_redirects_detected": 18,
+    "rejection_reason_counts": {
+      "ats_tenant_ownership_mismatch:cdn": 61,
+      "unrelated_job_board:linkedin.com": 14,
+      "ats_tenant_ownership_mismatch:pp-cdn": 10,
+      "unrelated_job_board:glassdoor.com": 4,
+      "ats_tenant_ownership_mismatch:bayer": 2,
+      "unrelated_job_board:indeed.com": 2,
+      "ats_tenant_ownership_mismatch:assets": 2,
+      "ats_tenant_ownership_mismatch:content-us": 2,
+      "ats_tenant_ownership_mismatch:app": 1,
+      "ats_tenant_ownership_mismatch:bayer6": 1,
+      "ats_tenant_ownership_mismatch:cdn-prod-static": 1,
+      "ats_tenant_ownership_mismatch:career4.successfactors.com": 1,
+      "ats_tenant_ownership_mismatch:eightfold": 1
+    },
+    "ownership_guard_synthetic_checks": [
+      {
+        "company_name": "Stripe",
+        "candidate_url": "https://www.indeed.com/jobs?q=stripe",
+        "accepted": false,
+        "reason": "unrelated_job_board:indeed.com"
+      },
+      {
+        "company_name": "Stripe",
+        "candidate_url": "https://www.linkedin.com/company/stripe/jobs",
+        "accepted": false,
+        "reason": "unrelated_job_board:linkedin.com"
+      },
+      {
+        "company_name": "Stripe",
+        "candidate_url": "https://boards.greenhouse.io/unrelatedcorp",
+        "accepted": false,
+        "reason": "ats_tenant_ownership_mismatch:unrelatedcorp"
+      },
+      {
+        "company_name": "Netflix",
+        "candidate_url": "https://unrelated-agency.com/careers",
+        "accepted": false,
+        "reason": "domain_ownership_mismatch:unrelated-agency.com"
+      }
+    ],
+    "companies": [
+      {
+        "company_id": 1,
+        "name": "NVIDIA",
+        "base_url": "https://nvidia.wd5.myworkdayjobs.com/en-US/NVIDIAExternalCareerSite",
+        "existing_source_count": 1,
+        "open_jobs_baseline": 50,
+        "health_check": {
+          "status": "waf_blocked",
+          "http_status": 429,
+          "redirect_detected": false,
+          "redirected_from": null,
+          "final_url": "https://nvidia.wd5.myworkdayjobs.com/en-US/NVIDIAExternalCareerSite",
+          "error": null
+        },
+        "redirect_detected": false,
+        "redirected_from": null,
+        "final_url": null,
+        "discovered": [
+          {
+            "source_url": "https://nvidia.wd5.myworkdayjobs.com/en-US/NVIDIAExternalCareerSite",
+            "source_type": "nvidia",
+            "confidence": "high",
+            "discovered_from": "https://nvidia.wd5.myworkdayjobs.com/en-US/NVIDIAExternalCareerSite",
+            "portal_category": "general",
+            "ownership_verified": true
+          }
+        ],
+        "rejected_sources": [],
+        "detected_unsupported_ats": []
+      },
+      {
+        "company_id": 3,
+        "name": "Salesforce",
+        "base_url": "https://salesforce.wd12.myworkdayjobs.com/External_Career_Site",
+        "existing_source_count": 1,
+        "open_jobs_baseline": 40,
+        "health_check": {
+          "status": "healthy",
+          "http_status": 200,
+          "redirect_detected": false,
+          "redirected_from": null,
+          "final_url": "https://salesforce.wd12.myworkdayjobs.com/External_Career_Site",
+          "error": null
+        },
+        "redirect_detected": false,
+        "redirected_from": null,
+        "final_url": null,
+        "discovered": [
+          {
+            "source_url": "https://salesforce.wd12.myworkdayjobs.com/External_Career_Site",
+            "source_type": "workday",
+            "confidence": "high",
+            "discovered_from": "https://salesforce.wd12.myworkdayjobs.com/External_Career_Site",
+            "portal_category": "general",
+            "ownership_verified": true
+          }
+        ],
+        "rejected_sources": [],
+        "detected_unsupported_ats": []
+      },
+      {
+        "company_id": 5,
+        "name": "MasterCard",
+        "base_url": "https://mastercard.wd1.myworkdayjobs.com/CorporateCareers",
+        "existing_source_count": 1,
+        "open_jobs_baseline": 40,
+        "health_check": {
+          "status": "waf_blocked",
+          "http_status": 429,
+          "redirect_detected": false,
+          "redirected_from": null,
+          "final_url": "https://mastercard.wd1.myworkdayjobs.com/CorporateCareers",
+          "error": null
+        },
+        "redirect_detected": false,
+        "redirected_from": null,
+        "final_url": null,
+        "discovered": [
+          {
+            "source_url": "https://mastercard.wd1.myworkdayjobs.com/CorporateCareers",
+            "source_type": "workday",
+            "confidence": "high",
+            "discovered_from": "https://mastercard.wd1.myworkdayjobs.com/CorporateCareers",
+            "portal_category": "general",
+            "ownership_verified": true
+          }
+        ],
+        "rejected_sources": [],
+        "detected_unsupported_ats": []
+      },
+      {
+        "company_id": 7,
+        "name": "PayPal",
+        "base_url": "https://paypal.eightfold.ai/careers",
+        "existing_source_count": 1,
+        "open_jobs_baseline": 23,
+        "health_check": {
+          "status": "healthy",
+          "http_status": 200,
+          "redirect_detected": false,
+          "redirected_from": null,
+          "final_url": "https://paypal.eightfold.ai/careers",
+          "error": null
+        },
+        "redirect_detected": false,
+        "redirected_from": null,
+        "final_url": null,
+        "discovered": [
+          {
+            "source_url": "https://paypal.eightfold.ai/careers",
+            "source_type": "eightfold",
+            "confidence": "high",
+            "discovered_from": "https://paypal.eightfold.ai/careers",
+            "portal_category": "general",
+            "ownership_verified": true
+          },
+          {
+            "source_url": "https://paypal.eightfold.ai/candidate/login?domain=paypal.com",
+            "source_type": "eightfold",
+            "confidence": "high",
+            "discovered_from": "https://paypal.eightfold.ai/careers",
+            "portal_category": "general",
+            "ownership_verified": true
+          },
+          {
+            "source_url": "https://paypal.eightfold.ai/careers/join?domain=paypal.com",
+            "source_type": "eightfold",
+            "confidence": "high",
+            "discovered_from": "https://paypal.eightfold.ai/careers",
+            "portal_category": "general",
+            "ownership_verified": true
+          }
+        ],
+        "rejected_sources": [
+          {
+            "source_url": "https://app.eightfold.ai",
+            "source_type": "eightfold",
+            "discovered_from": "https://paypal.eightfold.ai/careers",
+            "reason": "ats_tenant_ownership_mismatch:app"
+          }
+        ],
+        "detected_unsupported_ats": []
+      },
+      {
+        "company_id": 9,
+        "name": "Stripe",
+        "base_url": "https://boards.greenhouse.io/stripe",
+        "existing_source_count": 1,
+        "open_jobs_baseline": 727,
+        "health_check": {
+          "status": "redirected",
+          "http_status": 200,
+          "redirect_detected": true,
+          "redirected_from": "https://boards.greenhouse.io/stripe",
+          "final_url": "https://stripe.com/careers/search",
+          "error": null
+        },
+        "redirect_detected": true,
+        "redirected_from": "https://boards.greenhouse.io/stripe",
+        "final_url": "https://stripe.com/careers/search",
+        "discovered": [
+          {
+            "source_url": "https://boards.greenhouse.io/stripe",
+            "source_type": "greenhouse",
+            "confidence": "high",
+            "discovered_from": "https://boards.greenhouse.io/stripe",
+            "portal_category": "general",
+            "ownership_verified": true
+          }
+        ],
+        "rejected_sources": [],
+        "detected_unsupported_ats": []
+      },
+      {
+        "company_id": 10,
+        "name": "Databricks",
+        "base_url": "https://boards.greenhouse.io/databricks",
+        "existing_source_count": 1,
+        "open_jobs_baseline": 820,
+        "health_check": {
+          "status": "redirected",
+          "http_status": 200,
+          "redirect_detected": true,
+          "redirected_from": "https://boards.greenhouse.io/databricks",
+          "final_url": "https://www.databricks.com/company/careers/open-positions",
+          "error": null
+        },
+        "redirect_detected": true,
+        "redirected_from": "https://boards.greenhouse.io/databricks",
+        "final_url": "https://www.databricks.com/company/careers/open-positions",
+        "discovered": [
+          {
+            "source_url": "https://boards.greenhouse.io/databricks",
+            "source_type": "greenhouse",
+            "confidence": "high",
+            "discovered_from": "https://boards.greenhouse.io/databricks",
+            "portal_category": "general",
+            "ownership_verified": true
+          }
+        ],
+        "rejected_sources": [
+          {
+            "source_url": "https://www.linkedin.com/company/databricks",
+            "source_type": "unrelated_board",
+            "discovered_from": "https://www.databricks.com/company/careers/open-positions",
+            "reason": "unrelated_job_board:linkedin.com"
+          },
+          {
+            "source_url": "https://www.glassdoor.com/Overview/Working-at-Databricks-EI_IE954734.11,21.htm",
+            "source_type": "unrelated_board",
+            "discovered_from": "https://www.databricks.com/company/careers/open-positions",
+            "reason": "unrelated_job_board:glassdoor.com"
+          }
+        ],
+        "detected_unsupported_ats": []
+      },
+      {
+        "company_id": 11,
+        "name": "Anthropic",
+        "base_url": "https://boards.greenhouse.io/anthropic",
+        "existing_source_count": 1,
+        "open_jobs_baseline": 681,
+        "health_check": {
+          "status": "redirected",
+          "http_status": 200,
+          "redirect_detected": true,
+          "redirected_from": "https://boards.greenhouse.io/anthropic",
+          "final_url": "https://job-boards.greenhouse.io/anthropic",
+          "error": null
+        },
+        "redirect_detected": true,
+        "redirected_from": "https://boards.greenhouse.io/anthropic",
+        "final_url": "https://job-boards.greenhouse.io/anthropic",
+        "discovered": [
+          {
+            "source_url": "https://boards.greenhouse.io/anthropic",
+            "source_type": "greenhouse",
+            "confidence": "high",
+            "discovered_from": "https://boards.greenhouse.io/anthropic",
+            "portal_category": "general",
+            "ownership_verified": true
+          },
+          {
+            "source_url": "https://job-boards.greenhouse.io/anthropic",
+            "source_type": "greenhouse",
+            "confidence": "high",
+            "discovered_from": "https://boards.greenhouse.io/anthropic",
+            "portal_category": "general",
+            "ownership_verified": true
+          },
+          {
+            "source_url": "http://job-boards.greenhouse.io/anthropic",
+            "source_type": "greenhouse",
+            "confidence": "high",
+            "discovered_from": "https://job-boards.greenhouse.io/anthropic",
+            "portal_category": "general",
+            "ownership_verified": true
+          },
+          {
+            "source_url": "https://job-boards.greenhouse.io/anthropic/jobs/5183044008",
+            "source_type": "greenhouse",
+            "confidence": "high",
+            "discovered_from": "https://job-boards.greenhouse.io/anthropic",
+            "portal_category": "general",
+            "ownership_verified": true
+          },
+          {
+            "source_url": "https://job-boards.greenhouse.io/anthropic/jobs/5183051008",
+            "source_type": "greenhouse",
+            "confidence": "high",
+            "discovered_from": "https://job-boards.greenhouse.io/anthropic",
+            "portal_category": "general",
+            "ownership_verified": true
+          },
+          {
+            "source_url": "https://job-boards.greenhouse.io/anthropic/jobs/5183053008",
+            "source_type": "greenhouse",
+            "confidence": "high",
+            "discovered_from": "https://job-boards.greenhouse.io/anthropic",
+            "portal_category": "general",
+            "ownership_verified": true
+          },
+          {
+            "source_url": "https://job-boards.greenhouse.io/anthropic/jobs/5468939008",
+            "source_type": "greenhouse",
+            "confidence": "high",
+            "discovered_from": "https://job-boards.greenhouse.io/anthropic",
+            "portal_category": "general",
+            "ownership_verified": true
+          },
+          {
+            "source_url": "https://job-boards.greenhouse.io/anthropic/jobs/5481396008",
+            "source_type": "greenhouse",
+            "confidence": "high",
+            "discovered_from": "https://job-boards.greenhouse.io/anthropic",
+            "portal_category": "general",
+            "ownership_verified": true
+          },
+          {
+            "source_url": "https://job-boards.greenhouse.io/anthropic/jobs/4973067008",
+            "source_type": "greenhouse",
+            "confidence": "high",
+            "discovered_from": "https://job-boards.greenhouse.io/anthropic",
+            "portal_category": "general",
+            "ownership_verified": true
+          },
+          {
+            "source_url": "https://job-boards.greenhouse.io/anthropic/jobs/5238460008",
+            "source_type": "greenhouse",
+            "confidence": "high",
+            "discovered_from": "https://job-boards.greenhouse.io/anthropic",
+            "portal_category": "general",
+            "ownership_verified": true
+          },
+          {
+            "source_url": "https://job-boards.greenhouse.io/anthropic/jobs/5297059008",
+            "source_type": "greenhouse",
+            "confidence": "high",
+            "discovered_from": "https://job-boards.greenhouse.io/anthropic",
+            "portal_category": "general",
+            "ownership_verified": true
+          },
+          {
+            "source_url": "https://job-boards.greenhouse.io/anthropic/jobs/5223093008",
+            "source_type": "greenhouse",
+            "confidence": "high",
+            "discovered_from": "https://job-boards.greenhouse.io/anthropic",
+            "portal_category": "general",
+            "ownership_verified": true
+          },
+          {
+            "source_url": "https://job-boards.greenhouse.io/anthropic/jobs/4610158008",
+            "source_type": "greenhouse",
+            "confidence": "high",
+            "discovered_from": "https://job-boards.greenhouse.io/anthropic",
+            "portal_category": "general",
+            "ownership_verified": true
+          },
+          {
+            "source_url": "https://job-boards.greenhouse.io/anthropic/jobs/4980436008",
+            "source_type": "greenhouse",
+            "confidence": "high",
+            "discovered_from": "https://job-boards.greenhouse.io/anthropic",
+            "portal_category": "general",
+            "ownership_verified": true
+          },
+          {
+            "source_url": "https://job-boards.greenhouse.io/anthropic/jobs/5490494008",
+            "source_type": "greenhouse",
+            "confidence": "high",
+            "discovered_from": "https://job-boards.greenhouse.io/anthropic",
+            "portal_category": "general",
+            "ownership_verified": true
+          },
+          {
+            "source_url": "https://job-boards.greenhouse.io/anthropic/jobs/5490502008",
+            "source_type": "greenhouse",
+            "confidence": "high",
+            "discovered_from": "https://job-boards.greenhouse.io/anthropic",
+            "portal_category": "general",
+            "ownership_verified": true
+          },
+          {
+            "source_url": "https://job-boards.greenhouse.io/anthropic/jobs/4949336008",
+            "source_type": "greenhouse",
+            "confidence": "high",
+            "discovered_from": "https://job-boards.greenhouse.io/anthropic",
+            "portal_category": "general",
+            "ownership_verified": true
+          },
+          {
+            "source_url": "https://job-boards.greenhouse.io/anthropic/jobs/4020350008",
+            "source_type": "greenhouse",
+            "confidence": "high",
+            "discovered_from": "https://job-boards.greenhouse.io/anthropic",
+            "portal_category": "general",
+            "ownership_verified": true
+          },
+          {
+            "source_url": "https://job-boards.greenhouse.io/anthropic/jobs/5503755008",
+            "source_type": "greenhouse",
+            "confidence": "high",
+            "discovered_from": "https://job-boards.greenhouse.io/anthropic",
+            "portal_category": "general",
+            "ownership_verified": true
+          },
+          {
+            "source_url": "https://job-boards.greenhouse.io/anthropic/jobs/5394887008",
+            "source_type": "greenhouse",
+            "confidence": "high",
+            "discovered_from": "https://job-boards.greenhouse.io/anthropic",
+            "portal_category": "general",
+            "ownership_verified": true
+          },
+          {
+            "source_url": "https://job-boards.greenhouse.io/anthropic/jobs/5285248008",
+            "source_type": "greenhouse",
+            "confidence": "high",
+            "discovered_from": "https://job-boards.greenhouse.io/anthropic",
+            "portal_category": "general",
+            "ownership_verified": true
+          },
+          {
+            "source_url": "https://job-boards.greenhouse.io/anthropic/jobs/5485188008",
+            "source_type": "greenhouse",
+            "confidence": "high",
+            "discovered_from": "https://job-boards.greenhouse.io/anthropic",
+            "portal_category": "general",
+            "ownership_verified": true
+          },
+          {
+            "source_url": "https://job-boards.greenhouse.io/anthropic/jobs/5254364008",
+            "source_type": "greenhouse",
+            "confidence": "high",
+            "discovered_from": "https://job-boards.greenhouse.io/anthropic",
+            "portal_category": "general",
+            "ownership_verified": true
+          },
+          {
+            "source_url": "https://job-boards.greenhouse.io/anthropic/jobs/5459191008",
+            "source_type": "greenhouse",
+            "confidence": "high",
+            "discovered_from": "https://job-boards.greenhouse.io/anthropic",
+            "portal_category": "general",
+            "ownership_verified": true
+          },
+          {
+            "source_url": "https://job-boards.greenhouse.io/anthropic/jobs/5463598008",
+            "source_type": "greenhouse",
+            "confidence": "high",
+            "discovered_from": "https://job-boards.greenhouse.io/anthropic",
+            "portal_category": "general",
+            "ownership_verified": true
+          },
+          {
+            "source_url": "https://job-boards.greenhouse.io/anthropic/jobs/4669581008",
+            "source_type": "greenhouse",
+            "confidence": "high",
+            "discovered_from": "https://job-boards.greenhouse.io/anthropic",
+            "portal_category": "general",
+            "ownership_verified": true
+          },
+          {
+            "source_url": "https://job-boards.greenhouse.io/anthropic/jobs/4980430008",
+            "source_type": "greenhouse",
+            "confidence": "high",
+            "discovered_from": "https://job-boards.greenhouse.io/anthropic",
+            "portal_category": "general",
+            "ownership_verified": true
+          },
+          {
+            "source_url": "https://job-boards.greenhouse.io/anthropic/jobs/4017331008",
+            "source_type": "greenhouse",
+            "confidence": "high",
+            "discovered_from": "https://job-boards.greenhouse.io/anthropic",
+            "portal_category": "general",
+            "ownership_verified": true
+          },
+          {
+            "source_url": "https://job-boards.greenhouse.io/anthropic/jobs/5265365008",
+            "source_type": "greenhouse",
+            "confidence": "high",
+            "discovered_from": "https://job-boards.greenhouse.io/anthropic",
+            "portal_category": "general",
+            "ownership_verified": true
+          },
+          {
+            "source_url": "https://job-boards.greenhouse.io/anthropic/jobs/5115935008",
+            "source_type": "greenhouse",
+            "confidence": "high",
+            "discovered_from": "https://job-boards.greenhouse.io/anthropic",
+            "portal_category": "general",
+            "ownership_verified": true
+          },
+          {
+            "source_url": "https://job-boards.greenhouse.io/anthropic/jobs/4613568008",
+            "source_type": "greenhouse",
+            "confidence": "high",
+            "discovered_from": "https://job-boards.greenhouse.io/anthropic",
+            "portal_category": "general",
+            "ownership_verified": true
+          },
+          {
+            "source_url": "https://job-boards.greenhouse.io/anthropic/jobs/5198108008",
+            "source_type": "greenhouse",
+            "confidence": "high",
+            "discovered_from": "https://job-boards.greenhouse.io/anthropic",
+            "portal_category": "general",
+            "ownership_verified": true
+          },
+          {
+            "source_url": "https://job-boards.greenhouse.io/anthropic/jobs/5198074008",
+            "source_type": "greenhouse",
+            "confidence": "high",
+            "discovered_from": "https://job-boards.greenhouse.io/anthropic",
+            "portal_category": "general",
+            "ownership_verified": true
+          },
+          {
+            "source_url": "https://job-boards.greenhouse.io/anthropic/jobs/5438030008",
+            "source_type": "greenhouse",
+            "confidence": "high",
+            "discovered_from": "https://job-boards.greenhouse.io/anthropic",
+            "portal_category": "general",
+            "ownership_verified": true
+          },
+          {
+            "source_url": "https://job-boards.greenhouse.io/anthropic/jobs/5198255008",
+            "source_type": "greenhouse",
+            "confidence": "high",
+            "discovered_from": "https://job-boards.greenhouse.io/anthropic",
+            "portal_category": "general",
+            "ownership_verified": true
+          },
+          {
+            "source_url": "https://job-boards.greenhouse.io/anthropic/jobs/5119713008",
+            "source_type": "greenhouse",
+            "confidence": "high",
+            "discovered_from": "https://job-boards.greenhouse.io/anthropic",
+            "portal_category": "general",
+            "ownership_verified": true
+          },
+          {
+            "source_url": "https://job-boards.greenhouse.io/anthropic/jobs/4938432008",
+            "source_type": "greenhouse",
+            "confidence": "high",
+            "discovered_from": "https://job-boards.greenhouse.io/anthropic",
+            "portal_category": "general",
+            "ownership_verified": true
+          },
+          {
+            "source_url": "https://job-boards.greenhouse.io/anthropic/jobs/4938436008",
+            "source_type": "greenhouse",
+            "confidence": "high",
+            "discovered_from": "https://job-boards.greenhouse.io/anthropic",
+            "portal_category": "general",
+            "ownership_verified": true
+          },
+          {
+            "source_url": "https://job-boards.greenhouse.io/anthropic/jobs/4613592008",
+            "source_type": "greenhouse",
+            "confidence": "high",
+            "discovered_from": "https://job-boards.greenhouse.io/anthropic",
+            "portal_category": "general",
+            "ownership_verified": true
+          },
+          {
+            "source_url": "https://job-boards.greenhouse.io/anthropic/jobs/5112018008",
+            "source_type": "greenhouse",
+            "confidence": "high",
+            "discovered_from": "https://job-boards.greenhouse.io/anthropic",
+            "portal_category": "general",
+            "ownership_verified": true
+          },
+          {
+            "source_url": "https://job-boards.greenhouse.io/anthropic/jobs/5285246008",
+            "source_type": "greenhouse",
+            "confidence": "high",
+            "discovered_from": "https://job-boards.greenhouse.io/anthropic",
+            "portal_category": "general",
+            "ownership_verified": true
+          },
+          {
+            "source_url": "https://job-boards.greenhouse.io/anthropic/jobs/5489567008",
+            "source_type": "greenhouse",
+            "confidence": "high",
+            "discovered_from": "https://job-boards.greenhouse.io/anthropic",
+            "portal_category": "general",
+            "ownership_verified": true
+          },
+          {
+            "source_url": "https://job-boards.greenhouse.io/anthropic/jobs/5438044008",
+            "source_type": "greenhouse",
+            "confidence": "high",
+            "discovered_from": "https://job-boards.greenhouse.io/anthropic",
+            "portal_category": "general",
+            "ownership_verified": true
+          },
+          {
+            "source_url": "https://job-boards.greenhouse.io/anthropic/jobs/4951814008",
+            "source_type": "greenhouse",
+            "confidence": "high",
+            "discovered_from": "https://job-boards.greenhouse.io/anthropic",
+            "portal_category": "general",
+            "ownership_verified": true
+          },
+          {
+            "source_url": "https://job-boards.greenhouse.io/anthropic/jobs/4952051008",
+            "source_type": "greenhouse",
+            "confidence": "high",
+            "discovered_from": "https://job-boards.greenhouse.io/anthropic",
+            "portal_category": "general",
+            "ownership_verified": true
+          },
+          {
+            "source_url": "https://job-boards.greenhouse.io/anthropic/jobs/5264619008",
+            "source_type": "greenhouse",
+            "confidence": "high",
+            "discovered_from": "https://job-boards.greenhouse.io/anthropic",
+            "portal_category": "general",
+            "ownership_verified": true
+          },
+          {
+            "source_url": "https://job-boards.greenhouse.io/anthropic/jobs/4631822008",
+            "source_type": "greenhouse",
+            "confidence": "high",
+            "discovered_from": "https://job-boards.greenhouse.io/anthropic",
+            "portal_category": "general",
+            "ownership_verified": true
+          },
+          {
+            "source_url": "https://job-boards.greenhouse.io/anthropic/jobs/5468947008",
+            "source_type": "greenhouse",
+            "confidence": "high",
+            "discovered_from": "https://job-boards.greenhouse.io/anthropic",
+            "portal_category": "general",
+            "ownership_verified": true
+          },
+          {
+            "source_url": "https://job-boards.greenhouse.io/anthropic/jobs/5506000008",
+            "source_type": "greenhouse",
+            "confidence": "high",
+            "discovered_from": "https://job-boards.greenhouse.io/anthropic",
+            "portal_category": "general",
+            "ownership_verified": true
+          },
+          {
+            "source_url": "https://job-boards.greenhouse.io/anthropic/jobs/5074217008",
+            "source_type": "greenhouse",
+            "confidence": "high",
+            "discovered_from": "https://job-boards.greenhouse.io/anthropic",
+            "portal_category": "general",
+            "ownership_verified": true
+          },
+          {
+            "source_url": "https://job-boards.greenhouse.io/anthropic/jobs/5503602008",
+            "source_type": "greenhouse",
+            "confidence": "high",
+            "discovered_from": "https://job-boards.greenhouse.io/anthropic",
+            "portal_category": "general",
+            "ownership_verified": true
+          },
+          {
+            "source_url": "https://job-boards.greenhouse.io/anthropic/jobs/5490492008",
+            "source_type": "greenhouse",
+            "confidence": "high",
+            "discovered_from": "https://job-boards.greenhouse.io/anthropic",
+            "portal_category": "general",
+            "ownership_verified": true
+          },
+          {
+            "source_url": "https://job-boards.greenhouse.io/anthropic/jobs/5467690008",
+            "source_type": "greenhouse",
+            "confidence": "high",
+            "discovered_from": "https://job-boards.greenhouse.io/anthropic",
+            "portal_category": "general",
+            "ownership_verified": true
+          }
+        ],
+        "rejected_sources": [],
+        "detected_unsupported_ats": []
+      },
+      {
+        "company_id": 12,
+        "name": "Cloudflare",
+        "base_url": "https://boards.greenhouse.io/cloudflare",
+        "existing_source_count": 1,
+        "open_jobs_baseline": 540,
+        "health_check": {
+          "status": "redirected",
+          "http_status": 200,
+          "redirect_detected": true,
+          "redirected_from": "https://boards.greenhouse.io/cloudflare",
+          "final_url": "https://www.cloudflare.com/careers/#open-roles",
+          "error": null
+        },
+        "redirect_detected": true,
+        "redirected_from": "https://boards.greenhouse.io/cloudflare",
+        "final_url": "https://www.cloudflare.com/careers/#open-roles",
+        "discovered": [
+          {
+            "source_url": "https://boards.greenhouse.io/cloudflare",
+            "source_type": "greenhouse",
+            "confidence": "high",
+            "discovered_from": "https://boards.greenhouse.io/cloudflare",
+            "portal_category": "general",
+            "ownership_verified": true
+          }
+        ],
+        "rejected_sources": [],
+        "detected_unsupported_ats": []
+      },
+      {
+        "company_id": 13,
+        "name": "MongoDB",
+        "base_url": "https://boards.greenhouse.io/mongodb",
+        "existing_source_count": 1,
+        "open_jobs_baseline": 455,
+        "health_check": {
+          "status": "redirected",
+          "http_status": 200,
+          "redirect_detected": true,
+          "redirected_from": "https://boards.greenhouse.io/mongodb",
+          "final_url": "https://www.mongodb.com/company/careers/teams",
+          "error": null
+        },
+        "redirect_detected": true,
+        "redirected_from": "https://boards.greenhouse.io/mongodb",
+        "final_url": "https://www.mongodb.com/company/careers/teams",
+        "discovered": [
+          {
+            "source_url": "https://boards.greenhouse.io/mongodb",
+            "source_type": "greenhouse",
+            "confidence": "high",
+            "discovered_from": "https://boards.greenhouse.io/mongodb",
+            "portal_category": "general",
+            "ownership_verified": true
+          }
+        ],
+        "rejected_sources": [],
+        "detected_unsupported_ats": []
+      },
+      {
+        "company_id": 27,
+        "name": "OpenAI",
+        "base_url": "https://jobs.ashbyhq.com/openai",
+        "existing_source_count": 1,
+        "open_jobs_baseline": 395,
+        "health_check": {
+          "status": "healthy",
+          "http_status": 200,
+          "redirect_detected": false,
+          "redirected_from": null,
+          "final_url": "https://jobs.ashbyhq.com/openai",
+          "error": null
+        },
+        "redirect_detected": false,
+        "redirected_from": null,
+        "final_url": null,
+        "discovered": [
+          {
+            "source_url": "https://jobs.ashbyhq.com/openai",
+            "source_type": "ashby",
+            "confidence": "high",
+            "discovered_from": "https://jobs.ashbyhq.com/openai",
+            "portal_category": "general",
+            "ownership_verified": true
+          }
+        ],
+        "rejected_sources": [],
+        "detected_unsupported_ats": []
+      },
+      {
+        "company_id": 1228,
+        "name": "CGI",
+        "base_url": "https://cgi.njoyn.com/corp/xweb/xweb.asp?clid=21001&page=joblisting",
+        "existing_source_count": 0,
+        "open_jobs_baseline": 0,
+        "health_check": {
+          "status": "redirected",
+          "http_status": 200,
+          "redirect_detected": true,
+          "redirected_from": "https://cgi.njoyn.com/corp/xweb/xweb.asp?clid=21001&page=joblisting",
+          "final_url": "https://validate.perfdrive.com/?ssa=49158e72-bfd4-48c4-bfc4-58f30a1721ee&ssb=90864275559&ssc=https%3A%2F%2Fcgi.njoyn.com%2Fcorp%2Fxweb%2Fxweb.asp%3Fclid%3D21001%26page%3Djoblisting&ssi=522c604d-dcvu-4f70-8001-f2c9cdc2924c&ssk=botmanager_support@radware.com&ssm=02477200657314822100147658339188&ssn=c70a950bd23a5efefbf3178ff1cd0bff511ed8acef3a-64ea-4e2d-8aef7e&sso=e88f26f1-810d521f355dc68dc388775dd1f0d8a9063fd1a319663690&ssp=62996120141798464334179847680248728&ssq=82134170071988499936500719999136792616621&ssr=NDkuMjA3LjE5NC4xODY=&sst=Mozilla/5.0%20(Windows%20NT%2010.0;%20Win64;%20x64)%20AppleWebKit/537.36%20(KHTML,%20like%20Gecko)%20Chrome/131.0.0.0%20Safari/537.36&ssu=&ssv=&ssw=&ssx=eyJyZCI6Im5qb3luLmNvbSIsIl9fdXptZiI6IjdmOTAwMGQ4YWNlZjNhLTY0ZWEtNGUyZC04NmYxLTgxMGQ1MjFmMzU1ZDEtMTc5ODQwMDcxOTM1NDAtMDA1ZGQ1OTM0MDQ0ZTBiZTQ5YjEwIiwidXpteCI6IjdmYzAwMGRjNzg1N2U3LWY3ODMtNGYwMS04MWI3LTQwODFlZTNmOTcwNzEtMTc5ODQwMDcxOTM1NDAtMDEzOGJhMDUzZTkxM2Y2NmY4YTEwIn0=",
+          "error": null
+        },
+        "redirect_detected": true,
+        "redirected_from": "https://cgi.njoyn.com/corp/xweb/xweb.asp?clid=21001&page=joblisting",
+        "final_url": "https://validate.perfdrive.com/?ssa=d637c9df-7ec5-43e7-a1ca-ca46bf18d0c2&ssb=53637233607&ssc=https%3A%2F%2Fcgi.njoyn.com%2Fcorp%2Fxweb%2Fxweb.asp%3Fclid%3D21001%26page%3Djoblisting&ssi=197945b6-dcvu-49f7-82f8-f8a1a18b5bb0&ssk=botmanager_support@radware.com&ssm=91407170885345385104098228501027&ssn=5c98ace79f32243226c627c4d9a170bfe2e90b6c0244-dc97-448b-932d3d&sso=3a543da4-02059f260a0cdef5c0a7facfb6190a896f37104369c234c3&ssp=89071680181798440524179841167348938&ssq=72515150071065511424600710985305925726440&ssr=NDkuMjA3LjE5NC4xODY=&sst=Mozilla/5.0%20(Windows%20NT%2010.0;%20Win64;%20x64)%20AppleWebKit/537.36%20(KHTML,%20like%20Gecko)%20Chrome/131.0.0.0%20Safari/537.36&ssu=&ssv=&ssw=&ssx=eyJyZCI6Im5qb3luLmNvbSIsIl9fdXptZiI6IjdmOTAwMDBiNmMwMjQ0LWRjOTctNDQ4Yi05ZGE0LTAyMDU5ZjI2MGEwYzEtMTc5ODQwMDcxMDYzODAtMDA1MThlYjVlOTE4NTIwNTkxMzEwIiwidXpteCI6IjdmYzAwMDU0ZmViOGY4LWQ1YTMtNGU0NC1hN2JlLTNkMzFiNGFjNjJjNzEtMTc5ODQwMDcxMDYzODAtMDEzMDkwMDk5ZGI0ZjQyYTgxODEwIn0=",
+        "discovered": [],
+        "rejected_sources": [],
+        "detected_unsupported_ats": []
+      },
+      {
+        "company_id": 39,
+        "name": "Berkshire Hathaway",
+        "base_url": "https://berkshirehathaway.com/careers",
+        "existing_source_count": 1,
+        "open_jobs_baseline": 0,
+        "health_check": {
+          "status": "http_error",
+          "http_status": 404,
+          "redirect_detected": false,
+          "redirected_from": null,
+          "final_url": "https://berkshirehathaway.com/careers",
+          "error": null
+        },
+        "redirect_detected": false,
+        "redirected_from": null,
+        "final_url": null,
+        "discovered": [],
+        "rejected_sources": [],
+        "detected_unsupported_ats": []
+      },
+      {
+        "company_id": 55,
+        "name": "Kroger",
+        "base_url": "https://thekrogerco.com/careers",
+        "existing_source_count": 1,
+        "open_jobs_baseline": 0,
+        "health_check": {
+          "status": "redirected",
+          "http_status": 200,
+          "redirect_detected": true,
+          "redirected_from": "https://thekrogerco.com/careers",
+          "final_url": "https://www.krogerfamilycareers.com/en/sites/CX_2001",
+          "error": null
+        },
+        "redirect_detected": true,
+        "redirected_from": "https://thekrogerco.com/careers",
+        "final_url": "https://www.krogerfamilycareers.com/en/sites/CX_2001",
+        "discovered": [],
+        "rejected_sources": [],
+        "detected_unsupported_ats": []
+      },
+      {
+        "company_id": 66,
+        "name": "Microsoft",
+        "base_url": "https://microsoft.com/careers",
+        "existing_source_count": 1,
+        "open_jobs_baseline": 0,
+        "health_check": {
+          "status": "redirected",
+          "http_status": 200,
+          "redirect_detected": true,
+          "redirected_from": "https://microsoft.com/careers",
+          "final_url": "https://www.bing.com?ref=aka&shorturl=9849952",
+          "error": null
+        },
+        "redirect_detected": true,
+        "redirected_from": "https://microsoft.com/careers",
+        "final_url": "https://www.bing.com?ref=aka&shorturl=9849952",
+        "discovered": [],
+        "rejected_sources": [],
+        "detected_unsupported_ats": []
+      },
+      {
+        "company_id": 77,
+        "name": "Comcast",
+        "base_url": "https://comcastcorporation.com/careers",
+        "existing_source_count": 1,
+        "open_jobs_baseline": 0,
+        "health_check": {
+          "status": "redirected",
+          "http_status": 200,
+          "redirect_detected": true,
+          "redirected_from": "https://comcastcorporation.com/careers",
+          "final_url": "https://corporate.comcast.com",
+          "error": null
+        },
+        "redirect_detected": true,
+        "redirected_from": "https://comcastcorporation.com/careers",
+        "final_url": "https://corporate.comcast.com",
+        "discovered": [],
+        "rejected_sources": [],
+        "detected_unsupported_ats": []
+      },
+      {
+        "company_id": 81,
+        "name": "UPS",
+        "base_url": "https://ups.com/careers",
+        "existing_source_count": 1,
+        "open_jobs_baseline": 0,
+        "health_check": {
+          "status": "redirected",
+          "http_status": 200,
+          "redirect_detected": true,
+          "redirected_from": "https://ups.com/careers",
+          "final_url": "https://www.ups.com/careers",
+          "error": null
+        },
+        "redirect_detected": true,
+        "redirected_from": "https://ups.com/careers",
+        "final_url": "https://www.ups.com/careers",
+        "discovered": [],
+        "rejected_sources": [],
+        "detected_unsupported_ats": []
+      },
+      {
+        "company_id": 106,
+        "name": "Best Buy",
+        "base_url": "https://bestbuy.com/careers",
+        "existing_source_count": 1,
+        "open_jobs_baseline": 0,
+        "health_check": {
+          "status": "unreachable",
+          "http_status": null,
+          "redirect_detected": false,
+          "redirected_from": null,
+          "final_url": null,
+          "error": "ReadTimeout: "
+        },
+        "redirect_detected": false,
+        "redirected_from": null,
+        "final_url": null,
+        "discovered": [],
+        "rejected_sources": [],
+        "detected_unsupported_ats": []
+      },
+      {
+        "company_id": 128,
+        "name": "Massachusetts Mutual Life Insurance",
+        "base_url": "https://massmutual.com/careers",
+        "existing_source_count": 1,
+        "open_jobs_baseline": 0,
+        "health_check": {
+          "status": "waf_blocked",
+          "http_status": 403,
+          "redirect_detected": true,
+          "redirected_from": "https://massmutual.com/careers",
+          "final_url": "https://www.massmutual.com/careers",
+          "error": null
+        },
+        "redirect_detected": true,
+        "redirected_from": "https://massmutual.com/careers",
+        "final_url": "https://www.massmutual.com/careers",
+        "discovered": [],
+        "rejected_sources": [
+          {
+            "source_url": "https://www.linkedin.com/company/massmutual-financial-group",
+            "source_type": "unrelated_board",
+            "discovered_from": "https://careers.massmutual.com",
+            "reason": "unrelated_job_board:linkedin.com"
+          }
+        ],
+        "detected_unsupported_ats": []
+      },
+      {
+        "company_id": 149,
+        "name": "Occidental Petroleum",
+        "base_url": "https://oxy.com/careers",
+        "existing_source_count": 1,
+        "open_jobs_baseline": 0,
+        "health_check": {
+          "status": "redirected",
+          "http_status": 200,
+          "redirect_detected": true,
+          "redirected_from": "https://oxy.com/careers",
+          "final_url": "https://www.oxy.com",
+          "error": null
+        },
+        "redirect_detected": true,
+        "redirected_from": "https://oxy.com/careers",
+        "final_url": "https://www.oxy.com",
+        "discovered": [
+          {
+            "source_url": "https://oxy.wd5.myworkdayjobs.com/Corporate",
+            "source_type": "workday",
+            "confidence": "high",
+            "discovered_from": "https://www.oxy.com/careers",
+            "portal_category": "general",
+            "ownership_verified": true
+          },
+          {
+            "source_url": "https://oxy.wd5.myworkdayjobs.com/UniversityRelations",
+            "source_type": "workday",
+            "confidence": "high",
+            "discovered_from": "https://www.oxy.com/careers",
+            "portal_category": "graduate_internship",
+            "ownership_verified": true
+          }
+        ],
+        "rejected_sources": [
+          {
+            "source_url": "https://www.linkedin.com/company/oxy/",
+            "source_type": "unrelated_board",
+            "discovered_from": "https://www.oxy.com/careers",
+            "reason": "unrelated_job_board:linkedin.com"
+          }
+        ],
+        "detected_unsupported_ats": []
+      },
+      {
+        "company_id": 203,
+        "name": "Altria Group",
+        "base_url": "https://altria.com/careers",
+        "existing_source_count": 1,
+        "open_jobs_baseline": 0,
+        "health_check": {
+          "status": "unreachable",
+          "http_status": null,
+          "redirect_detected": false,
+          "redirected_from": null,
+          "final_url": null,
+          "error": "ConnectTimeout: "
+        },
+        "redirect_detected": false,
+        "redirected_from": null,
+        "final_url": null,
+        "discovered": [],
+        "rejected_sources": [
+          {
+            "source_url": "https://www.linkedin.com/company/altria",
+            "source_type": "unrelated_board",
+            "discovered_from": "https://careers.altria.com",
+            "reason": "unrelated_job_board:linkedin.com"
+          }
+        ],
+        "detected_unsupported_ats": []
+      },
+      {
+        "company_id": 214,
+        "name": "Global Partners",
+        "base_url": "https://globalp.com/careers",
+        "existing_source_count": 1,
+        "open_jobs_baseline": 0,
+        "health_check": {
+          "status": "waf_blocked",
+          "http_status": 403,
+          "redirect_detected": false,
+          "redirected_from": null,
+          "final_url": "https://globalp.com/careers",
+          "error": null
+        },
+        "redirect_detected": false,
+        "redirected_from": null,
+        "final_url": null,
+        "discovered": [
+          {
+            "source_url": "https://global.wd1.myworkdayjobs.com/globalpartnerscareers",
+            "source_type": "workday",
+            "confidence": "high",
+            "discovered_from": "https://careers.globalp.com",
+            "portal_category": "general",
+            "ownership_verified": true
+          }
+        ],
+        "rejected_sources": [
+          {
+            "source_url": "https://www.linkedin.com/company/global-companies-llc/",
+            "source_type": "unrelated_board",
+            "discovered_from": "https://careers.globalp.com",
+            "reason": "unrelated_job_board:linkedin.com"
+          }
+        ],
+        "detected_unsupported_ats": []
+      },
+      {
+        "company_id": 228,
+        "name": "Office Depot",
+        "base_url": "https://careers.smartrecruiters.com/officedepot",
+        "existing_source_count": 1,
+        "open_jobs_baseline": 0,
+        "health_check": {
+          "status": "healthy",
+          "http_status": 200,
+          "redirect_detected": false,
+          "redirected_from": null,
+          "final_url": "https://careers.smartrecruiters.com/officedepot",
+          "error": null
+        },
+        "redirect_detected": false,
+        "redirected_from": null,
+        "final_url": null,
+        "discovered": [
+          {
+            "source_url": "https://careers.smartrecruiters.com/officedepot",
+            "source_type": "smartrecruiters",
+            "confidence": "high",
+            "discovered_from": "https://careers.smartrecruiters.com/officedepot",
+            "portal_category": "general",
+            "ownership_verified": true
+          },
+          {
+            "source_url": "https://jobs.smartrecruiters.com/officedepot",
+            "source_type": "smartrecruiters",
+            "confidence": "high",
+            "discovered_from": "https://careers.smartrecruiters.com/officedepot",
+            "portal_category": "general",
+            "ownership_verified": true
+          },
+          {
+            "source_url": "https://careers.smartrecruiters.com/OfficeDepot",
+            "source_type": "smartrecruiters",
+            "confidence": "high",
+            "discovered_from": "https://careers.smartrecruiters.com/officedepot",
+            "portal_category": "general",
+            "ownership_verified": true
+          },
+          {
+            "source_url": "https://careers.smartrecruiters.com/officedepot?oga=true",
+            "source_type": "smartrecruiters",
+            "confidence": "high",
+            "discovered_from": "https://careers.smartrecruiters.com/officedepot",
+            "portal_category": "general",
+            "ownership_verified": true
+          },
+          {
+            "source_url": "https://jobs.smartrecruiters.com/officedepot/84989332-part-time-sales-consultants",
+            "source_type": "smartrecruiters",
+            "confidence": "high",
+            "discovered_from": "https://careers.smartrecruiters.com/officedepot",
+            "portal_category": "general",
+            "ownership_verified": true
+          },
+          {
+            "source_url": "https://jobs.smartrecruiters.com/officedepot/78970441-assistant-store-manager-officemax",
+            "source_type": "smartrecruiters",
+            "confidence": "high",
+            "discovered_from": "https://careers.smartrecruiters.com/officedepot",
+            "portal_category": "general",
+            "ownership_verified": true
+          },
+          {
+            "source_url": "https://jobs.smartrecruiters.com/officedepot/85444082-assistant-store-manager",
+            "source_type": "smartrecruiters",
+            "confidence": "high",
+            "discovered_from": "https://careers.smartrecruiters.com/officedepot",
+            "portal_category": "general",
+            "ownership_verified": true
+          },
+          {
+            "source_url": "https://jobs.smartrecruiters.com/officedepot/84754527-supervisor-copy-print-department",
+            "source_type": "smartrecruiters",
+            "confidence": "high",
+            "discovered_from": "https://careers.smartrecruiters.com/officedepot",
+            "portal_category": "general",
+            "ownership_verified": true
+          },
+          {
+            "source_url": "https://jobs.smartrecruiters.com/officedepot/78965772-part-time-sales-consultant",
+            "source_type": "smartrecruiters",
+            "confidence": "high",
+            "discovered_from": "https://careers.smartrecruiters.com/officedepot",
+            "portal_category": "general",
+            "ownership_verified": true
+          },
+          {
+            "source_url": "https://jobs.smartrecruiters.com/officedepot/84754982-part-time-temporary-sales-consultants",
+            "source_type": "smartrecruiters",
+            "confidence": "high",
+            "discovered_from": "https://careers.smartrecruiters.com/officedepot",
+            "portal_category": "general",
+            "ownership_verified": true
+          },
+          {
+            "source_url": "https://jobs.smartrecruiters.com/officedepot/75170843-human-resources-business-partner",
+            "source_type": "smartrecruiters",
+            "confidence": "high",
+            "discovered_from": "https://careers.smartrecruiters.com/officedepot",
+            "portal_category": "general",
+            "ownership_verified": true
+          },
+          {
+            "source_url": "https://www.smartrecruiters.com/?utm_source=referral&utm_medium=careerwebsitepage&utm_campaign=careerwebsite&utm_content=none&km_partner=none&km_adgroup=none&utm_term=none&km_matchtype=none",
+            "source_type": "smartrecruiters",
+            "confidence": "high",
+            "discovered_from": "https://careers.smartrecruiters.com/officedepot",
+            "portal_category": "general",
+            "ownership_verified": true
+          }
+        ],
+        "rejected_sources": [],
+        "detected_unsupported_ats": []
+      },
+      {
+        "company_id": 231,
+        "name": "Monsanto",
+        "base_url": "https://monsanto.com/careers",
+        "existing_source_count": 1,
+        "open_jobs_baseline": 0,
+        "health_check": {
+          "status": "unreachable",
+          "http_status": null,
+          "redirect_detected": false,
+          "redirected_from": null,
+          "final_url": null,
+          "error": "ConnectTimeout: "
+        },
+        "redirect_detected": false,
+        "redirected_from": null,
+        "final_url": null,
+        "discovered": [],
+        "rejected_sources": [
+          {
+            "source_url": "https://bayer.wd103.myworkdayjobs.com/Bayer_External_Career_Site",
+            "source_type": "workday",
+            "discovered_from": "https://jobs.bayer.com/",
+            "reason": "ats_tenant_ownership_mismatch:bayer"
+          },
+          {
+            "source_url": "https://bayer.wd103.myworkdayjobs.com/en-US/Bayer_External_Career_Site/introduceYourself",
+            "source_type": "workday",
+            "discovered_from": "https://jobs.bayer.com/",
+            "reason": "ats_tenant_ownership_mismatch:bayer"
+          },
+          {
+            "source_url": "https://bayer6.impl-wd103.myworkdayjobs.com/en-US/Bayer_External_Career_Site/introduceYourself",
+            "source_type": "workday",
+            "discovered_from": "https://jobs.bayer.com/",
+            "reason": "ats_tenant_ownership_mismatch:bayer6"
+          }
+        ],
+        "detected_unsupported_ats": []
+      },
+      {
+        "company_id": 233,
+        "name": "Genuine Parts",
+        "base_url": "https://genpt.com/careers",
+        "existing_source_count": 1,
+        "open_jobs_baseline": 0,
+        "health_check": {
+          "status": "unreachable",
+          "http_status": null,
+          "redirect_detected": false,
+          "redirected_from": null,
+          "final_url": null,
+          "error": "ConnectError: All connection attempts failed"
+        },
+        "redirect_detected": false,
+        "redirected_from": null,
+        "final_url": null,
+        "discovered": [],
+        "rejected_sources": [
+          {
+            "source_url": "https://www.linkedin.com/company/genuine-parts-company/",
+            "source_type": "unrelated_board",
+            "discovered_from": "https://jobs.genpt.com",
+            "reason": "unrelated_job_board:linkedin.com"
+          }
+        ],
+        "detected_unsupported_ats": []
+      },
+      {
+        "company_id": 258,
+        "name": "Nordstrom",
+        "base_url": "https://nordstrom.com/careers",
+        "existing_source_count": 1,
+        "open_jobs_baseline": 0,
+        "health_check": {
+          "status": "http_error",
+          "http_status": 404,
+          "redirect_detected": true,
+          "redirected_from": "https://nordstrom.com/careers",
+          "final_url": "https://www.nordstrom.com/careers",
+          "error": null
+        },
+        "redirect_detected": true,
+        "redirected_from": "https://nordstrom.com/careers",
+        "final_url": "https://www.nordstrom.com/careers",
+        "discovered": [
+          {
+            "source_url": "https://nordstrom.wd501.myworkdayjobs.com/nordstrom_careers",
+            "source_type": "workday",
+            "confidence": "high",
+            "discovered_from": "https://careers.nordstrom.com",
+            "portal_category": "general",
+            "ownership_verified": true
+          }
+        ],
+        "rejected_sources": [
+          {
+            "source_url": "https://www.indeed.com/cmp/Nordstrom",
+            "source_type": "unrelated_board",
+            "discovered_from": "https://careers.nordstrom.com",
+            "reason": "unrelated_job_board:indeed.com"
+          },
+          {
+            "source_url": "https://www.glassdoor.com/Overview/Working-at-Nordstrom-EI_IE1704.11,20.htm",
+            "source_type": "unrelated_board",
+            "discovered_from": "https://careers.nordstrom.com",
+            "reason": "unrelated_job_board:glassdoor.com"
+          },
+          {
+            "source_url": "https://www.linkedin.com/company/3379?trk=tyah&trkInfo=tarId%3A1414104050635%2Ctas%3Anordstrom%20%2Cidx%3A2-1-4",
+            "source_type": "unrelated_board",
+            "discovered_from": "https://careers.nordstrom.com",
+            "reason": "unrelated_job_board:linkedin.com"
+          }
+        ],
+        "detected_unsupported_ats": []
+      },
+      {
+        "company_id": 264,
+        "name": "Parker-Hannifin",
+        "base_url": "https://jobs.ashbyhq.com/parker",
+        "existing_source_count": 1,
+        "open_jobs_baseline": 0,
+        "health_check": {
+          "status": "healthy",
+          "http_status": 200,
+          "redirect_detected": false,
+          "redirected_from": null,
+          "final_url": "https://jobs.ashbyhq.com/parker",
+          "error": null
+        },
+        "redirect_detected": false,
+        "redirected_from": null,
+        "final_url": null,
+        "discovered": [
+          {
+            "source_url": "https://jobs.ashbyhq.com/parker",
+            "source_type": "ashby",
+            "confidence": "high",
+            "discovered_from": "https://jobs.ashbyhq.com/parker",
+            "portal_category": "general",
+            "ownership_verified": true
+          }
+        ],
+        "rejected_sources": [],
+        "detected_unsupported_ats": []
+      },
+      {
+        "company_id": 266,
+        "name": "CarMax",
+        "base_url": "https://carmax.com/careers",
+        "existing_source_count": 1,
+        "open_jobs_baseline": 0,
+        "health_check": {
+          "status": "waf_blocked",
+          "http_status": 403,
+          "redirect_detected": false,
+          "redirected_from": null,
+          "final_url": "https://carmax.com/careers",
+          "error": null
+        },
+        "redirect_detected": false,
+        "redirected_from": null,
+        "final_url": null,
+        "discovered": [
+          {
+            "source_url": "https://carmax.wd1.myworkdayjobs.com/External",
+            "source_type": "workday",
+            "confidence": "high",
+            "discovered_from": "https://careers.carmax.com",
+            "portal_category": "general",
+            "ownership_verified": true
+          },
+          {
+            "source_url": "https://carmax.wd1.myworkdayjobs.com/External/login",
+            "source_type": "workday",
+            "confidence": "high",
+            "discovered_from": "https://careers.carmax.com",
+            "portal_category": "general",
+            "ownership_verified": true
+          }
+        ],
+        "rejected_sources": [
+          {
+            "source_url": "https://www.linkedin.com/company/carmax/",
+            "source_type": "unrelated_board",
+            "discovered_from": "https://careers.carmax.com",
+            "reason": "unrelated_job_board:linkedin.com"
+          }
+        ],
+        "detected_unsupported_ats": []
+      },
+      {
+        "company_id": 271,
+        "name": "Oneok",
+        "base_url": "https://oneok.com/careers",
+        "existing_source_count": 1,
+        "open_jobs_baseline": 0,
+        "health_check": {
+          "status": "redirected",
+          "http_status": 200,
+          "redirect_detected": true,
+          "redirected_from": "https://oneok.com/careers",
+          "final_url": "https://www.oneok.com/careers",
+          "error": null
+        },
+        "redirect_detected": true,
+        "redirected_from": "https://oneok.com/careers",
+        "final_url": "https://www.oneok.com/careers",
+        "discovered": [
+          {
+            "source_url": "https://oneok.wd1.myworkdayjobs.com/ONEOK",
+            "source_type": "workday",
+            "confidence": "high",
+            "discovered_from": "https://www.oneok.com/careers",
+            "portal_category": "general",
+            "ownership_verified": true
+          }
+        ],
+        "rejected_sources": [
+          {
+            "source_url": "https://www.linkedin.com/company/oneok/",
+            "source_type": "unrelated_board",
+            "discovered_from": "https://www.oneok.com/careers",
+            "reason": "unrelated_job_board:linkedin.com"
+          }
+        ],
+        "detected_unsupported_ats": []
+      },
+      {
+        "company_id": 379,
+        "name": "Dover",
+        "base_url": "https://dovercorporation.com/careers",
+        "existing_source_count": 1,
+        "open_jobs_baseline": 0,
+        "health_check": {
+          "status": "waf_blocked",
+          "http_status": 403,
+          "redirect_detected": false,
+          "redirected_from": null,
+          "final_url": "https://dovercorporation.com/careers",
+          "error": null
+        },
+        "redirect_detected": false,
+        "redirected_from": null,
+        "final_url": null,
+        "discovered": [
+          {
+            "source_url": "https://dover.wd103.myworkdayjobs.com/Dover",
+            "source_type": "workday",
+            "confidence": "high",
+            "discovered_from": "https://careers.dovercorporation.com",
+            "portal_category": "general",
+            "ownership_verified": true
+          }
+        ],
+        "rejected_sources": [],
+        "detected_unsupported_ats": []
+      },
+      {
+        "company_id": 422,
+        "name": "Agilent Technologies",
+        "base_url": "https://agilent.com/careers",
+        "existing_source_count": 1,
+        "open_jobs_baseline": 0,
+        "health_check": {
+          "status": "waf_blocked",
+          "http_status": 403,
+          "redirect_detected": true,
+          "redirected_from": "https://agilent.com/careers",
+          "final_url": "https://www.agilent.com/careers",
+          "error": null
+        },
+        "redirect_detected": true,
+        "redirected_from": "https://agilent.com/careers",
+        "final_url": "https://www.agilent.com/careers",
+        "discovered": [
+          {
+            "source_url": "https://agilent.wd5.myworkdayjobs.com/Agilent_Student_Careers",
+            "source_type": "workday",
+            "confidence": "high",
+            "discovered_from": "https://careers.agilent.com",
+            "portal_category": "graduate_internship",
+            "ownership_verified": true
+          },
+          {
+            "source_url": "https://agilent.wd5.myworkdayjobs.com/Agilent_Careers",
+            "source_type": "workday",
+            "confidence": "high",
+            "discovered_from": "https://careers.agilent.com",
+            "portal_category": "general",
+            "ownership_verified": true
+          }
+        ],
+        "rejected_sources": [
+          {
+            "source_url": "https://www.linkedin.com/company/1526",
+            "source_type": "unrelated_board",
+            "discovered_from": "https://careers.agilent.com",
+            "reason": "unrelated_job_board:linkedin.com"
+          },
+          {
+            "source_url": "https://www.glassdoor.com/Overview/Working-at-Agilent-Technologies-EI_IE9711.11,31.htm",
+            "source_type": "unrelated_board",
+            "discovered_from": "https://careers.agilent.com",
+            "reason": "unrelated_job_board:glassdoor.com"
+          }
+        ],
+        "detected_unsupported_ats": []
+      },
+      {
+        "company_id": 455,
+        "name": "Fidelity National Information Services",
+        "base_url": "https://fisglobal.com/careers",
+        "existing_source_count": 1,
+        "open_jobs_baseline": 0,
+        "health_check": {
+          "status": "unreachable",
+          "http_status": null,
+          "redirect_detected": false,
+          "redirected_from": null,
+          "final_url": null,
+          "error": "ReadTimeout: "
+        },
+        "redirect_detected": false,
+        "redirected_from": null,
+        "final_url": null,
+        "discovered": [
+          {
+            "source_url": "https://fis.wd5.myworkdayjobs.com/en-US/SearchJobs/introduceYourself",
+            "source_type": "workday",
+            "confidence": "high",
+            "discovered_from": "https://careers.fisglobal.com/us/en",
+            "portal_category": "general",
+            "ownership_verified": true
+          },
+          {
+            "source_url": "https://fis.wd5.myworkdayjobs.com/en-US/SearchJobs/login",
+            "source_type": "workday",
+            "confidence": "high",
+            "discovered_from": "https://careers.fisglobal.com/us/en",
+            "portal_category": "general",
+            "ownership_verified": true
+          }
+        ],
+        "rejected_sources": [
+          {
+            "source_url": "https://cdn.phenompeople.com",
+            "source_type": "phenom",
+            "discovered_from": "https://careers.fisglobal.com/us/en",
+            "reason": "ats_tenant_ownership_mismatch:cdn"
+          },
+          {
+            "source_url": "https://assets.phenompeople.com",
+            "source_type": "phenom",
+            "discovered_from": "https://careers.fisglobal.com/us/en",
+            "reason": "ats_tenant_ownership_mismatch:assets"
+          },
+          {
+            "source_url": "https://cdn.phenompeople.com/CareerConnectResources/FIGLUS/images/3898134_careers-site-heros26-1753801963464.jpg",
+            "source_type": "phenom",
+            "discovered_from": "https://careers.fisglobal.com/us/en",
+            "reason": "ats_tenant_ownership_mismatch:cdn"
+          },
+          {
+            "source_url": "https://cdn.phenompeople.com/CareerConnectResources/FIGLUS/tenantcss/page/en_us/external/desktop/page10/main-critical-css-1758792712267.css",
+            "source_type": "phenom",
+            "discovered_from": "https://careers.fisglobal.com/us/en",
+            "reason": "ats_tenant_ownership_mismatch:cdn"
+          },
+          {
+            "source_url": "https://cdn.phenompeople.com/CareerConnectResources/globalstyles/globalstyles-1741763633359.css",
+            "source_type": "phenom",
+            "discovered_from": "https://careers.fisglobal.com/us/en",
+            "reason": "ats_tenant_ownership_mismatch:cdn"
+          },
+          {
+            "source_url": "https://cdn.phenompeople.com/CareerConnectResources/FIGLUS/tenantcss/main-1742581443396.css",
+            "source_type": "phenom",
+            "discovered_from": "https://careers.fisglobal.com/us/en",
+            "reason": "ats_tenant_ownership_mismatch:cdn"
+          },
+          {
+            "source_url": "https://cdn.phenompeople.com/CareerConnectResources/FIGLUS/tenantcss/color-css-1739807759239.css",
+            "source_type": "phenom",
+            "discovered_from": "https://careers.fisglobal.com/us/en",
+            "reason": "ats_tenant_ownership_mismatch:cdn"
+          },
+          {
+            "source_url": "https://cdn.phenompeople.com/CareerConnectResources/FIGLUS/social/1200-630-1567684761735.png",
+            "source_type": "phenom",
+            "discovered_from": "https://careers.fisglobal.com/us/en",
+            "reason": "ats_tenant_ownership_mismatch:cdn"
+          },
+          {
+            "source_url": "https://cdn.phenompeople.com/CareerConnectResources/FIGLUS/social/1200-630-1567684716707.png",
+            "source_type": "phenom",
+            "discovered_from": "https://careers.fisglobal.com/us/en",
+            "reason": "ats_tenant_ownership_mismatch:cdn"
+          },
+          {
+            "source_url": "https://cdn.phenompeople.com/CareerConnectResources/FIGLUS/en_us/desktop/assets/images/favicon.ico?v=1729691308065",
+            "source_type": "phenom",
+            "discovered_from": "https://careers.fisglobal.com/us/en",
+            "reason": "ats_tenant_ownership_mismatch:cdn"
+          },
+          {
+            "source_url": "https://cdn.phenompeople.com/CareerConnectResources/FIGLUS/en_us/desktop/assets/images/h/apple-touch-icon.png",
+            "source_type": "phenom",
+            "discovered_from": "https://careers.fisglobal.com/us/en",
+            "reason": "ats_tenant_ownership_mismatch:cdn"
+          },
+          {
+            "source_url": "https://cdn.phenompeople.com/CareerConnectResources/FIGLUS/en_us/desktop/assets/images/m/apple-touch-icon.png",
+            "source_type": "phenom",
+            "discovered_from": "https://careers.fisglobal.com/us/en",
+            "reason": "ats_tenant_ownership_mismatch:cdn"
+          },
+          {
+            "source_url": "https://cdn.phenompeople.com/CareerConnectResources/FIGLUS/en_us/desktop/assets/images/l/apple-touch-icon-precomposed.png",
+            "source_type": "phenom",
+            "discovered_from": "https://careers.fisglobal.com/us/en",
+            "reason": "ats_tenant_ownership_mismatch:cdn"
+          },
+          {
+            "source_url": "https://cdn.phenompeople.com/CareerConnectResources/FIGLUS/en_us/desktop/assets/images/l/apple-touch-icon.png",
+            "source_type": "phenom",
+            "discovered_from": "https://careers.fisglobal.com/us/en",
+            "reason": "ats_tenant_ownership_mismatch:cdn"
+          },
+          {
+            "source_url": "https://cdn.phenompeople.com/CareerConnectResources/FIGLUS/en_us/desktop/assets/images/l/splash.png",
+            "source_type": "phenom",
+            "discovered_from": "https://careers.fisglobal.com/us/en",
+            "reason": "ats_tenant_ownership_mismatch:cdn"
+          },
+          {
+            "source_url": "https://cdn.phenompeople.com/CareerConnectResources",
+            "source_type": "phenom",
+            "discovered_from": "https://careers.fisglobal.com/us/en",
+            "reason": "ats_tenant_ownership_mismatch:cdn"
+          },
+          {
+            "source_url": "https://cdn.phenompeople.com/CareerConnectResources/pcs/common/1776358841827-classForCms.js",
+            "source_type": "phenom",
+            "discovered_from": "https://careers.fisglobal.com/us/en",
+            "reason": "ats_tenant_ownership_mismatch:cdn"
+          },
+          {
+            "source_url": "https://cdn.phenompeople.com/CareerConnectResources/common/video-platform/js/vs-master-theme-1744368002549.css",
+            "source_type": "phenom",
+            "discovered_from": "https://careers.fisglobal.com/us/en",
+            "reason": "ats_tenant_ownership_mismatch:cdn"
+          },
+          {
+            "source_url": "https://cdn.phenompeople.com/CareerConnectResources/hvh/aeBootstrapper1.js",
+            "source_type": "phenom",
+            "discovered_from": "https://careers.fisglobal.com/us/en",
+            "reason": "ats_tenant_ownership_mismatch:cdn"
+          },
+          {
+            "source_url": "https://cdn.phenompeople.com/CareerConnectResources/st/common/video-platform/js/onboarding-theme-1785864945931.css",
+            "source_type": "phenom",
+            "discovered_from": "https://careers.fisglobal.com/us/en",
+            "reason": "ats_tenant_ownership_mismatch:cdn"
+          },
+          {
+            "source_url": "https://pp-cdn.phenompeople.com/CareerConnectResources/st/common/video-platform/js/form-renderer.css",
+            "source_type": "phenom",
+            "discovered_from": "https://careers.fisglobal.com/us/en",
+            "reason": "ats_tenant_ownership_mismatch:pp-cdn"
+          },
+          {
+            "source_url": "https://cdn.phenompeople.com/CareerConnectResources/prod/pcs/common/ot-priv-pol-3.0.js",
+            "source_type": "phenom",
+            "discovered_from": "https://careers.fisglobal.com/us/en",
+            "reason": "ats_tenant_ownership_mismatch:cdn"
+          },
+          {
+            "source_url": "https://pp-cdn.phenompeople.com/CareerConnectResources/st/common/video-platform/js/ph-vs-global-styles-v1.css",
+            "source_type": "phenom",
+            "discovered_from": "https://careers.fisglobal.com/us/en",
+            "reason": "ats_tenant_ownership_mismatch:pp-cdn"
+          },
+          {
+            "source_url": "https://content-us.phenompeople.com",
+            "source_type": "phenom",
+            "discovered_from": "https://careers.fisglobal.com/us/en",
+            "reason": "ats_tenant_ownership_mismatch:content-us"
+          },
+          {
+            "source_url": "https://cdn-prod-static.phenompeople.com/CareerConnectResources/COMMON/js/applyStudioBundles/uex/V1/apply-utils.umd.min.js",
+            "source_type": "phenom",
+            "discovered_from": "https://careers.fisglobal.com/us/en",
+            "reason": "ats_tenant_ownership_mismatch:cdn-prod-static"
+          },
+          {
+            "source_url": "https://cdn.phenompeople.com/CareerConnectResources/pcs/common/1792061680342-workflow-orchestrator.js",
+            "source_type": "phenom",
+            "discovered_from": "https://careers.fisglobal.com/us/en",
+            "reason": "ats_tenant_ownership_mismatch:cdn"
+          },
+          {
+            "source_url": "https://assets.phenompeople.com/CareerConnectResources/common/assets/images/gray.png",
+            "source_type": "phenom",
+            "discovered_from": "https://careers.fisglobal.com/us/en",
+            "reason": "ats_tenant_ownership_mismatch:assets"
+          },
+          {
+            "source_url": "https://cdn.phenompeople.com/CareerConnectResources/pcs/common/1796720718759-workflow-orchestrator.css",
+            "source_type": "phenom",
+            "discovered_from": "https://careers.fisglobal.com/us/en",
+            "reason": "ats_tenant_ownership_mismatch:cdn"
+          },
+          {
+            "source_url": "https://content-us.phenompeople.com/api/content-delivery/caasContentV1",
+            "source_type": "phenom",
+            "discovered_from": "https://careers.fisglobal.com/us/en",
+            "reason": "ats_tenant_ownership_mismatch:content-us"
+          },
+          {
+            "source_url": "https://cdn.phenompeople.com/CareerConnectResources/pcs/common/phw-px-hadlr-1759419021369.js",
+            "source_type": "phenom",
+            "discovered_from": "https://careers.fisglobal.com/us/en",
+            "reason": "ats_tenant_ownership_mismatch:cdn"
+          },
+          {
+            "source_url": "https://pp-cdn.phenompeople.com",
+            "source_type": "phenom",
+            "discovered_from": "https://careers.fisglobal.com/us/en",
+            "reason": "ats_tenant_ownership_mismatch:pp-cdn"
+          },
+          {
+            "source_url": "https://cdn.phenompeople.com/CareerConnectResources/pcs/common/1755880496065-ph-px-hadlr-1.0.js",
+            "source_type": "phenom",
+            "discovered_from": "https://careers.fisglobal.com/us/en",
+            "reason": "ats_tenant_ownership_mismatch:cdn"
+          },
+          {
+            "source_url": "https://cdn.phenompeople.com/CareerConnectResources/pcs/common/1744722002080-ph-px-hadlr.js",
+            "source_type": "phenom",
+            "discovered_from": "https://careers.fisglobal.com/us/en",
+            "reason": "ats_tenant_ownership_mismatch:cdn"
+          },
+          {
+            "source_url": "https://pp-cdn.phenompeople.com/CareerConnectResources/prod/common/js/caas-platform/widgets/pcs-card-v1/pcs-card-v1-1620286894383.js",
+            "source_type": "phenom",
+            "discovered_from": "https://careers.fisglobal.com/us/en",
+            "reason": "ats_tenant_ownership_mismatch:pp-cdn"
+          },
+          {
+            "source_url": "https://pp-cdn.phenompeople.com/CareerConnectResources/pp/common/js/caas-platform/widgets/pcs-blog-list-overview-v1/pcs-blog-list-overview-v1-1694708553477.js",
+            "source_type": "phenom",
+            "discovered_from": "https://careers.fisglobal.com/us/en",
+            "reason": "ats_tenant_ownership_mismatch:pp-cdn"
+          },
+          {
+            "source_url": "https://pp-cdn.phenompeople.com/CareerConnectResources/pp/common/js/caas-platform/widgets/pcs-component-v1/pcs-component-v1-1617346843242.js",
+            "source_type": "phenom",
+            "discovered_from": "https://careers.fisglobal.com/us/en",
+            "reason": "ats_tenant_ownership_mismatch:pp-cdn"
+          },
+          {
+            "source_url": "https://cdn.phenompeople.com/CareerConnectResources/common/js/vendor/bluebird.min-1.0.js",
+            "source_type": "phenom",
+            "discovered_from": "https://careers.fisglobal.com/us/en",
+            "reason": "ats_tenant_ownership_mismatch:cdn"
+          },
+          {
+            "source_url": "https://cdn.phenompeople.com/CareerConnectResources/common/js/vendor/ph-basic-4.32.js",
+            "source_type": "phenom",
+            "discovered_from": "https://careers.fisglobal.com/us/en",
+            "reason": "ats_tenant_ownership_mismatch:cdn"
+          },
+          {
+            "source_url": "https://cdn.phenompeople.com/CareerConnectResources/common/js/vendor/require-4.1.js",
+            "source_type": "phenom",
+            "discovered_from": "https://careers.fisglobal.com/us/en",
+            "reason": "ats_tenant_ownership_mismatch:cdn"
+          },
+          {
+            "source_url": "https://cdn.phenompeople.com/CareerConnectResources/common/js/vendor/vendor-bundle-part1-4.1.js",
+            "source_type": "phenom",
+            "discovered_from": "https://careers.fisglobal.com/us/en",
+            "reason": "ats_tenant_ownership_mismatch:cdn"
+          },
+          {
+            "source_url": "https://cdn.phenompeople.com/CareerConnectResources/common/js/vendor/vendor-bundle-part2-4.1.js",
+            "source_type": "phenom",
+            "discovered_from": "https://careers.fisglobal.com/us/en",
+            "reason": "ats_tenant_ownership_mismatch:cdn"
+          },
+          {
+            "source_url": "https://cdn.phenompeople.com/CareerConnectResources/common/js/common/ph-common-bundle-part1-4.92.js",
+            "source_type": "phenom",
+            "discovered_from": "https://careers.fisglobal.com/us/en",
+            "reason": "ats_tenant_ownership_mismatch:cdn"
+          },
+          {
+            "source_url": "https://cdn.phenompeople.com/CareerConnectResources/common/js/common/ph-common-bundle-part2-4.92.js",
+            "source_type": "phenom",
+            "discovered_from": "https://careers.fisglobal.com/us/en",
+            "reason": "ats_tenant_ownership_mismatch:cdn"
+          },
+          {
+            "source_url": "https://cdn.phenompeople.com/CareerConnectResources/FIGLUS/en_us/desktop/page10/ph-page-page10-1753813315565.js",
+            "source_type": "phenom",
+            "discovered_from": "https://careers.fisglobal.com/us/en",
+            "reason": "ats_tenant_ownership_mismatch:cdn"
+          },
+          {
+            "source_url": "https://cdn.phenompeople.com/CareerConnectResources/common/js/vendor/ph-loader-4.23.js",
+            "source_type": "phenom",
+            "discovered_from": "https://careers.fisglobal.com/us/en",
+            "reason": "ats_tenant_ownership_mismatch:cdn"
+          },
+          {
+            "source_url": "https://cdn.phenompeople.com/CareerConnectResources/common/js/ph-tracking-1.2.js",
+            "source_type": "phenom",
+            "discovered_from": "https://careers.fisglobal.com/us/en",
+            "reason": "ats_tenant_ownership_mismatch:cdn"
+          },
+          {
+            "source_url": "https://cdn.phenompeople.com/CareerConnectResources/common/js/appConfig/ph-app-config-1.14.js",
+            "source_type": "phenom",
+            "discovered_from": "https://careers.fisglobal.com/us/en",
+            "reason": "ats_tenant_ownership_mismatch:cdn"
+          },
+          {
+            "source_url": "https://cdn.phenompeople.com/CareerConnectResources/FIGLUS/en_us/desktop/assets/images/v-1729262183352-default_profile.png",
+            "source_type": "phenom",
+            "discovered_from": "https://careers.fisglobal.com/us/en",
+            "reason": "ats_tenant_ownership_mismatch:cdn"
+          },
+          {
+            "source_url": "https://cdn.phenompeople.com/CareerConnectResources/common/js/caas-platform/widgets/",
+            "source_type": "phenom",
+            "discovered_from": "https://careers.fisglobal.com/us/en",
+            "reason": "ats_tenant_ownership_mismatch:cdn"
+          },
+          {
+            "source_url": "https://cdn.phenompeople.com/CareerConnectResources/FIGLUS/tenantcss/page/en_us/external/desktop/page10/main-critical-css-1758792706370.css",
+            "source_type": "phenom",
+            "discovered_from": "https://careers.fisglobal.com/us/en",
+            "reason": "ats_tenant_ownership_mismatch:cdn"
+          },
+          {
+            "source_url": "https://cdn.phenompeople.com/CareerConnectResources/FIGLUS/images/SmallLogoBIv2-1668201955570.png",
+            "source_type": "phenom",
+            "discovered_from": "https://careers.fisglobal.com/us/en",
+            "reason": "ats_tenant_ownership_mismatch:cdn"
+          },
+          {
+            "source_url": "https://cdn.phenompeople.com/CareerConnectResources/FIGLUS/images/AreYouFISVideoScreenshot-1644958003021.png",
+            "source_type": "phenom",
+            "discovered_from": "https://careers.fisglobal.com/us/en",
+            "reason": "ats_tenant_ownership_mismatch:cdn"
+          },
+          {
+            "source_url": "https://cdn.phenompeople.com/CareerConnectResources/common/assets/images/image-placeholders/v-1599473011019-video_play.png",
+            "source_type": "phenom",
+            "discovered_from": "https://careers.fisglobal.com/us/en",
+            "reason": "ats_tenant_ownership_mismatch:cdn"
+          },
+          {
+            "source_url": "https://cdn.phenompeople.com/CareerConnectResources/FIGLUS/images/GettyImages-8622015041-1616695299162.jpg",
+            "source_type": "phenom",
+            "discovered_from": "https://careers.fisglobal.com/us/en",
+            "reason": "ats_tenant_ownership_mismatch:cdn"
+          },
+          {
+            "source_url": "https://cdn.phenompeople.com/CareerConnectResources/FIGLUS/images/BlueEXCMSHeader1400x350px-1748892401641.png",
+            "source_type": "phenom",
+            "discovered_from": "https://careers.fisglobal.com/us/en",
+            "reason": "ats_tenant_ownership_mismatch:cdn"
+          },
+          {
+            "source_url": "https://cdn.phenompeople.com/CareerConnectResources/FIGLUS/images/1-1729265753994.png",
+            "source_type": "phenom",
+            "discovered_from": "https://careers.fisglobal.com/us/en",
+            "reason": "ats_tenant_ownership_mismatch:cdn"
+          },
+          {
+            "source_url": "https://cdn.phenompeople.com/CareerConnectResources/FIGLUS/images/2-1729265755580.png",
+            "source_type": "phenom",
+            "discovered_from": "https://careers.fisglobal.com/us/en",
+            "reason": "ats_tenant_ownership_mismatch:cdn"
+          },
+          {
+            "source_url": "https://cdn.phenompeople.com/CareerConnectResources/FIGLUS/images/3-1729265750201.png",
+            "source_type": "phenom",
+            "discovered_from": "https://careers.fisglobal.com/us/en",
+            "reason": "ats_tenant_ownership_mismatch:cdn"
+          },
+          {
+            "source_url": "https://cdn.phenompeople.com/CareerConnectResources/FIGLUS/images/4-1729265751856.png",
+            "source_type": "phenom",
+            "discovered_from": "https://careers.fisglobal.com/us/en",
+            "reason": "ats_tenant_ownership_mismatch:cdn"
+          },
+          {
+            "source_url": "https://cdn.phenompeople.com/CareerConnectResources/FIGLUS/images/WorkfrontSearch_Icon_White_64x64-1577099940434.png",
+            "source_type": "phenom",
+            "discovered_from": "https://careers.fisglobal.com/us/en",
+            "reason": "ats_tenant_ownership_mismatch:cdn"
+          },
+          {
+            "source_url": "https://cdn.phenompeople.com/CareerConnectResources/FIGLUS/en_us/desktop/assets/images/v-1718120756828-hiring-three.png",
+            "source_type": "phenom",
+            "discovered_from": "https://careers.fisglobal.com/us/en",
+            "reason": "ats_tenant_ownership_mismatch:cdn"
+          },
+          {
+            "source_url": "https://cdn.phenompeople.com/CareerConnectResources/FIGLUS/en_us/desktop/assets/images/v-1718120756980-hiring-four.png",
+            "source_type": "phenom",
+            "discovered_from": "https://careers.fisglobal.com/us/en",
+            "reason": "ats_tenant_ownership_mismatch:cdn"
+          },
+          {
+            "source_url": "https://cdn.phenompeople.com/CareerConnectResources/FIGLUS/en_us/desktop/assets/images/v-1718120757096-hiring-five.png",
+            "source_type": "phenom",
+            "discovered_from": "https://careers.fisglobal.com/us/en",
+            "reason": "ats_tenant_ownership_mismatch:cdn"
+          },
+          {
+            "source_url": "https://cdn.phenompeople.com/CareerConnectResources/FIGLUS/en_us/desktop/assets/images/v-1718120757196-hiring-six.png",
+            "source_type": "phenom",
+            "discovered_from": "https://careers.fisglobal.com/us/en",
+            "reason": "ats_tenant_ownership_mismatch:cdn"
+          },
+          {
+            "source_url": "https://cdn.phenompeople.com/CareerConnectResources/FIGLUS/en_us/desktop/assets/images/v-1718120757345-hiring-seven.png",
+            "source_type": "phenom",
+            "discovered_from": "https://careers.fisglobal.com/us/en",
+            "reason": "ats_tenant_ownership_mismatch:cdn"
+          },
+          {
+            "source_url": "https://pp-cdn.phenompeople.com/CareerConnectResources/prod/FIGLUS/documents/3688271_Report_FISPaymentsGenderPayGapReport2024-1746714956361.pdf",
+            "source_type": "phenom",
+            "discovered_from": "https://careers.fisglobal.com/us/en",
+            "reason": "ats_tenant_ownership_mismatch:pp-cdn"
+          },
+          {
+            "source_url": "https://pp-cdn.phenompeople.com/CareerConnectResources/prod/FIGLUS/documents/3688234_Report_FISBankingGenderPaygapreport2024-1746714955585.pdf",
+            "source_type": "phenom",
+            "discovered_from": "https://careers.fisglobal.com/us/en",
+            "reason": "ats_tenant_ownership_mismatch:pp-cdn"
+          },
+          {
+            "source_url": "https://pp-cdn.phenompeople.com/CareerConnectResources/prod/FIGLUS/documents/3688187_FISCapitalMarketsGenderPayGapReport2024-1746714954666.pdf",
+            "source_type": "phenom",
+            "discovered_from": "https://careers.fisglobal.com/us/en",
+            "reason": "ats_tenant_ownership_mismatch:pp-cdn"
+          },
+          {
+            "source_url": "https://pp-cdn.phenompeople.com/CareerConnectResources/prod/FIGLUS/documents/FIS_2025BenefitsSnapshot-1741374429024.pdf",
+            "source_type": "phenom",
+            "discovered_from": "https://careers.fisglobal.com/us/en",
+            "reason": "ats_tenant_ownership_mismatch:pp-cdn"
+          },
+          {
+            "source_url": "https://cdn.phenompeople.com/CareerConnectResources/FIGLUS/en_us/desktop/assets/images/v-1729496491344-footer_logo.png",
+            "source_type": "phenom",
+            "discovered_from": "https://careers.fisglobal.com/us/en",
+            "reason": "ats_tenant_ownership_mismatch:cdn"
+          },
+          {
+            "source_url": "https://cdn.phenompeople.com/CareerConnectResources/FIGLUS/en_us/desktop/assets/scripts/1578655645556-custom.js",
+            "source_type": "phenom",
+            "discovered_from": "https://careers.fisglobal.com/us/en",
+            "reason": "ats_tenant_ownership_mismatch:cdn"
+          },
+          {
+            "source_url": "https://cdn.phenompeople.com/CareerConnectResources/common/js/caas-platform/vendor/minified.js",
+            "source_type": "phenom",
+            "discovered_from": "https://careers.fisglobal.com/us/en",
+            "reason": "ats_tenant_ownership_mismatch:cdn"
+          },
+          {
+            "source_url": "https://cdn.phenompeople.com/CareerConnectResources/common/js/caas-platform/vendor/vue.min-1.0_1636721870521.js",
+            "source_type": "phenom",
+            "discovered_from": "https://careers.fisglobal.com/us/en",
+            "reason": "ats_tenant_ownership_mismatch:cdn"
+          },
+          {
+            "source_url": "https://cdn.phenompeople.com/CareerConnectResources/common/js/caas-platform/common/pcs-common-v1.17_1713953061742.js",
+            "source_type": "phenom",
+            "discovered_from": "https://careers.fisglobal.com/us/en",
+            "reason": "ats_tenant_ownership_mismatch:cdn"
+          },
+          {
+            "source_url": "https://cdn.phenompeople.com/CareerConnectResources/common/js/caas-platform/bootstrap/ph-platform-1.17_1711627640948.js",
+            "source_type": "phenom",
+            "discovered_from": "https://careers.fisglobal.com/us/en",
+            "reason": "ats_tenant_ownership_mismatch:cdn"
+          },
+          {
+            "source_url": "https://cdn.phenompeople.com/CareerConnectResources/FIGLUS/en_us/desktop/page10/caas-platform/page-views-1753813321798.js",
+            "source_type": "phenom",
+            "discovered_from": "https://careers.fisglobal.com/us/en",
+            "reason": "ats_tenant_ownership_mismatch:cdn"
+          },
+          {
+            "source_url": "https://www.linkedin.com/company/fis/",
+            "source_type": "unrelated_board",
+            "discovered_from": "https://careers.fisglobal.com/us/en",
+            "reason": "unrelated_job_board:linkedin.com"
+          }
+        ],
+        "detected_unsupported_ats": []
+      },
+      {
+        "company_id": 461,
+        "name": "NetApp",
+        "base_url": "https://netapp.com/careers",
+        "existing_source_count": 1,
+        "open_jobs_baseline": 0,
+        "health_check": {
+          "status": "waf_blocked",
+          "http_status": 403,
+          "redirect_detected": true,
+          "redirected_from": "https://netapp.com/careers",
+          "final_url": "https://www.netapp.com/careers",
+          "error": null
+        },
+        "redirect_detected": true,
+        "redirected_from": "https://netapp.com/careers",
+        "final_url": "https://www.netapp.com/careers",
+        "discovered": [
+          {
+            "source_url": "https://netapp.eightfold.ai/careers/join?domain=netapp.com",
+            "source_type": "eightfold",
+            "confidence": "high",
+            "discovered_from": "https://careers.netapp.com",
+            "portal_category": "general",
+            "ownership_verified": true
+          },
+          {
+            "source_url": "https://nam04.safelinks.protection.outlook.com/?url=https%3A%2F%2Feightfold.ai%2Fnyc-eightfold-matching-model&data=05%7C02%7CThuyly.Vu%40netapp.com%7C6db3a54331284a82b66208dee900274f%7C4b0911a0929b4715944bc03745165b3a%7C0%7C0%7C639204384062766521%7CUnknown%7CTWFpbGZsb3d8eyJFbXB0eU1hcGkiOnRydWUsIlYiOiIwLjAuMDAwMCIsIlAiOiJXaW4zMiIsIkFOIjoiTWFpbCIsIldUIjoyfQ%3D%3D%7C0%7C%7C%7C&sdata=LS8Jg2c%2BWivFEMwj7QfGdyeaNYSrNwpyCQiRuubKhFo%3D&reserved=0",
+            "source_type": "eightfold",
+            "confidence": "high",
+            "discovered_from": "https://careers.netapp.com",
+            "portal_category": "general",
+            "ownership_verified": true
+          }
+        ],
+        "rejected_sources": [
+          {
+            "source_url": "https://www.linkedin.com/company/netapp/",
+            "source_type": "unrelated_board",
+            "discovered_from": "https://careers.netapp.com",
+            "reason": "unrelated_job_board:linkedin.com"
+          },
+          {
+            "source_url": "https://career4.successfactors.com",
+            "source_type": "successfactors",
+            "discovered_from": "https://jobs.netapp.com",
+            "reason": "ats_tenant_ownership_mismatch:career4.successfactors.com"
+          },
+          {
+            "source_url": "https://eightfold.ai/nyc-eightfold-matching-model",
+            "source_type": "eightfold",
+            "discovered_from": "https://jobs.netapp.com",
+            "reason": "ats_tenant_ownership_mismatch:eightfold"
+          }
+        ],
+        "detected_unsupported_ats": [
+          {
+            "source_url": "https://career4.successfactors.com/career?career_company=netappinc&lang=en_US&company=netappinc&site=&loginFlowRequired=true&_s.crb=yXIBMpntObR%2b8xuPeuNxjntM379KUKpg9FjSJRFACBw%3d",
+            "source_type": "successfactors",
+            "discovered_from": "https://careers.netapp.com"
+          }
+        ]
+      },
+      {
+        "company_id": 504,
+        "name": "Kelly Services",
+        "base_url": "https://kellyservices.com/careers",
+        "existing_source_count": 1,
+        "open_jobs_baseline": 0,
+        "health_check": {
+          "status": "http_error",
+          "http_status": 404,
+          "redirect_detected": true,
+          "redirected_from": "https://kellyservices.com/careers",
+          "final_url": "https://www.kellyservices.com/careers",
+          "error": null
+        },
+        "redirect_detected": true,
+        "redirected_from": "https://kellyservices.com/careers",
+        "final_url": "https://www.kellyservices.com/careers",
+        "discovered": [],
+        "rejected_sources": [],
+        "detected_unsupported_ats": []
+      },
+      {
+        "company_id": 560,
+        "name": "Constellation Brands",
+        "base_url": "https://cbrands.com/careers",
+        "existing_source_count": 1,
+        "open_jobs_baseline": 0,
+        "health_check": {
+          "status": "redirected",
+          "http_status": 200,
+          "redirect_detected": true,
+          "redirected_from": "https://cbrands.com/careers",
+          "final_url": "https://cbrands.wd5.myworkdayjobs.com/CBI_External_Careers",
+          "error": null
+        },
+        "redirect_detected": true,
+        "redirected_from": "https://cbrands.com/careers",
+        "final_url": "https://cbrands.wd5.myworkdayjobs.com/CBI_External_Careers",
+        "discovered": [
+          {
+            "source_url": "https://cbrands.wd5.myworkdayjobs.com/CBI_External_Careers",
+            "source_type": "workday",
+            "confidence": "high",
+            "discovered_from": "https://cbrands.com/careers",
+            "portal_category": "general",
+            "ownership_verified": true
+          }
+        ],
+        "rejected_sources": [],
+        "detected_unsupported_ats": []
+      },
+      {
+        "company_id": 644,
+        "name": "Patterson",
+        "base_url": "https://pattersoncompanies.com/careers",
+        "existing_source_count": 1,
+        "open_jobs_baseline": 0,
+        "health_check": {
+          "status": "unreachable",
+          "http_status": null,
+          "redirect_detected": false,
+          "redirected_from": null,
+          "final_url": null,
+          "error": "ConnectError: [SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: Hostname mismatch, certificate is not valid for 'pattersoncompanies.com'. (_ssl.c:1032)"
+        },
+        "redirect_detected": false,
+        "redirected_from": null,
+        "final_url": null,
+        "discovered": [
+          {
+            "source_url": "https://pattersoncompanies.wd501.myworkdayjobs.com/PDCO",
+            "source_type": "workday",
+            "confidence": "high",
+            "discovered_from": "https://jobs.pattersoncompanies.com",
+            "portal_category": "general",
+            "ownership_verified": true
+          },
+          {
+            "source_url": "https://pattersoncompanies.wd1.myworkdayjobs.com/en-US/PDCO/introduceYourself",
+            "source_type": "workday",
+            "confidence": "high",
+            "discovered_from": "https://jobs.pattersoncompanies.com",
+            "portal_category": "general",
+            "ownership_verified": true
+          }
+        ],
+        "rejected_sources": [
+          {
+            "source_url": "https://www.linkedin.com/company/patterson-companies-inc",
+            "source_type": "unrelated_board",
+            "discovered_from": "https://jobs.pattersoncompanies.com",
+            "reason": "unrelated_job_board:linkedin.com"
+          },
+          {
+            "source_url": "https://www.glassdoor.com/Overview/Working-at-Patterson-Companies-EI_IE1923.11,30.htm",
+            "source_type": "unrelated_board",
+            "discovered_from": "https://jobs.pattersoncompanies.com",
+            "reason": "unrelated_job_board:glassdoor.com"
+          },
+          {
+            "source_url": "https://www.indeed.com/cmp/Patterson-Companies",
+            "source_type": "unrelated_board",
+            "discovered_from": "https://jobs.pattersoncompanies.com",
+            "reason": "unrelated_job_board:indeed.com"
+          }
+        ],
+        "detected_unsupported_ats": []
+      },
+      {
+        "company_id": 1007,
+        "name": "Primoris Services",
+        "base_url": "https://prim.com/careers",
+        "existing_source_count": 1,
+        "open_jobs_baseline": 0,
+        "health_check": {
+          "status": "waf_blocked",
+          "http_status": 403,
+          "redirect_detected": false,
+          "redirected_from": null,
+          "final_url": "https://prim.com/careers",
+          "error": null
+        },
+        "redirect_detected": false,
+        "redirected_from": null,
+        "final_url": null,
+        "discovered": [
+          {
+            "source_url": "https://prim.wd108.myworkdayjobs.com/Primoris/",
+            "source_type": "workday",
+            "confidence": "high",
+            "discovered_from": "https://www.prim.com/careers",
+            "portal_category": "general",
+            "ownership_verified": true
+          },
+          {
+            "source_url": "https://prim.wd108.myworkdayjobs.com/Primoris?locationCountry=bc33aa3152ec42d4995f4791a106ed09",
+            "source_type": "workday",
+            "confidence": "high",
+            "discovered_from": "https://www.prim.com/careers",
+            "portal_category": "general",
+            "ownership_verified": true
+          },
+          {
+            "source_url": "https://prim.wd108.myworkdayjobs.com/Primoris?locationCountry=a30a87ed25634629aa6c3958aa2b91ea",
+            "source_type": "workday",
+            "confidence": "high",
+            "discovered_from": "https://www.prim.com/careers",
+            "portal_category": "general",
+            "ownership_verified": true
+          }
+        ],
+        "rejected_sources": [
+          {
+            "source_url": "https://www.linkedin.com/company/primoris-services-corporation/",
+            "source_type": "unrelated_board",
+            "discovered_from": "https://www.prim.com/careers",
+            "reason": "unrelated_job_board:linkedin.com"
+          }
+        ],
+        "detected_unsupported_ats": []
+      }
+    ]
+  },
+  "api_verification_92": {
+    "server": "127.0.0.1:8011 (uvicorn against .tmp/local_audit_work.sqlite)",
+    "discover_sources_endpoints": {
+      "companies_tested": [
+        1,
+        3,
+        5
+      ],
+      "status_code": 200,
+      "fields_verified": [
+        "discovered",
+        "rejected_sources",
+        "detected_unsupported_ats",
+        "redirect_detected",
+        "redirected_from",
+        "final_url"
+      ]
+    },
+    "canonical_duplicate_source_guard": {
+      "endpoint": "POST /api/v1/companies/149/sources",
+      "payload_url": "https://oxy.wd5.myworkdayjobs.com/Corporate/",
+      "status_code": 400,
+      "detail": "Source URL already registered for Occidental Petroleum"
+    },
+    "discover_batch_endpoint": {
+      "endpoint": "POST /api/v1/companies/discover-batch",
+      "payload": {
+        "company_ids": [
+          1,
+          3,
+          5
+        ],
+        "batch_size": 3,
+        "revalidate_days": 14,
+        "auto_add": false
+      },
+      "status_code": 200,
+      "processed_companies": 3
+    }
+  },
+  "controlled_rescrape_summary": {
+    "total_tested": 48,
+    "recovered_companies_count": 7,
+    "total_open_jobs_before": 0,
+    "total_open_jobs_after": 154,
+    "total_jobs_before": 1,
+    "total_jobs_after": 155,
+    "by_classification": {
+      "recoverable_ats_has_jobs": {
+        "tested": 14,
+        "recovered": 0,
+        "open_jobs_added": 0,
+        "errors": 1
+      },
+      "recoverable_discovered_supported_ats": {
+        "tested": 24,
+        "recovered": 5,
+        "open_jobs_added": 129,
+        "errors": 22
+      },
+      "recoverable_alternate_career_url_200": {
+        "tested": 10,
+        "recovered": 2,
+        "open_jobs_added": 25,
+        "errors": 10
+      }
+    }
+  }
+}

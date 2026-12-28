@@ -1,3 +1,13 @@
+import type {
+  CompanyQualityMetric,
+  CompanySource,
+  CompanySourceCreatePayload,
+  CompanySourceUpdatePayload,
+  DiscoverCompanySourcesBatchPayload,
+  DiscoverCompanySourcesBatchResponse,
+  DiscoverCompanySourcesResponse,
+} from "@/lib/types";
+
 export class ApiError extends Error {
   status: number;
   constructor(status: number, message: string) {
@@ -178,7 +188,8 @@ async function performFetch<T>(
   };
 
   // Omit fetch cache mode so the browser does not attach Cache-Control: no-cache.
-  const { cache: _cacheMode, ...rest } = options;
+  const rest = { ...options };
+  delete rest.cache;
   const res = await fetch(path, {
     ...rest,
     headers,
@@ -302,4 +313,61 @@ export async function apiFetch<T>(
   }
 
   return reqPromise;
+}
+
+export function fetchCompanyQualityMetrics(): Promise<CompanyQualityMetric[]> {
+  return apiFetch<CompanyQualityMetric[]>("/api/v1/jobs/company-quality-metrics");
+}
+
+export function addCompanySource(
+  companyId: number,
+  payload: CompanySourceCreatePayload
+): Promise<CompanySource> {
+  return apiFetch<CompanySource>(`/api/v1/companies/${companyId}/sources`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function updateCompanySource(
+  companyId: number,
+  sourceId: number,
+  payload: CompanySourceUpdatePayload
+): Promise<CompanySource> {
+  return apiFetch<CompanySource>(`/api/v1/companies/${companyId}/sources/${sourceId}`, {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function deleteCompanySource(
+  companyId: number,
+  sourceId: number
+): Promise<void> {
+  return apiFetch<void>(`/api/v1/companies/${companyId}/sources/${sourceId}`, {
+    method: "DELETE",
+  });
+}
+
+export function discoverCompanySources(
+  companyId: number,
+  autoAdd = false
+): Promise<DiscoverCompanySourcesResponse> {
+  const qs = autoAdd ? "?auto_add=true" : "";
+  return apiFetch<DiscoverCompanySourcesResponse>(
+    `/api/v1/companies/${companyId}/discover-sources${qs}`,
+    { method: "POST" }
+  );
+}
+
+export function discoverCompanySourcesBatch(
+  payload: DiscoverCompanySourcesBatchPayload = {}
+): Promise<DiscoverCompanySourcesBatchResponse> {
+  return apiFetch<DiscoverCompanySourcesBatchResponse>(
+    "/api/v1/companies/discover-batch",
+    {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }
+  );
 }

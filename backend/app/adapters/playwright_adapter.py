@@ -32,6 +32,16 @@ class PlaywrightHtmlAdapter(GenericHtmlAdapter):
             browser = await pw.chromium.launch(headless=True)
             try:
                 page = await browser.new_page(user_agent=settings.SCRAPER_USER_AGENT)
+
+                async def _ssrf_route_guard(route) -> None:
+                    try:
+                        validate_public_url(route.request.url, resolve_dns=settings.is_production)
+                    except Exception:
+                        await route.abort()
+                        return
+                    await route.continue_()
+
+                await page.route("**/*", _ssrf_route_guard)
                 await page.goto(self.source_url, wait_until="networkidle", timeout=timeout_ms)
                 if wait_selector:
                     await page.wait_for_selector(str(wait_selector), timeout=timeout_ms)

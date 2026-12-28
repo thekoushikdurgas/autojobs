@@ -66,18 +66,22 @@ class EightfoldCareerAdapter(BaseCareerAdapter):
         domain: str,
         position_id: str,
         sem: asyncio.Semaphore,
+        extra_headers: dict[str, str] | None = None,
     ) -> dict[str, Any] | None:
         if not position_id:
             return None
         params = urlencode({"position_id": position_id, "domain": domain, "hl": "en"})
         detail_url = f"{origin}/api/pcsx/position_details?{params}"
+        hdrs = {"Accept": "application/json"}
+        if extra_headers:
+            hdrs.update(extra_headers)
         async with sem:
             try:
                 await asyncio.sleep(0.15)
                 resp = await safe_request(
                     "GET",
                     detail_url,
-                    headers={"Accept": "application/json"},
+                    headers=hdrs,
                     client=client,
                 )
                 payload = resp.json()
@@ -89,7 +93,7 @@ class EightfoldCareerAdapter(BaseCareerAdapter):
 
     async def fetch_jobs(self) -> FetchResult:
         origin, domain = _derive_eightfold_params(self.source_url, self.config)
-        max_pages = max(1, min(int(self.config.get("max_pages", 5)), 15))
+        max_pages = max(1, min(int(self.config.get("max_pages", 8)), 15))
         query = str(self.config.get("query", ""))
         location = str(self.config.get("location", ""))
         sort_by = str(self.config.get("sort_by", "relevance"))
@@ -99,7 +103,7 @@ class EightfoldCareerAdapter(BaseCareerAdapter):
             fetch_details = bool(self.config.get("enrich_details"))
         else:
             fetch_details = bool(self.config.get("fetch_details", True))
-        max_detail_fetches = max(0, int(self.config.get("max_detail_fetches", 25)))
+        max_detail_fetches = max(0, int(self.config.get("max_detail_fetches", 40)))
         deadline = time.monotonic() + float(self.config.get("time_budget_seconds", 55.0))
 
         def remaining() -> float:
@@ -108,6 +112,13 @@ class EightfoldCareerAdapter(BaseCareerAdapter):
         positions: list[dict[str, Any]] = []
         seen_ids: set[str] = set()
         start = 0
+
+        ef_headers = {
+            "Accept": "application/json",
+            "Origin": origin,
+            "Referer": f"{origin}/careers",
+            "X-Requested-With": "XMLHttpRequest",
+        }
 
         async with create_safe_client() as client:
             for page in range(max_pages):
@@ -135,7 +146,7 @@ class EightfoldCareerAdapter(BaseCareerAdapter):
                         safe_request(
                             "GET",
                             search_url,
-                            headers={"Accept": "application/json"},
+                            headers=ef_headers,
                             client=client,
                         ),
                         timeout=max(1.0, remaining()),
@@ -182,6 +193,7 @@ class EightfoldCareerAdapter(BaseCareerAdapter):
                             domain,
                             str(p.get("id") or ""),
                             sem,
+                            extra_headers=ef_headers,
                         )
                     )
                     for p in targets

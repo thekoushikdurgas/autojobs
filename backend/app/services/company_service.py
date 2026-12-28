@@ -49,7 +49,7 @@ def _infer_source_type(name: str, url: str, explicit: str | None = None) -> str:
         or name.strip().lower() == "google"
     ):
         return "google"
-    if "myworkdayjobs.com" in lowered:
+    if "myworkdayjobs.com" in lowered or "myworkdaysite.com" in lowered:
         return "workday"
     if "greenhouse.io" in lowered:
         return "greenhouse"
@@ -130,6 +130,13 @@ async def create_company(
     existing = await db.execute(select(Company).where(Company.slug == base_slug))
     if existing.scalar_one_or_none() is not None:
         raise ValueError(f"Company with slug '{base_slug}' already exists")
+
+    canon_new = canonicalize_url(valid_url)
+    existing_urls = (
+        await db.execute(select(CompanySource.source_url))
+    ).scalars().all()
+    if any(canonicalize_url(u) == canon_new for u in existing_urls):
+        raise ValueError(f"Careers URL '{valid_url}' is already registered")
 
     resolved_type = _infer_source_type(clean_name, valid_url, source_type)
 
@@ -247,6 +254,167 @@ async def update_company(
     return await get_company(db, company.id)  # type: ignore[return-value]
 
 
+async def add_company_source(
+    db: AsyncSession,
+    company: Company,
+    *,
+    source_url: str,
+    source_type: str | None = None,
+    config_json: dict[str, Any] | None = None,
+    poll_interval_seconds: int | None = None,
+    is_enabled: bool = True,
+) -> CompanySource:
+    """Attach an additional career-page source to an existing Company."""
+    valid_url = validate_public_url(source_url)
+    canon_new = canonicalize_url(valid_url)
+    for existing_src in company.sources or []:
+        if canonicalize_url(existing_src.source_url) == canon_new:
+            raise ValueError(f"Source URL already registered for {company.name}: {valid_url}")
+    other_urls = (
+        await db.execute(
+            select(CompanySource.source_url).where(CompanySource.company_id != company.id)
+        )
+    ).scalars().all()
+    if any(canonicalize_url(u) == canon_new for u in other_urls):
+        raise ValueError(f"Source URL '{valid_url}' is already registered on another company")
+
+    resolved_type = _infer_source_type(company.name, valid_url, source_type)
+    source_cfg = dict(config_json or {})
+    if poll_interval_seconds is not None:
+        source_cfg["poll_interval_seconds"] = int(poll_interval_seconds)
+    if "_adaptive_backoff" not in source_cfg:
+        source_cfg = reset_adaptive_backoff(
+            source_cfg,
+            base_interval_sec=get_source_base_interval_seconds(source_cfg, 300),
+            reason="init",
+        )
+
+    source = CompanySource(
+        company_id=company.id,
+        source_type=resolved_type,
+        source_url=valid_url,
+        config_json=source_cfg,
+        is_enabled=is_enabled,
+    )
+    db.add(source)
+    await db.flush()
+    return source
+
+
+async def update_company_source(
+    db: AsyncSession,
+    company: Company,
+    source_id: int,
+    *,
+    source_url: str | None = None,
+    source_type: str | None = None,
+    config_json: dict[str, Any] | None = None,
+    poll_interval_seconds: int | None = None,
+    is_enabled: bool | None = None,
+) -> CompanySource:
+    """Update a specific CompanySource belonging to a Company."""
+    source = next((s for s in (company.sources or []) if s.id == source_id), None)
+    if source is None:
+        raise ValueError(f"Source {source_id} not found for company {company.id}")
+
+    old_url = source.source_url
+    if source_url is not None:
+        valid_url = validate_public_url(source_url)
+        canon_new = canonicalize_url(valid_url)
+        for other in company.sources or []:
+            if other.id != source_id and canonicalize_url(other.source_url) == canon_new:
+                raise ValueError(f"Source URL already registered for {company.name}: {valid_url}")
+        other_company_urls = (
+            await db.execute(
+                select(CompanySource.source_url).where(CompanySource.company_id != company.id)
+            )
+        ).scalars().all()
+        if any(canonicalize_url(u) == canon_new for u in other_company_urls):
+            raise ValueError(f"Source URL '{valid_url}' is already registered on another company")
+        source.source_url = valid_url
+        if company.careers_url == old_url:
+            company.careers_url = valid_url
+
+    if source_type is not None:
+        st = source_type.strip().lower()
+        if st not in VALID_SOURCE_TYPES:
+            raise ValueError(f"Invalid source_type: {source_type}")
+        source.source_type = st
+
+    if config_json is not None:
+        prev_cfg = dict(source.config_json or {})
+        merged_cfg = dict(config_json)
+        if "_adaptive_backoff" not in merged_cfg and "_adaptive_backoff" in prev_cfg:
+            merged_cfg["_adaptive_backoff"] = prev_cfg["_adaptive_backoff"]
+        if (
+            "poll_interval_seconds" not in merged_cfg
+            and poll_interval_seconds is None
+            and "poll_interval_seconds" in prev_cfg
+        ):
+            merged_cfg["poll_interval_seconds"] = prev_cfg["poll_interval_seconds"]
+        source.config_json = merged_cfg
+
+    if poll_interval_seconds is not None:
+        cfg = dict(source.config_json or {})
+        cfg["poll_interval_seconds"] = int(poll_interval_seconds)
+        prev_backoff = cfg.get("_adaptive_backoff")
+        streak = (
+            int(prev_backoff.get("unproductive_streak", 0))
+            if isinstance(prev_backoff, dict)
+            else 0
+        )
+        eff = compute_effective_interval_seconds(
+            int(poll_interval_seconds), cfg, source.consecutive_failures or 0
+        )
+        mult = int(prev_backoff.get("multiplier", 1)) if isinstance(prev_backoff, dict) else 1
+        cfg["_adaptive_backoff"] = {
+            "unproductive_streak": streak,
+            "multiplier": mult,
+            "base_interval_seconds": int(poll_interval_seconds),
+            "effective_interval_seconds": eff,
+            "reason": "interval_updated",
+        }
+        source.config_json = cfg
+
+    if is_enabled is not None:
+        source.is_enabled = is_enabled
+        if is_enabled:
+            source.consecutive_failures = 0
+            source.last_error = None
+            source.config_json = reset_adaptive_backoff(
+                source.config_json,
+                base_interval_sec=get_source_base_interval_seconds(source.config_json, 300),
+                reason="reset_reenabled",
+            )
+            company.is_enabled = True
+        elif not any(s.is_enabled for s in (company.sources or [])):
+            company.is_enabled = False
+
+    await db.flush()
+    return source
+
+
+async def delete_company_source(
+    db: AsyncSession,
+    company: Company,
+    source_id: int,
+) -> None:
+    """Remove a CompanySource while ensuring at least one source remains on the Company."""
+    sources = list(company.sources or [])
+    target = next((s for s in sources if s.id == source_id), None)
+    if target is None:
+        raise ValueError(f"Source {source_id} not found for company {company.id}")
+    if len(sources) <= 1:
+        raise ValueError("Cannot delete the last remaining source for a company")
+
+    await db.delete(target)
+    await db.flush()
+    remaining = [s for s in sources if s.id != source_id]
+    if remaining and company.careers_url == target.source_url:
+        company.careers_url = remaining[0].source_url
+    await db.flush()
+
+
 async def import_companies_payload(
     db: AsyncSession,
     *,
@@ -279,12 +447,16 @@ async def import_companies_payload(
                 (idx, {str(k).strip().lower(): v for k, v in item.items() if k is not None})
             )
 
-    existing_companies = await db.execute(select(Company.slug, Company.careers_url))
-    seen_slugs: set[str] = set()
+    existing_companies = await db.execute(select(Company.id, Company.slug, Company.careers_url))
+    slug_to_company_id: dict[str, int] = {}
     seen_urls: set[str] = set()
-    for slug, url in existing_companies.all():
-        seen_slugs.add(slug)
+    for cid, slug, url in existing_companies.all():
+        slug_to_company_id[slug] = cid
         seen_urls.add(canonicalize_url(url))
+
+    existing_sources = await db.execute(select(CompanySource.source_url))
+    for (s_url,) in existing_sources.all():
+        seen_urls.add(canonicalize_url(s_url))
 
     imported: list[dict[str, Any]] = []
     skipped_duplicates: list[dict[str, Any]] = []
@@ -346,9 +518,32 @@ async def import_companies_payload(
 
         slug = slugify(name) or "company"
         canon_url = canonicalize_url(valid_url)
-        if slug in seen_slugs or canon_url in seen_urls:
+        if canon_url in seen_urls:
             skipped_duplicates.append({"row": row_num, "name": name, "careers_url": valid_url})
             continue
+
+        if slug in slug_to_company_id:
+            existing_company = await get_company(db, slug_to_company_id[slug])
+            if existing_company is not None:
+                new_src = await add_company_source(
+                    db,
+                    existing_company,
+                    source_url=valid_url,
+                    source_type=source_type,
+                    config_json=config_json,
+                    is_enabled=is_enabled,
+                )
+                seen_urls.add(canon_url)
+                imported.append(
+                    {
+                        "row": row_num,
+                        "id": existing_company.id,
+                        "name": existing_company.name,
+                        "source_id": new_src.id,
+                        "added_source": True,
+                    }
+                )
+                continue
 
         company = await create_company(
             db,
@@ -360,7 +555,7 @@ async def import_companies_payload(
             notes=notes,
             owner_id=owner_id,
         )
-        seen_slugs.add(slug)
+        slug_to_company_id[slug] = company.id
         seen_urls.add(canon_url)
         imported.append({"row": row_num, "id": company.id, "name": company.name})
 

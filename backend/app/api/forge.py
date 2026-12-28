@@ -467,7 +467,14 @@ async def sync_verified_profile_to_autojobs(
     """Sync a ResumeForge VerifiedCareerProfile (work + projects + skills) into AutoJobs's active ResumeProfile."""
     from app.forge.matcher import flatten_profile_text
 
-    skills = prof.all_skills()
+    seen_skills: set[str] = set()
+    skills: list[str] = []
+    for s in [*prof.all_skills(), *(t for pr in prof.projects for t in (pr.technologies or []))]:
+        clean_s = s.strip()
+        if clean_s and clean_s.lower() not in seen_skills:
+            seen_skills.add(clean_s.lower())
+            skills.append(clean_s)
+
     responsibilities = [
         b.text for w in prof.work for b in w.bullets if b.verified and b.text.strip()
     ] + [b.text for pr in prof.projects for b in pr.bullets if b.verified and b.text.strip()]
@@ -486,6 +493,12 @@ async def sync_verified_profile_to_autojobs(
         prof.basics.headline,
         prof.basics.summary,
         "Skills: " + ", ".join(skills),
+        "Certifications: " + ", ".join(c.strip() for c in (prof.certifications or []) if c.strip())
+        if prof.certifications
+        else "",
+        "Awards: " + ", ".join(a.strip() for a in (prof.awards or []) if a.strip())
+        if prof.awards
+        else "",
         flatten_profile_text(prof),
     ]
     return await create_resume_version(
@@ -598,7 +611,11 @@ async def api_put_profile(
         row.updated_at = utcnow()
     await db.flush()
     if row.is_active:
+        from app.services.resume_service import trigger_rescore_and_invalidate_cache
+
         await sync_verified_profile_to_autojobs(db, profile, user.id)
+        await db.commit()
+        trigger_rescore_and_invalidate_cache(owner_id=user.id)
     return {**payload, "is_active": bool(row.is_active)}
 
 
@@ -686,9 +703,13 @@ async def api_import_profile(
         candidate_name=parsed.basics.name,
         profile_json=payload,
     )
+    from app.services.resume_service import trigger_rescore_and_invalidate_cache
+
     db.add(row)
     await db.flush()
     await sync_verified_profile_to_autojobs(db, parsed, user.id)
+    await db.commit()
+    trigger_rescore_and_invalidate_cache(owner_id=user.id)
     return {**payload, "is_active": True}
 
 
@@ -760,9 +781,13 @@ async def api_import_profile_pdf(
         candidate_name=parsed.basics.name,
         profile_json=payload,
     )
+    from app.services.resume_service import trigger_rescore_and_invalidate_cache
+
     db.add(row)
     await db.flush()
     await sync_verified_profile_to_autojobs(db, parsed, user.id)
+    await db.commit()
+    trigger_rescore_and_invalidate_cache(owner_id=user.id)
     return {**payload, "is_active": True}
 
 
@@ -780,8 +805,11 @@ async def api_activate_verified_profile(
     prof = VerifiedCareerProfile.model_validate(row.profile_json)
     prof.is_active = True
     row.profile_json = prof.model_dump()
+    from app.services.resume_service import trigger_rescore_and_invalidate_cache
+
     created = await sync_verified_profile_to_autojobs(db, prof, user.id)
-    await db.flush()
+    await db.commit()
+    trigger_rescore_and_invalidate_cache(owner_id=user.id)
     return {
         "activated": True,
         "profile_id": profile_id,
@@ -805,7 +833,11 @@ async def api_sync_profile_to_autojobs(
     prof = VerifiedCareerProfile.model_validate(row.profile_json)
     prof.is_active = True
     row.profile_json = prof.model_dump()
+    from app.services.resume_service import trigger_rescore_and_invalidate_cache
+
     created = await sync_verified_profile_to_autojobs(db, prof, user.id)
+    await db.commit()
+    trigger_rescore_and_invalidate_cache(owner_id=user.id)
     return {
         "synced": True,
         "autojobs_resume_id": created.id,

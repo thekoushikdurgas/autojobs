@@ -19,7 +19,11 @@ from app.models.base import utcnow
 from app.models.company import Company, CompanySource
 from app.models.job import JobPosting
 from app.models.monitoring import MonitoringRun
-from app.services.maintenance_service import compute_effective_interval_seconds
+from app.services.maintenance_service import (
+    auto_close_stale_open_jobs,
+    compute_effective_interval_seconds,
+    reprobe_transient_paused_sources,
+)
 from app.services.settings_service import get_all_settings
 from app.workers.celery_app import celery_app
 from app.workers.monitor_tasks import monitor_company_source
@@ -67,6 +71,24 @@ def _get_redis():
         return None
 
 
+def acquire_source_dispatch_lock(company_source_id: int, ttl_seconds: int = 180) -> bool:
+    """Acquire Redis NX in-flight lock for a source; returns True if acquired or Redis unavailable."""
+    client = _get_redis()
+    if client is None:
+        return True
+    try:
+        return bool(
+            client.set(
+                f"{QUEUED_LOCK_PREFIX}{company_source_id}",
+                utcnow().isoformat(),
+                nx=True,
+                ex=max(30, int(ttl_seconds)),
+            )
+        )
+    except Exception:
+        return True
+
+
 def clear_source_dispatch_lock(company_source_id: int) -> None:
     """Release the Redis in-flight dispatch lock once a source check completes."""
     client = _get_redis()
@@ -83,6 +105,11 @@ async def _dispatch_due_checks_async() -> int:
     async with AsyncSessionLocal() as db:
         app_cfg = await get_all_settings(db)
         interval_sec = int(app_cfg.get("monitoring_interval_seconds", 300))
+
+        reopened = await reprobe_transient_paused_sources(db, cooldown_hours=6, limit=5)
+        if reopened:
+            await db.commit()
+            logger.info("[Scheduler] Half-open re-probe re-enabled sources: %s", reopened)
 
         result = await db.execute(
             select(CompanySource)
@@ -216,6 +243,14 @@ async def _purge_expired_jobs_async(
     async with AsyncSessionLocal() as db:
         app_cfg = await get_all_settings(db)
         retention_days = max(1, int(app_cfg.get("job_retention_days", 30)))
+        closed_stale = await auto_close_stale_open_jobs(db, stale_days=retention_days)
+        if closed_stale:
+            await db.commit()
+            logger.info(
+                "[Maintenance] Auto-closed %s stale open jobs not seen in >%s days",
+                closed_stale,
+                retention_days,
+            )
 
     cutoff = utcnow() - timedelta(days=retention_days)
     age_expr = func.coalesce(JobPosting.source_published_at, JobPosting.first_seen_at)
@@ -254,6 +289,27 @@ def purge_expired_jobs_task() -> int:
     except SoftTimeLimitExceeded:
         logger.warning("[Maintenance] purge_expired_jobs_task hit SoftTimeLimitExceeded")
         return 0
+
+
+async def _revalidate_and_discover_sources_async() -> dict[str, object]:
+    from app.services.discovery_service import run_incremental_discovery_batch
+
+    async with AsyncSessionLocal() as db:
+        return await run_incremental_discovery_batch(
+            db,
+            revalidate_days=settings.CAREER_DISCOVERY_REVALIDATE_DAYS,
+            batch_size=settings.DISCOVERY_BATCH_SIZE,
+            auto_add=True,
+        )
+
+
+@celery_app.task(name="app.workers.scheduler_tasks.revalidate_and_discover_sources")
+def revalidate_and_discover_sources() -> dict[str, object]:
+    try:
+        return _run_async(_revalidate_and_discover_sources_async())
+    except SoftTimeLimitExceeded:
+        logger.warning("[Discovery] revalidate_and_discover_sources hit SoftTimeLimitExceeded")
+        return {"status": "timeout"}
 
 
 @celery_app.task(name="app.workers.scheduler_tasks.record_heartbeat")

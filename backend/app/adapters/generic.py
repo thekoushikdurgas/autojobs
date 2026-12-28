@@ -13,7 +13,12 @@ from urllib.parse import urljoin, urlparse
 import httpx
 from bs4 import BeautifulSoup
 
-from app.adapters.base import BaseCareerAdapter, FetchResult, NormalizedJob
+from app.adapters.base import (
+    BaseCareerAdapter,
+    EmptyOrBlockedScrapeError,
+    FetchResult,
+    NormalizedJob,
+)
 from app.services.http_client import create_safe_client, safe_request
 from app.services.url_safety import UnsafeURLError
 
@@ -335,6 +340,43 @@ def _extract_jsonld_jobs(soup: BeautifulSoup, source_url: str) -> list[dict[str,
     return jobs
 
 
+_SOFT_BLOCK_MARKERS = (
+    "cf-browser-verification",
+    "attention required! | cloudflare",
+    "g-recaptcha",
+    "hcaptcha",
+    "enable javascript and cookies to continue",
+    "checking your browser before accessing",
+    "pardon our interruption",
+)
+
+_SPA_SHELL_MARKERS = (
+    'id="root"></div>',
+    'id="app"></div>',
+    'id="__next"></div>',
+    "you need to enable javascript to run this app",
+    "__next_data__",
+)
+
+
+def _detect_spa_or_block(html_text: str) -> str | None:
+    """Detect whether an HTTP 200 HTML payload is a WAF soft-block or JS-only SPA shell."""
+    low = html_text.lower()
+    if any(marker in low for marker in _SOFT_BLOCK_MARKERS):
+        return "soft_block"
+    soup = BeautifulSoup(html_text, "lxml")
+    for tag in soup(["script", "style", "noscript"]):
+        tag.decompose()
+    visible_len = len(soup.get_text(" ", strip=True))
+    if "access denied" in low and visible_len < 400:
+        return "soft_block"
+    if any(marker in low for marker in _SPA_SHELL_MARKERS) and visible_len < 600:
+        return "spa_shell"
+    if visible_len < 200 and "<script" in low:
+        return "spa_shell"
+    return None
+
+
 class GenericHtmlAdapter(BaseCareerAdapter):
     """Config-driven CSS-selector HTML career page adapter."""
 
@@ -344,6 +386,41 @@ class GenericHtmlAdapter(BaseCareerAdapter):
         resp = await fetch_html_response(self.source_url)
         raw_hash = hashlib.sha256(resp.content).hexdigest()
         return FetchResult(raw_content=resp.text, raw_html_hash=raw_hash)
+
+    async def run(self, company_slug: str) -> tuple[list[NormalizedJob], str]:
+        fetched = await self.fetch_jobs()
+        raw_jobs = self.extract_jobs(fetched.raw_content)
+        if not raw_jobs and self.source_type == "generic_html" and isinstance(fetched.raw_content, str):
+            issue = _detect_spa_or_block(fetched.raw_content)
+            if issue == "soft_block":
+                raise EmptyOrBlockedScrapeError(
+                    f"HTTP 200 soft-block/CAPTCHA detected on {self.source_url}",
+                    reason="soft_block",
+                )
+            if issue == "spa_shell" and self.config.get("playwright_fallback", True):
+                try:
+                    from app.adapters.playwright_adapter import PlaywrightHtmlAdapter
+
+                    pw_jobs, pw_hash = await PlaywrightHtmlAdapter(
+                        self.source_url, self.config
+                    ).run(company_slug)
+                    if pw_jobs:
+                        return pw_jobs, pw_hash
+                except Exception as exc:
+                    logger.debug("[GenericHtml] Playwright fallback unavailable/empty: %s", exc)
+                raise EmptyOrBlockedScrapeError(
+                    f"JS SPA shell detected with 0 jobs on {self.source_url}",
+                    reason="spa_shell",
+                )
+            if not self.config.get("allow_zero_jobs", False):
+                raise EmptyOrBlockedScrapeError(
+                    f"generic_html extracted 0 jobs from {self.source_url}",
+                    reason=issue or "empty_html_extraction",
+                )
+        normalized = [
+            self.normalize_job(item, company_slug).finalize(company_slug) for item in raw_jobs
+        ]
+        return normalized, fetched.raw_html_hash
 
     def extract_jobs(self, raw_content: Any) -> list[dict[str, Any]]:
         if not isinstance(raw_content, str):

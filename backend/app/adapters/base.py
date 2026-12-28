@@ -207,6 +207,14 @@ class FetchResult:
     raw_html_hash: str
 
 
+class EmptyOrBlockedScrapeError(RuntimeError):
+    """Raised when an HTML/SPA page returns 200 OK but yields 0 jobs due to SPA shell, block, or unmatched DOM."""
+
+    def __init__(self, message: str, *, reason: str = "empty_extraction") -> None:
+        super().__init__(message)
+        self.reason = reason
+
+
 def _clean_location(loc: str) -> str:
     parts = [" ".join(part.split()) for part in loc.split(",")]
     return ", ".join(part for part in parts if part)

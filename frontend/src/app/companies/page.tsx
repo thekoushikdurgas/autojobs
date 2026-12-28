@@ -37,11 +37,19 @@ import {
   type SortState,
 } from "@/lib/table";
 import { companyHasLiveError } from "@/lib/company-status";
-import type { Company, ImportReport } from "@/lib/types";
+import type { Company, CompanyQualityMetric, CompanySource, ImportReport } from "@/lib/types";
 
 const PAGE_SIZE = 50;
 
-type CompanySortKey = "name" | "adapter" | "status" | "last_success_at" | "last_error";
+type CompanySortKey =
+  | "name"
+  | "sources"
+  | "high_match_60_pct"
+  | "eligible_jobs"
+  | "missing_score_count"
+  | "status"
+  | "last_success_at"
+  | "last_error";
 
 function getCompanyStatus(company: Company): {
   status: "active" | "paused" | "no_source";
@@ -56,9 +64,58 @@ function getCompanyStatus(company: Company): {
   return { status: "active", label: "Active" };
 }
 
+function getSourceHealth(companyEnabled: boolean, src: CompanySource): {
+  tone: "active" | "paused" | "error";
+  label: string;
+} {
+  if (!companyEnabled || !src.is_enabled) {
+    return { tone: "paused", label: "paused" };
+  }
+  if (src.last_error || (src.consecutive_failures ?? 0) > 0) {
+    return { tone: "error", label: "error" };
+  }
+  return { tone: "active", label: "active" };
+}
+
+function getLatestSourceSuccess(company: Company): string | null {
+  let latest: string | null = null;
+  let latestMs = -Infinity;
+  for (const src of company.sources) {
+    if (!src.last_success_at) continue;
+    const ms = Date.parse(src.last_success_at);
+    if (!Number.isNaN(ms) && ms > latestMs) {
+      latestMs = ms;
+      latest = src.last_success_at;
+    } else if (latest === null) {
+      latest = src.last_success_at;
+    }
+  }
+  return latest;
+}
+
+function getCombinedSourceErrors(company: Company): string | null {
+  const errs = company.sources
+    .filter((s) => Boolean(s.last_error))
+    .map((s) =>
+      company.sources.length > 1 ? `[${s.source_type}] ${s.last_error}` : String(s.last_error)
+    );
+  return errs.length > 0 ? errs.join("\n\n") : null;
+}
+
+function getMaxConsecutiveFailures(company: Company): number {
+  let max = 0;
+  for (const src of company.sources) {
+    if ((src.consecutive_failures ?? 0) > max) {
+      max = src.consecutive_failures ?? 0;
+    }
+  }
+  return max;
+}
+
 export default function CompaniesPage() {
   const { isAdmin } = useAuthOrFetch();
   const [companies, setCompanies] = useState<Company[]>([]);
+  const [metricsMap, setMetricsMap] = useState<Map<number, CompanyQualityMetric>>(new Map());
   const [loading, setLoading] = useState(true);
   const [fetchErr, setFetchErr] = useState<string | null>(null);
   const [search, setSearch] = useState("");
@@ -84,16 +141,31 @@ export default function CompaniesPage() {
     if (!silent) setLoading(true);
     setFetchErr(null);
     try {
-      const data = await apiFetch<Company[]>("/api/v1/companies");
-      setCompanies(data);
-      try {
-        window.sessionStorage.setItem("autojobs_companies_swr_v1", JSON.stringify(data));
-      } catch {
-        /* ignore storage errors */
-      }
-    } catch (err) {
-      if (!silent) {
+      const [companiesRes, metricsRes] = await Promise.allSettled([
+        apiFetch<Company[]>("/api/v1/companies"),
+        apiFetch<CompanyQualityMetric[]>("/api/v1/jobs/company-quality-metrics"),
+      ]);
+      if (companiesRes.status === "fulfilled") {
+        setCompanies(companiesRes.value);
+        try {
+          window.sessionStorage.setItem(
+            "autojobs_companies_swr_v1",
+            JSON.stringify(companiesRes.value)
+          );
+        } catch {
+          /* ignore storage errors */
+        }
+      } else if (!silent) {
+        const err = companiesRes.reason;
         setFetchErr(err instanceof ApiError ? err.message : "Failed to load monitored companies.");
+      }
+
+      if (metricsRes.status === "fulfilled" && Array.isArray(metricsRes.value)) {
+        const nextMap = new Map<number, CompanyQualityMetric>();
+        for (const m of metricsRes.value) {
+          nextMap.set(m.company_id, m);
+        }
+        setMetricsMap(nextMap);
       }
     } finally {
       setLoading(false);
@@ -135,8 +207,8 @@ export default function CompaniesPage() {
   const adapterCounts = useMemo(() => {
     const counts: Record<string, number> = {};
     for (const c of statusScopedCompanies) {
-      const srcType = c.sources[0]?.source_type || "";
-      if (srcType) {
+      const seenTypes = new Set(c.sources.map((s) => s.source_type).filter(Boolean));
+      for (const srcType of seenTypes) {
         counts[srcType] = (counts[srcType] ?? 0) + 1;
       }
     }
@@ -150,20 +222,21 @@ export default function CompaniesPage() {
         if (statusFilter === "active" && !c.is_enabled) return false;
         if (statusFilter === "paused" && c.is_enabled) return false;
         if (statusFilter === "error" && !companyHasLiveError(c)) return false;
-        const src = c.sources[0];
-        const srcType = src?.source_type || "";
-        if (adapterFilter && srcType !== adapterFilter) return false;
+        if (adapterFilter && !c.sources.some((s) => s.source_type === adapterFilter)) return false;
         if (q) {
+          const sourceHay = c.sources
+            .map((s) => `${s.source_type} ${s.source_url} ${s.last_error || ""}`)
+            .join(" ");
           const hay =
-            `${c.name} ${c.careers_url} ${c.notes || ""} ${srcType} ${src?.last_error || ""}`.toLowerCase();
+            `${String(c.id)} ${c.name} ${c.careers_url} ${c.notes || ""} ${sourceHay}`.toLowerCase();
           if (!hay.includes(q)) return false;
         }
         return true;
       })
       .sort((a, b) => {
         if (statusFilter === "error") {
-          const fa = a.sources[0]?.consecutive_failures ?? 0;
-          const fb = b.sources[0]?.consecutive_failures ?? 0;
+          const fa = getMaxConsecutiveFailures(a);
+          const fb = getMaxConsecutiveFailures(b);
           if (fa !== fb) return fb - fa;
         }
         if (a.is_enabled !== b.is_enabled) return a.is_enabled ? -1 : 1;
@@ -172,12 +245,15 @@ export default function CompaniesPage() {
 
     return sortRows(base, sort, {
       name: (c) => c.name,
-      adapter: (c) => c.sources[0]?.source_type || "",
+      sources: (c) => c.sources.length,
+      high_match_60_pct: (c) => metricsMap.get(c.id)?.high_match_60_pct ?? -1,
+      eligible_jobs: (c) => metricsMap.get(c.id)?.eligible_jobs ?? -1,
+      missing_score_count: (c) => metricsMap.get(c.id)?.missing_score_count ?? -1,
       status: (c) => getCompanyStatus(c).label,
-      last_success_at: (c) => c.sources[0]?.last_success_at ?? null,
-      last_error: (c) => c.sources[0]?.last_error ?? null,
+      last_success_at: (c) => getLatestSourceSuccess(c),
+      last_error: (c) => getCombinedSourceErrors(c),
     });
-  }, [companies, search, statusFilter, adapterFilter, sort]);
+  }, [companies, metricsMap, search, statusFilter, adapterFilter, sort]);
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const paged = filtered.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE);
@@ -318,17 +394,36 @@ export default function CompaniesPage() {
   function handleExportSelected() {
     downloadCsv(
       "autojobs-selected-companies.csv",
-      ["ID", "Company", "Careers URL", "Adapter", "Status", "Last Success (IST)", "Last Error"],
+      [
+        "ID",
+        "Company",
+        "Careers URL",
+        "Sources",
+        "60+ High-Match %",
+        "Eligible Jobs",
+        "Open Jobs",
+        "Missing Scores",
+        "Status",
+        "Last Success (IST)",
+        "Last Error",
+      ],
       selectedCompanies.map((c) => {
-        const src = c.sources[0];
+        const m = metricsMap.get(c.id);
+        const sourcesSummary = c.sources
+          .map((s) => `${s.source_type}:${getSourceHealth(c.is_enabled, s).label}`)
+          .join("; ");
         return [
           c.id,
           c.name,
           c.careers_url,
-          src?.source_type || "",
+          sourcesSummary,
+          m ? m.high_match_60_pct : "",
+          m ? m.eligible_jobs : "",
+          m ? m.open_jobs : "",
+          m ? m.missing_score_count : "",
           getCompanyStatus(c).label,
-          formatIST(src?.last_success_at),
-          src?.last_error || "",
+          formatIST(getLatestSourceSuccess(c)),
+          getCombinedSourceErrors(c) || "",
         ];
       })
     );
@@ -537,9 +632,24 @@ export default function CompaniesPage() {
                   onSort={() => setSort((s) => toggleSort(s, "name"))}
                 />
                 <SortableTh
-                  label="Adapter"
-                  direction={sort?.key === "adapter" ? sort.direction : null}
-                  onSort={() => setSort((s) => toggleSort(s, "adapter"))}
+                  label="Sources"
+                  direction={sort?.key === "sources" ? sort.direction : null}
+                  onSort={() => setSort((s) => toggleSort(s, "sources"))}
+                />
+                <SortableTh
+                  label="60+ High-Match %"
+                  direction={sort?.key === "high_match_60_pct" ? sort.direction : null}
+                  onSort={() => setSort((s) => toggleSort(s, "high_match_60_pct"))}
+                />
+                <SortableTh
+                  label="Eligible / Open"
+                  direction={sort?.key === "eligible_jobs" ? sort.direction : null}
+                  onSort={() => setSort((s) => toggleSort(s, "eligible_jobs"))}
+                />
+                <SortableTh
+                  label="Missing Scores"
+                  direction={sort?.key === "missing_score_count" ? sort.direction : null}
+                  onSort={() => setSort((s) => toggleSort(s, "missing_score_count"))}
                 />
                 <SortableTh
                   label="Status"
@@ -563,25 +673,29 @@ export default function CompaniesPage() {
             </thead>
             <tbody className="divide-y divide-[var(--border)]">
               {loading ? (
-                <TableSkeleton rows={6} cols={7} />
+                <TableSkeleton rows={6} cols={10} />
               ) : paged.length === 0 ? (
                 <tr>
-                  <td colSpan={7}>
+                  <td colSpan={10}>
                     <EmptyState
                       title="No companies match this filter"
                       description="Switch status tabs, clear search text, or add a new company source."
                       action={
-                        <Button variant="primary" size="sm" onClick={() => setShowAdd(true)}>
-                          <Plus className="w-3.5 h-3.5" />
-                          Add company
-                        </Button>
+                        isAdmin ? (
+                          <Button variant="primary" size="sm" onClick={() => setShowAdd(true)}>
+                            <Plus className="w-3.5 h-3.5" />
+                            Add company
+                          </Button>
+                        ) : undefined
                       }
                     />
                   </td>
                 </tr>
               ) : (
                 paged.map((c) => {
-                  const src = c.sources[0];
+                  const metric = metricsMap.get(c.id);
+                  const latestSuccess = getLatestSourceSuccess(c);
+                  const combinedError = getCombinedSourceErrors(c);
                   const isSelected = selectedIds.has(c.id);
                   const isBusy = rowBusyId === c.id;
                   return (
@@ -614,18 +728,77 @@ export default function CompaniesPage() {
                           {c.careers_url}
                         </div>
                       </td>
-                      <td className="px-2.5 py-3 font-mono text-xs text-[var(--ink-secondary)]">
-                        {src?.source_type || "—"}
+                      <td className="px-2.5 py-3 min-w-[160px]">
+                        <div className="text-xs font-medium text-[var(--ink-secondary)] tabular-nums">
+                          {c.sources.length} {c.sources.length === 1 ? "source" : "sources"}
+                        </div>
+                        {c.sources.length > 0 && (
+                          <div className="flex flex-wrap gap-1 mt-1">
+                            {c.sources.map((src) => {
+                              const health = getSourceHealth(c.is_enabled, src);
+                              const dotCls =
+                                health.tone === "active"
+                                  ? "bg-[var(--status-ok)]"
+                                  : health.tone === "error"
+                                    ? "bg-[var(--status-danger)]"
+                                    : "bg-[var(--ink-muted)]";
+                              return (
+                                <span
+                                  key={src.id}
+                                  title={`${src.source_type} (${health.label}) · ${src.source_url} · Last success: ${formatIST(src.last_success_at)}${src.last_error ? ` · Error: ${src.last_error}` : ""}`}
+                                  className="inline-flex items-center gap-1 rounded border border-[var(--border)] bg-[var(--surface-subtle)] px-1.5 py-0.5 font-mono text-[11px] text-[var(--ink-secondary)]"
+                                >
+                                  <span className={`w-1.5 h-1.5 rounded-full ${dotCls}`} />
+                                  {src.source_type}
+                                </span>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </td>
+                      <td className="px-2.5 py-3 tabular-nums whitespace-nowrap">
+                        {metric ? (
+                          <div>
+                            <div className="font-mono text-xs font-semibold text-[var(--ink)]">
+                              {metric.eligible_jobs > 0
+                                ? `${metric.high_match_60_pct.toFixed(1)}%`
+                                : "0%"}
+                            </div>
+                            <div className="text-[11px] text-[var(--ink-muted)]">
+                              {metric.high_match_60_count}/{metric.eligible_jobs}
+                            </div>
+                          </div>
+                        ) : (
+                          <span className="text-xs text-[var(--ink-muted)]">—</span>
+                        )}
+                      </td>
+                      <td className="px-2.5 py-3 font-mono text-xs text-[var(--ink-secondary)] tabular-nums whitespace-nowrap">
+                        {metric ? `${metric.eligible_jobs} / ${metric.open_jobs}` : "—"}
+                      </td>
+                      <td className="px-2.5 py-3 font-mono text-xs tabular-nums whitespace-nowrap">
+                        {metric ? (
+                          <span
+                            className={
+                              metric.missing_score_count > 0
+                                ? "font-semibold text-[var(--status-warn)]"
+                                : "text-[var(--ink-muted)]"
+                            }
+                          >
+                            {metric.missing_score_count}
+                          </span>
+                        ) : (
+                          <span className="text-[var(--ink-muted)]">—</span>
+                        )}
                       </td>
                       <td className="px-2.5 py-3">
                         <StatusPill {...getCompanyStatus(c)} />
                       </td>
                       <td className="px-2.5 py-3 font-mono text-xs text-[var(--ink-muted)] tabular-nums whitespace-nowrap">
-                        {formatIST(src?.last_success_at)}
+                        {formatIST(latestSuccess)}
                       </td>
                       <td className="px-2.5 py-3">
                         <ErrorDetailButton
-                          error={src?.last_error}
+                          error={combinedError}
                           title={`Last error — ${c.name}`}
                         />
                       </td>

@@ -314,23 +314,71 @@ class SmartRecruitersAdapter(BaseCareerAdapter):
         from app.services.http_client import create_safe_client
 
         fetch_details = bool(self.config.get("fetch_details", True))
-        max_detail_fetches = max(0, int(self.config.get("max_detail_fetches", 40)))
+        max_detail_fetches = max(0, int(self.config.get("max_detail_fetches", 60)))
+        max_pages = max(1, min(int(self.config.get("max_pages", 3)), 10))
         deadline = time.monotonic() + float(self.config.get("time_budget_seconds", 55.0))
 
         def remaining() -> float:
             return max(0.0, deadline - time.monotonic())
 
-        async with create_safe_client(timeout=15.0) as client:
-            list_timeout = max(5.0, min(25.0, remaining()))
-            resp = await asyncio.wait_for(
-                safe_request("GET", self._resolve_api_url(), timeout=15.0, client=client),
-                timeout=list_timeout,
-            )
-            payload = resp.json()
-            raw_hash = hashlib.sha256(resp.content).hexdigest()
+        base_list_url = self._resolve_api_url()
+        postings: list[dict[str, Any]] = []
+        seen_ids: set[str] = set()
+        raw_hash = ""
+        payload: dict[str, Any] = {"content": []}
 
-            if fetch_details and isinstance(payload, dict) and max_detail_fetches > 0 and remaining() > 6.0:
-                postings = payload.get("content") or []
+        async with create_safe_client(timeout=15.0) as client:
+            for page in range(max_pages):
+                if page > 0 and remaining() < 6.0:
+                    break
+                offset = page * 100
+                page_url = (
+                    base_list_url
+                    if page == 0
+                    else f"{base_list_url}{'&' if '?' in base_list_url else '?'}offset={offset}"
+                )
+                list_timeout = max(5.0, min(25.0, remaining()))
+                try:
+                    resp = await asyncio.wait_for(
+                        safe_request("GET", page_url, timeout=15.0, client=client),
+                        timeout=list_timeout,
+                    )
+                except (asyncio.TimeoutError, TransientHTTPError):
+                    if postings:
+                        break
+                    raise
+                page_payload = resp.json()
+                if page == 0:
+                    raw_hash = hashlib.sha256(resp.content).hexdigest()
+                    if isinstance(page_payload, dict):
+                        payload = dict(page_payload)
+                batch = (
+                    page_payload.get("content") or []
+                    if isinstance(page_payload, dict)
+                    else (page_payload if isinstance(page_payload, list) else [])
+                )
+                if not batch:
+                    break
+                for item in batch:
+                    if not isinstance(item, dict):
+                        continue
+                    jid = str(item.get("id") or "")
+                    if jid and jid in seen_ids:
+                        continue
+                    if jid:
+                        seen_ids.add(jid)
+                    postings.append(item)
+                total_found = (
+                    int(page_payload.get("totalFound") or 0)
+                    if isinstance(page_payload, dict)
+                    else 0
+                )
+                if (total_found and len(postings) >= total_found) or len(batch) < 100:
+                    break
+
+            payload["content"] = postings
+
+            if fetch_details and postings and max_detail_fetches > 0 and remaining() > 6.0:
                 targets = [
                     p
                     for p in postings[:max_detail_fetches]

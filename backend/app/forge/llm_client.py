@@ -14,6 +14,7 @@ from typing import Any, Protocol
 import httpx
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config import settings as env_settings
 from app.forge.matcher import contains_term, flatten_profile_text
 from app.forge.schemas import (
     ClarificationQuestion,
@@ -28,6 +29,7 @@ from app.forge.schemas import (
     utc_iso,
 )
 from app.forge.settings_store import get_providers_config, resolve_api_keys
+from app.services.url_safety import validate_public_url
 
 TraceHook = Callable[[TraceEvent], Awaitable[None] | None]
 
@@ -294,10 +296,14 @@ class OpenAICompatibleClient:
         key_idx = 0
 
         url = f"{self.resolved.base_url}/chat/completions"
+        if (self.resolved.provider_name or "").strip().lower() != "ollama":
+            validate_public_url(
+                self.resolved.base_url, resolve_dns=env_settings.is_production
+            )
         last_err: Exception | None = None
         stripped_response_format = False
 
-        async with httpx.AsyncClient(timeout=self.timeout_s) as client:
+        async with httpx.AsyncClient(timeout=self.timeout_s, follow_redirects=False) as client:
             for attempt in range(1, self.max_retries + 1):
                 if keys:
                     headers["Authorization"] = f"Bearer {keys[key_idx]}"

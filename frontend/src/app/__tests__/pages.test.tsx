@@ -97,6 +97,7 @@ const MOCK_ADMIN = {
 describe("Core desk & Resume Forge page states", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    window.sessionStorage.clear();
     currentSearchParams = new URLSearchParams();
   });
 

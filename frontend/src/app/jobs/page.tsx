@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { Suspense, useEffect, useMemo, useState } from "react";
+import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import {
   flexRender,
@@ -69,7 +69,10 @@ function JobsPageInner() {
   const [repostedOnly, setRepostedOnly] = useState(
     () => searchParams.get("reposted_only") === "true"
   );
-  const [sortBy, setSortBy] = useState(() => searchParams.get("sort_by") ?? "first_seen_at");
+  const [sortBy, setSortBy] = useState(() => {
+    const sb = searchParams.get("sort_by") ?? "first_seen_at";
+    return sb === "latest_score" ? "score" : sb;
+  });
   const [page, setPage] = useState(() => {
     const p = Number(searchParams.get("page") ?? "0");
     return Number.isFinite(p) && p >= 0 ? Math.floor(p) : 0;
@@ -85,13 +88,15 @@ function JobsPageInner() {
   const [bulkBusy, setBulkBusy] = useState(false);
   const [reloadTick, setReloadTick] = useState(0);
 
+  const initialSearchRef = useRef(searchParams.toString());
+
   useEffect(() => {
     try {
       const cachedCo = window.sessionStorage.getItem("autojobs_companies_swr_v1");
       if (cachedCo) {
         setCompanies(JSON.parse(cachedCo) as Company[]);
       }
-      if (!searchParams.toString()) {
+      if (!initialSearchRef.current) {
         const cachedJobs = window.sessionStorage.getItem("autojobs_jobs_swr_v1");
         if (cachedJobs) {
           const parsed = JSON.parse(cachedJobs) as { total: number; items: JobListItem[] };

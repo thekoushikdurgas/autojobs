@@ -8,7 +8,7 @@ export default defineConfig({
   workers: 2,
   reporter: [["list"]],
   use: {
-    baseURL: "http://127.0.0.1:3100",
+    baseURL: "http://127.0.0.1:3200",
     trace: "retain-on-failure",
   },
   projects: [
@@ -26,8 +26,8 @@ export default defineConfig({
     },
   ],
   webServer: {
-    command: "npm.cmd run start -- -p 3100 -H 127.0.0.1",
-    url: "http://127.0.0.1:3100/login",
+    command: "npm.cmd run start -- -p 3200 -H 127.0.0.1",
+    url: "http://127.0.0.1:3200/login",
     reuseExistingServer: !process.env.CI,
     timeout: 120_000,
   },

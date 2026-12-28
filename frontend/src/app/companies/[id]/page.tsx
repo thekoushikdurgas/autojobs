@@ -3,7 +3,20 @@
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
-import { ArrowLeft, Briefcase, Download, Pencil, RefreshCw, Save, Trash2, X } from "lucide-react";
+import {
+  ArrowLeft,
+  Briefcase,
+  Compass,
+  Download,
+  Pause,
+  Pencil,
+  Play,
+  Plus,
+  RefreshCw,
+  Save,
+  Trash2,
+  X,
+} from "lucide-react";
 import { toast } from "sonner";
 import { AppShell } from "@/components/shell/AppShell";
 import { CompanyContactsPanel } from "@/components/outreach/CompanyContactsPanel";
@@ -27,7 +40,15 @@ import {
   Textarea,
   buttonClasses,
 } from "@/components/ui/primitives";
-import { ApiError, apiFetch } from "@/lib/api";
+import {
+  ApiError,
+  addCompanySource,
+  apiFetch,
+  deleteCompanySource,
+  discoverCompanySources,
+  fetchCompanyQualityMetrics,
+  updateCompanySource,
+} from "@/lib/api";
 import { useAuthOrFetch } from "@/lib/auth";
 import { formatIST } from "@/lib/format";
 import {
@@ -38,7 +59,14 @@ import {
   toggleSort,
   type SortState,
 } from "@/lib/table";
-import type { Company, MonitoringRun } from "@/lib/types";
+import type {
+  Company,
+  CompanyQualityMetric,
+  CompanySource,
+  DiscoverCompanySourcesResponse,
+  DiscoveredCareerSource,
+  MonitoringRun,
+} from "@/lib/types";
 
 const ADAPTER_OPTIONS = [
   "nvidia",
@@ -119,6 +147,7 @@ export default function CompanyDetailPage() {
   const params = useParams<{ id: string }>();
   const router = useRouter();
   const [company, setCompany] = useState<Company | null>(null);
+  const [qualityMetric, setQualityMetric] = useState<CompanyQualityMetric | null>(null);
   const [runs, setRuns] = useState<MonitoringRun[]>([]);
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState<string | null>(null);
@@ -135,12 +164,35 @@ export default function CompanyDetailPage() {
   const [deleting, setDeleting] = useState(false);
   const [editName, setEditName] = useState("");
   const [editUrl, setEditUrl] = useState("");
-  const [editSourceType, setEditSourceType] = useState("generic_html");
-  const [editPollInterval, setEditPollInterval] = useState("");
-  const [editConfig, setEditConfig] = useState("{}");
   const [editNotes, setEditNotes] = useState("");
   const [editEnabled, setEditEnabled] = useState(true);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
+
+  // Multi-source CRUD & discovery state
+  const [showAddSource, setShowAddSource] = useState(false);
+  const [newSourceUrl, setNewSourceUrl] = useState("");
+  const [newSourceType, setNewSourceType] = useState("");
+  const [newSourcePollInterval, setNewSourcePollInterval] = useState("");
+  const [newSourceConfig, setNewSourceConfig] = useState("{}");
+  const [newSourceEnabled, setNewSourceEnabled] = useState(true);
+  const [sourceSaving, setSourceSaving] = useState(false);
+  const [sourceErr, setSourceErr] = useState<string | null>(null);
+
+  const [editingSourceId, setEditingSourceId] = useState<number | null>(null);
+  const [editSrcUrl, setEditSrcUrl] = useState("");
+  const [editSrcType, setEditSrcType] = useState("generic_html");
+  const [editSrcPollInterval, setEditSrcPollInterval] = useState("");
+  const [editSrcConfig, setEditSrcConfig] = useState("{}");
+  const [editSrcEnabled, setEditSrcEnabled] = useState(true);
+
+  const [deleteSourceTarget, setDeleteSourceTarget] = useState<CompanySource | null>(null);
+  const [deletingSource, setDeletingSource] = useState(false);
+
+  const [discovering, setDiscovering] = useState(false);
+  const [discoveryReport, setDiscoveryReport] = useState<DiscoverCompanySourcesResponse | null>(
+    null
+  );
+  const [addingDiscoveredUrl, setAddingDiscoveredUrl] = useState<string | null>(null);
 
   useEffect(() => {
     const timer = setInterval(() => setNowMs(Date.now()), 1000);
@@ -151,21 +203,25 @@ export default function CompanyDetailPage() {
     setLoading(true);
     setErr(null);
     try {
-      const c = await apiFetch<Company>(`/api/v1/companies/${id}`);
-      setCompany(c);
-      setEditName(c.name);
-      setEditUrl(c.careers_url);
-      setEditSourceType(c.sources[0]?.source_type || "generic_html");
-      setEditPollInterval(
-        c.sources[0]?.poll_interval_seconds != null
-          ? String(c.sources[0].poll_interval_seconds)
-          : ""
-      );
-      setEditConfig(JSON.stringify(c.sources[0]?.config_json || {}, null, 2));
-      setEditNotes(c.notes || "");
-      setEditEnabled(c.is_enabled);
-    } catch (error) {
-      setErr(error instanceof ApiError ? error.message : "Could not load company details.");
+      const [companyRes, metricsRes] = await Promise.allSettled([
+        apiFetch<Company>(`/api/v1/companies/${id}`),
+        fetchCompanyQualityMetrics(),
+      ]);
+      if (companyRes.status === "fulfilled") {
+        const c = companyRes.value;
+        setCompany(c);
+        setEditName(c.name);
+        setEditUrl(c.careers_url);
+        setEditNotes(c.notes || "");
+        setEditEnabled(c.is_enabled);
+      } else {
+        const error = companyRes.reason;
+        setErr(error instanceof ApiError ? error.message : "Could not load company details.");
+      }
+      if (metricsRes.status === "fulfilled") {
+        const match = metricsRes.value.find((m) => m.company_id === Number(id)) ?? null;
+        setQualityMetric(match);
+      }
     } finally {
       setLoading(false);
     }
@@ -231,51 +287,174 @@ export default function CompanyDetailPage() {
     e.preventDefault();
     if (!company) return;
     setErr(null);
-    let parsedConfig: Record<string, unknown> = {};
-    if (editConfig.trim()) {
-      try {
-        parsedConfig = JSON.parse(editConfig);
-      } catch {
-        setErr("Adapter Config JSON must be valid JSON.");
-        return;
-      }
-    }
-    let parsedInterval: number | undefined;
-    if (editPollInterval.trim()) {
-      const n = Number(editPollInterval.trim());
-      if (!Number.isInteger(n) || n < 30 || n > 86400) {
-        setErr("Poll interval must be a whole number between 30 and 86400 seconds.");
-        return;
-      }
-      parsedInterval = n;
-    }
     try {
-      const payload: Record<string, unknown> = {
-        name: editName,
-        careers_url: editUrl,
-        source_type: editSourceType,
-        config_json: parsedConfig,
-        notes: editNotes || null,
-        is_enabled: editEnabled,
-      };
-      if (parsedInterval !== undefined) {
-        payload.poll_interval_seconds = parsedInterval;
-      }
       const updated = await apiFetch<Company>(`/api/v1/companies/${company.id}`, {
         method: "PATCH",
-        body: JSON.stringify(payload),
+        body: JSON.stringify({
+          name: editName,
+          careers_url: editUrl,
+          notes: editNotes || null,
+          is_enabled: editEnabled,
+        }),
       });
       setCompany(updated);
-      setEditPollInterval(
-        updated.sources[0]?.poll_interval_seconds != null
-          ? String(updated.sources[0].poll_interval_seconds)
-          : ""
-      );
-      setEditConfig(JSON.stringify(updated.sources[0]?.config_json || {}, null, 2));
       setEditing(false);
       toast.success("Company settings updated.");
     } catch (error) {
       setErr(error instanceof ApiError ? error.message : "Failed to update company.");
+    }
+  }
+
+  function startEditSource(src: CompanySource) {
+    setSourceErr(null);
+    setEditingSourceId(src.id);
+    setEditSrcUrl(src.source_url);
+    setEditSrcType(src.source_type || "generic_html");
+    setEditSrcPollInterval(src.poll_interval_seconds != null ? String(src.poll_interval_seconds) : "");
+    setEditSrcConfig(JSON.stringify(src.config_json || {}, null, 2));
+    setEditSrcEnabled(src.is_enabled);
+  }
+
+  function parseSourceFormInputs(
+    pollIntervalText: string,
+    configText: string
+  ): { parsedConfig: Record<string, unknown>; parsedInterval: number | null } | null {
+    let parsedConfig: Record<string, unknown> = {};
+    if (configText.trim()) {
+      try {
+        parsedConfig = JSON.parse(configText);
+      } catch {
+        setSourceErr("Adapter Config JSON must be valid JSON.");
+        return null;
+      }
+    }
+    let parsedInterval: number | null = null;
+    if (pollIntervalText.trim()) {
+      const n = Number(pollIntervalText.trim());
+      if (!Number.isInteger(n) || n < 30 || n > 86400) {
+        setSourceErr("Poll interval must be a whole number between 30 and 86400 seconds.");
+        return null;
+      }
+      parsedInterval = n;
+    }
+    return { parsedConfig, parsedInterval };
+  }
+
+  async function handleAddSource(e: React.FormEvent) {
+    e.preventDefault();
+    if (!company) return;
+    setSourceErr(null);
+    const parsed = parseSourceFormInputs(newSourcePollInterval, newSourceConfig);
+    if (!parsed) return;
+    setSourceSaving(true);
+    try {
+      await addCompanySource(company.id, {
+        source_url: newSourceUrl,
+        source_type: newSourceType || null,
+        config_json: parsed.parsedConfig,
+        poll_interval_seconds: parsed.parsedInterval,
+        is_enabled: newSourceEnabled,
+      });
+      setNewSourceUrl("");
+      setNewSourceType("");
+      setNewSourcePollInterval("");
+      setNewSourceConfig("{}");
+      setNewSourceEnabled(true);
+      setShowAddSource(false);
+      toast.success("Career source added.");
+      await loadCompany(String(company.id));
+    } catch (error) {
+      setSourceErr(error instanceof ApiError ? error.message : "Failed to add career source.");
+    } finally {
+      setSourceSaving(false);
+    }
+  }
+
+  async function handleSaveSourceEdit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!company || editingSourceId === null) return;
+    setSourceErr(null);
+    const parsed = parseSourceFormInputs(editSrcPollInterval, editSrcConfig);
+    if (!parsed) return;
+    setSourceSaving(true);
+    try {
+      await updateCompanySource(company.id, editingSourceId, {
+        source_url: editSrcUrl,
+        source_type: editSrcType,
+        config_json: parsed.parsedConfig,
+        poll_interval_seconds: parsed.parsedInterval,
+        is_enabled: editSrcEnabled,
+      });
+      setEditingSourceId(null);
+      toast.success("Career source updated.");
+      await loadCompany(String(company.id));
+    } catch (error) {
+      setSourceErr(error instanceof ApiError ? error.message : "Failed to update career source.");
+    } finally {
+      setSourceSaving(false);
+    }
+  }
+
+  async function handleToggleSourceEnabled(src: CompanySource) {
+    if (!company) return;
+    try {
+      await updateCompanySource(company.id, src.id, { is_enabled: !src.is_enabled });
+      toast.success(`${src.is_enabled ? "Paused" : "Resumed"} ${src.source_type} source.`);
+      await loadCompany(String(company.id));
+    } catch (error) {
+      toast.error(error instanceof ApiError ? error.message : "Failed to update source status.");
+    }
+  }
+
+  async function handleConfirmDeleteSource() {
+    if (!company || !deleteSourceTarget) return;
+    setDeletingSource(true);
+    try {
+      await deleteCompanySource(company.id, deleteSourceTarget.id);
+      toast.success(`Deleted ${deleteSourceTarget.source_type} source.`);
+      setDeleteSourceTarget(null);
+      await loadCompany(String(company.id));
+    } catch (error) {
+      toast.error(error instanceof ApiError ? error.message : "Failed to delete source.");
+    } finally {
+      setDeletingSource(false);
+    }
+  }
+
+  async function handleDiscoverSources() {
+    if (!company) return;
+    setDiscovering(true);
+    setSourceErr(null);
+    try {
+      const res = await discoverCompanySources(company.id, false);
+      setDiscoveryReport(res);
+      if (res.discovered.length === 0) {
+        toast.info("No additional career sources discovered.");
+      } else {
+        toast.success(`Discovered ${res.discovered.length} candidate career ${res.discovered.length === 1 ? "source" : "sources"}.`);
+      }
+    } catch (error) {
+      toast.error(error instanceof ApiError ? error.message : "Failed to discover career sources.");
+    } finally {
+      setDiscovering(false);
+    }
+  }
+
+  async function handleAddDiscoveredSource(candidate: DiscoveredCareerSource) {
+    if (!company) return;
+    setAddingDiscoveredUrl(candidate.source_url);
+    try {
+      await addCompanySource(company.id, {
+        source_url: candidate.source_url,
+        source_type: candidate.source_type,
+        is_enabled: true,
+      });
+      toast.success(`Added ${candidate.source_type} source.`);
+      await loadCompany(String(company.id));
+    } catch (error) {
+      toast.error(error instanceof ApiError ? error.message : "Failed to add discovered source.");
+    } finally {
+      setAddingDiscoveredUrl(null);
     }
   }
 
@@ -368,11 +547,11 @@ export default function CompanyDetailPage() {
             {editing && (
               <Card className="ring-1 ring-[var(--signal-border)]">
                 <CardHeader
-                  title="Edit company and source configuration"
-                  description="Update adapter settings, URL, or monitoring status"
+                  title="Edit company details"
+                  description="Update company name, primary careers URL, notes, or overall monitoring status"
                 />
                 <form onSubmit={handleSaveEdit} className="p-5 space-y-4">
-                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                     <div>
                       <FieldLabel htmlFor="edit-name">Company name</FieldLabel>
                       <Input
@@ -392,37 +571,9 @@ export default function CompanyDetailPage() {
                         onChange={(e) => setEditUrl(e.target.value)}
                       />
                     </div>
-                    <div>
-                      <FieldLabel htmlFor="edit-adapter">Adapter type</FieldLabel>
-                      <Select
-                        id="edit-adapter"
-                        value={editSourceType}
-                        onChange={(e) => setEditSourceType(e.target.value)}
-                      >
-                        {ADAPTER_OPTIONS.map((opt) => (
-                          <option key={opt} value={opt}>
-                            {opt}
-                          </option>
-                        ))}
-                      </Select>
-                    </div>
                   </div>
 
-                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                    <div>
-                      <FieldLabel htmlFor="edit-poll-interval">
-                        Scrape interval (seconds, 30–86400)
-                      </FieldLabel>
-                      <Input
-                        id="edit-poll-interval"
-                        type="number"
-                        min={30}
-                        max={86400}
-                        placeholder="Global default"
-                        value={editPollInterval}
-                        onChange={(e) => setEditPollInterval(e.target.value)}
-                      />
-                    </div>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                     <div>
                       <FieldLabel htmlFor="edit-notes">Notes</FieldLabel>
                       <Input
@@ -444,17 +595,6 @@ export default function CompanyDetailPage() {
                     </div>
                   </div>
 
-                  <div>
-                    <FieldLabel htmlFor="edit-config">Adapter config JSON</FieldLabel>
-                    <Textarea
-                      id="edit-config"
-                      rows={4}
-                      value={editConfig}
-                      onChange={(e) => setEditConfig(e.target.value)}
-                      className="font-mono text-xs"
-                    />
-                  </div>
-
                   <div className="flex justify-end gap-2">
                     <Button
                       type="button"
@@ -473,132 +613,576 @@ export default function CompanyDetailPage() {
               </Card>
             )}
 
-            {(() => {
-              const primarySource = company.sources[0];
-              const effectiveSec = primarySource?.effective_interval_seconds ?? null;
-              const baseSec =
-                primarySource?.poll_interval_seconds ??
-                primarySource?.base_interval_seconds ??
-                null;
-              const mult = primarySource?.backoff_multiplier ?? 1;
-              const streak = primarySource?.unproductive_streak ?? 0;
-              const hasSource = Boolean(primarySource);
-              const isMonitoringActive = Boolean(company.is_enabled && primarySource?.is_enabled);
-              const nextRun = formatNextRunRelative(
-                primarySource?.next_run_at,
-                Boolean(company.is_enabled && (primarySource ? primarySource.is_enabled : true)),
-                primarySource?.last_attempt_at,
-                nowMs,
-                hasSource
-              );
+            {/* Company Quality Metrics & Summary */}
+            <Card className="p-5 grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-5 text-sm">
+              <div>
+                <div className="text-xs text-[var(--ink-muted)]">Monitoring status</div>
+                <div className="flex flex-wrap items-center gap-2 mt-1">
+                  <StatusPill
+                    status={
+                      !company.is_enabled
+                        ? "paused"
+                        : company.sources.length === 0
+                          ? "default"
+                          : "active"
+                    }
+                    label={
+                      !company.is_enabled
+                        ? "Paused"
+                        : company.sources.length === 0
+                          ? "No source"
+                          : "Active"
+                    }
+                  />
+                  <span className="text-xs text-[var(--ink-muted)] tabular-nums">
+                    {company.sources.length}{" "}
+                    {company.sources.length === 1 ? "source" : "sources"}
+                  </span>
+                </div>
+              </div>
+              <div>
+                <div className="text-xs text-[var(--ink-muted)]">60+ High-Match %</div>
+                <div className="font-mono text-base font-semibold text-[var(--ink)] tabular-nums mt-1">
+                  {qualityMetric
+                    ? qualityMetric.eligible_jobs > 0
+                      ? `${qualityMetric.high_match_60_pct.toFixed(1)}%`
+                      : "0%"
+                    : "—"}
+                </div>
+                {qualityMetric && (
+                  <div className="text-xs text-[var(--ink-muted)] tabular-nums mt-0.5">
+                    {qualityMetric.high_match_60_count} / {qualityMetric.eligible_jobs} eligible
+                  </div>
+                )}
+              </div>
+              <div>
+                <div className="text-xs text-[var(--ink-muted)]">Eligible / Open Jobs</div>
+                <div className="font-mono text-base font-semibold text-[var(--ink)] tabular-nums mt-1">
+                  {qualityMetric
+                    ? `${qualityMetric.eligible_jobs} / ${qualityMetric.open_jobs}`
+                    : "—"}
+                </div>
+                {qualityMetric && (
+                  <div className="text-xs text-[var(--ink-muted)] tabular-nums mt-0.5">
+                    {qualityMetric.matching_coverage_pct.toFixed(1)}% scored
+                  </div>
+                )}
+              </div>
+              <div>
+                <div className="text-xs text-[var(--ink-muted)]">Missing Scores</div>
+                <div
+                  className={`font-mono text-base font-semibold tabular-nums mt-1 ${
+                    qualityMetric && qualityMetric.missing_score_count > 0
+                      ? "text-[var(--status-warn)]"
+                      : "text-[var(--ink)]"
+                  }`}
+                >
+                  {qualityMetric ? qualityMetric.missing_score_count : "—"}
+                </div>
+                {qualityMetric && (
+                  <div className="text-xs text-[var(--ink-muted)] tabular-nums mt-0.5">
+                    {qualityMetric.scored_eligible_jobs} scored eligible
+                  </div>
+                )}
+              </div>
+              {company.notes && (
+                <div className="sm:col-span-2 md:col-span-4 text-xs text-[var(--ink-secondary)] pt-2 border-t border-[var(--border)]">
+                  Notes: {company.notes}
+                </div>
+              )}
+            </Card>
 
-              return (
-                <Card className="p-5 grid grid-cols-1 md:grid-cols-3 gap-5 text-sm">
-                  <div>
-                    <div className="text-xs text-[var(--ink-muted)]">Adapter type</div>
-                    <div className="font-mono font-medium text-[var(--ink)] mt-1">
-                      {primarySource?.source_type || "—"}
+            {/* Career Sources Management */}
+            <Card className="overflow-hidden">
+              <CardHeader
+                title={`Career sources (${company.sources.length})`}
+                description="All monitored career-page endpoints for this company"
+                action={
+                  isAdmin ? (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        size="sm"
+                        disabled={discovering}
+                        onClick={handleDiscoverSources}
+                      >
+                        <Compass className={`w-3.5 h-3.5 ${discovering ? "animate-spin" : ""}`} />
+                        {discovering ? "Discovering..." : "Discover sources"}
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="primary"
+                        size="sm"
+                        onClick={() => {
+                          setSourceErr(null);
+                          setShowAddSource((v) => !v);
+                        }}
+                      >
+                        {showAddSource ? <X className="w-3.5 h-3.5" /> : <Plus className="w-3.5 h-3.5" />}
+                        {showAddSource ? "Close" : "Add source"}
+                      </Button>
                     </div>
-                  </div>
-                  <div>
-                    <div className="text-xs text-[var(--ink-muted)]">Last attempt / success</div>
-                    <div className="font-mono text-xs text-[var(--ink)] tabular-nums mt-1.5">
-                      {formatIST(primarySource?.last_attempt_at)}
-                      <span className="mx-1.5 text-[var(--border-strong)]">/</span>
-                      {formatIST(primarySource?.last_success_at)}
+                  ) : undefined
+                }
+              />
+
+              {sourceErr && (
+                <StatusBanner tone="danger" className="mx-5 mt-4">
+                  {sourceErr}
+                </StatusBanner>
+              )}
+
+              {discoveryReport !== null && (
+                <div className="mx-5 mt-4 p-4 rounded-lg border border-[var(--border)] bg-[var(--surface-subtle)] space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="text-xs font-semibold text-[var(--ink)]">
+                      Discovered candidate sources ({discoveryReport.discovered.length})
                     </div>
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => setDiscoveryReport(null)}
+                    >
+                      Dismiss
+                    </Button>
                   </div>
-                  <div>
-                    <div className="text-xs text-[var(--ink-muted)]">Consecutive failures</div>
-                    <div className="font-semibold text-[var(--ink)] tabular-nums mt-1">
-                      {primarySource?.consecutive_failures ?? 0}
+                  {discoveryReport.redirect_detected && discoveryReport.final_url && (
+                    <div className="text-xs text-[var(--ink-secondary)] rounded border border-[var(--border)] bg-[var(--surface)] px-3 py-2">
+                      Redirect detected:{" "}
+                      <span className="font-mono">{discoveryReport.redirected_from || company.careers_url}</span>
+                      {" -> "}
+                      <span className="font-mono font-medium">{discoveryReport.final_url}</span>
                     </div>
-                  </div>
-                  <div>
-                    <div className="text-xs text-[var(--ink-muted)]">Scrape interval</div>
-                    <div className="flex flex-wrap items-center gap-2 mt-1">
-                      <span className="font-mono font-medium text-[var(--ink)] tabular-nums">
-                        {formatIntervalSeconds(effectiveSec)}
-                      </span>
-                      {effectiveSec != null && (
-                        <span className="text-xs text-[var(--ink-muted)] tabular-nums">
-                          ({effectiveSec}s)
-                        </span>
-                      )}
-                      {mult > 1 ? (
-                        <StatusPill
-                          status="running"
-                          label={`${mult}× backoff${streak > 0 ? ` · streak ${streak}` : ""}`}
-                        />
-                      ) : (
-                        <StatusPill
-                          status="default"
-                          label={primarySource?.poll_interval_seconds != null ? "custom 1×" : "1× default"}
-                        />
-                      )}
+                  )}
+                  {discoveryReport.discovered.length === 0 ? (
+                    <div className="text-xs text-[var(--ink-muted)]">
+                      No additional career sources were detected from {company.careers_url}.
                     </div>
-                    {baseSec != null && effectiveSec != null && effectiveSec !== baseSec && (
-                      <div className="text-[11px] text-[var(--ink-muted)] mt-1 tabular-nums">
-                        Base: {formatIntervalSeconds(baseSec)} ({baseSec}s)
-                      </div>
-                    )}
-                  </div>
-                  <div>
-                    <div className="text-xs text-[var(--ink-muted)]">Next run</div>
-                    <div className="flex items-center gap-2 mt-1">
-                      <span className="font-mono font-medium text-[var(--ink)] tabular-nums">
-                        {nextRun.primary}
-                      </span>
-                      {nextRun.tone !== "neutral" && (
-                        <StatusPill
-                          status={nextRun.tone === "warning" ? "paused" : "active"}
-                          label={nextRun.tone === "warning" ? "paused" : "ready"}
-                        />
-                      )}
+                  ) : (
+                    <div className="space-y-2">
+                      {discoveryReport.discovered.map((cand) => {
+                        const alreadyExists = company.sources.some(
+                          (s) => s.source_url === cand.source_url
+                        );
+                        return (
+                          <div
+                            key={`${cand.source_type}-${cand.source_url}`}
+                            className="flex flex-wrap items-center justify-between gap-3 rounded border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-xs"
+                          >
+                            <div className="min-w-0 flex-1">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span className="font-mono font-semibold text-[var(--ink)]">
+                                  {cand.source_type}
+                                </span>
+                                {cand.portal_category && (
+                                  <span className="rounded bg-[var(--surface-subtle)] px-1.5 py-0.5 text-[11px] text-[var(--ink-secondary)]">
+                                    {cand.portal_category}
+                                  </span>
+                                )}
+                                <span className="text-[var(--ink-muted)] tabular-nums">
+                                  confidence:{" "}
+                                  {typeof cand.confidence === "number"
+                                    ? `${(cand.confidence * 100).toFixed(0)}%`
+                                    : cand.confidence}
+                                </span>
+                                <span className="text-[var(--ink-muted)]">
+                                  via {cand.discovered_from}
+                                </span>
+                              </div>
+                              <div className="font-mono text-[11px] text-[var(--ink-secondary)] truncate mt-0.5">
+                                {cand.source_url}
+                              </div>
+                            </div>
+                            {isAdmin && (
+                              <Button
+                                type="button"
+                                variant="secondary"
+                                size="sm"
+                                disabled={alreadyExists || addingDiscoveredUrl === cand.source_url}
+                                onClick={() => handleAddDiscoveredSource(cand)}
+                              >
+                                {alreadyExists
+                                  ? "Already added"
+                                  : addingDiscoveredUrl === cand.source_url
+                                    ? "Adding..."
+                                    : "Add source"}
+                              </Button>
+                            )}
+                          </div>
+                        );
+                      })}
                     </div>
-                    {nextRun.secondary && (
-                      <div className="font-mono text-[11px] text-[var(--ink-muted)] mt-1 tabular-nums">
-                        {nextRun.secondary}
-                      </div>
-                    )}
-                  </div>
-                  <div>
-                    <div className="text-xs text-[var(--ink-muted)]">Monitoring status</div>
-                    <div className="flex flex-wrap items-center gap-2 mt-1">
-                      <StatusPill
-                        status={!hasSource && company.is_enabled ? "default" : isMonitoringActive ? "active" : "paused"}
-                        label={
-                          !company.is_enabled
-                            ? "Paused"
-                            : !hasSource
-                              ? "No source"
-                              : primarySource?.is_enabled
-                                ? "Active"
-                                : "Paused"
-                        }
+                  )}
+                  {(discoveryReport.detected_unsupported_ats?.length ?? 0) > 0 && (
+                    <div className="text-xs text-[var(--ink-muted)] pt-1">
+                      Unsupported ATS detected:{" "}
+                      {discoveryReport.detected_unsupported_ats!
+                        .map((u) => `${u.source_type} (${u.source_url})`)
+                        .join(", ")}
+                    </div>
+                  )}
+                  {(discoveryReport.rejected_sources?.length ?? 0) > 0 && (
+                    <details className="text-xs text-[var(--ink-muted)] pt-1">
+                      <summary className="cursor-pointer select-none font-medium text-[var(--ink-secondary)]">
+                        Filtered out {discoveryReport.rejected_sources!.length} rejected{" "}
+                        {discoveryReport.rejected_sources!.length === 1 ? "URL" : "URLs"}
+                      </summary>
+                      <ul className="mt-1.5 space-y-1 pl-4 list-disc">
+                        {discoveryReport.rejected_sources!.map((r, idx) => (
+                          <li key={`${r.source_url}-${idx}`} className="font-mono text-[11px]">
+                            {r.source_url} — <span className="text-[var(--ink-secondary)]">{r.reason}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </details>
+                  )}
+                </div>
+              )}
+
+              {showAddSource && isAdmin && (
+                <form
+                  onSubmit={handleAddSource}
+                  className="mx-5 mt-4 p-4 rounded-lg border border-[var(--signal-border)] bg-[var(--surface-subtle)]/50 space-y-4"
+                >
+                  <div className="text-xs font-semibold text-[var(--ink)]">Add new career source</div>
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                    <div>
+                      <FieldLabel htmlFor="new-src-url">Source URL</FieldLabel>
+                      <Input
+                        id="new-src-url"
+                        required
+                        type="url"
+                        placeholder="https://..."
+                        value={newSourceUrl}
+                        onChange={(e) => setNewSourceUrl(e.target.value)}
                       />
-                      {streak > 0 && mult === 1 && (
-                        <span className="text-xs text-[var(--ink-muted)] tabular-nums">
-                          unproductive streak: {streak}/5
-                        </span>
-                      )}
+                    </div>
+                    <div>
+                      <FieldLabel htmlFor="new-src-type">Adapter type</FieldLabel>
+                      <Select
+                        id="new-src-type"
+                        value={newSourceType}
+                        onChange={(e) => setNewSourceType(e.target.value)}
+                      >
+                        <option value="">Auto-detect from URL</option>
+                        {ADAPTER_OPTIONS.map((opt) => (
+                          <option key={opt} value={opt}>
+                            {opt}
+                          </option>
+                        ))}
+                      </Select>
+                    </div>
+                    <div>
+                      <FieldLabel htmlFor="new-src-interval">
+                        Scrape interval (seconds, 30–86400)
+                      </FieldLabel>
+                      <Input
+                        id="new-src-interval"
+                        type="number"
+                        min={30}
+                        max={86400}
+                        placeholder="Global default"
+                        value={newSourcePollInterval}
+                        onChange={(e) => setNewSourcePollInterval(e.target.value)}
+                      />
                     </div>
                   </div>
-                  {company.notes && (
-                    <div className="md:col-span-3 text-xs text-[var(--ink-secondary)] pt-2 border-t border-[var(--border)]">
-                      Notes: {company.notes}
+                  <div>
+                    <FieldLabel htmlFor="new-src-config">Adapter config JSON</FieldLabel>
+                    <Textarea
+                      id="new-src-config"
+                      rows={3}
+                      value={newSourceConfig}
+                      onChange={(e) => setNewSourceConfig(e.target.value)}
+                      className="font-mono text-xs"
+                    />
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <label className="flex items-center gap-2 text-sm text-[var(--ink-secondary)] cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={newSourceEnabled}
+                        onChange={(e) => setNewSourceEnabled(e.target.checked)}
+                        className="accent-[var(--signal)] w-4 h-4"
+                      />
+                      Source enabled
+                    </label>
+                    <div className="flex gap-2">
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        size="sm"
+                        onClick={() => setShowAddSource(false)}
+                      >
+                        Cancel
+                      </Button>
+                      <Button type="submit" variant="primary" size="sm" disabled={sourceSaving}>
+                        <Save className="w-3.5 h-3.5" />
+                        {sourceSaving ? "Adding..." : "Add source"}
+                      </Button>
                     </div>
-                  )}
-                  {primarySource?.last_error && (
-                    <div className="md:col-span-3">
-                      <StatusBanner tone="danger" className="text-xs py-2.5 [overflow-wrap:anywhere]">
-                        Last error: {primarySource.last_error}
-                      </StatusBanner>
-                    </div>
-                  )}
-                </Card>
-              );
-            })()}
+                  </div>
+                </form>
+              )}
+
+              <div className="p-5 space-y-4">
+                {company.sources.length === 0 ? (
+                  <EmptyState
+                    title="No career sources configured"
+                    description="Add a source manually or run Discover sources to detect ATS boards."
+                  />
+                ) : (
+                  company.sources.map((src) => {
+                    const effectiveSec = src.effective_interval_seconds ?? null;
+                    const baseSec = src.poll_interval_seconds ?? src.base_interval_seconds ?? null;
+                    const mult = src.backoff_multiplier ?? 1;
+                    const streak = src.unproductive_streak ?? 0;
+                    const isSourceActive = Boolean(company.is_enabled && src.is_enabled);
+                    const hasError = Boolean(src.last_error) || (src.consecutive_failures ?? 0) > 0;
+                    const nextRun = formatNextRunRelative(
+                      src.next_run_at,
+                      isSourceActive,
+                      src.last_attempt_at,
+                      nowMs,
+                      true
+                    );
+                    const isEditingThis = editingSourceId === src.id;
+
+                    return (
+                      <div
+                        key={src.id}
+                        className="rounded-lg border border-[var(--border)] p-4 space-y-3 text-sm"
+                      >
+                        <div className="flex flex-wrap items-start justify-between gap-3">
+                          <div className="min-w-0 flex-1">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="font-mono font-semibold text-[var(--ink)]">
+                                {src.source_type}
+                              </span>
+                              <StatusPill
+                                status={
+                                  !company.is_enabled || !src.is_enabled
+                                    ? "paused"
+                                    : hasError
+                                      ? "error"
+                                      : "active"
+                                }
+                                label={
+                                  !company.is_enabled
+                                    ? "Company paused"
+                                    : !src.is_enabled
+                                      ? "Paused"
+                                      : hasError
+                                        ? "Error"
+                                        : "Active"
+                                }
+                              />
+                              {mult > 1 ? (
+                                <StatusPill
+                                  status="running"
+                                  label={`${mult}× backoff${streak > 0 ? ` · streak ${streak}` : ""}`}
+                                />
+                              ) : (
+                                <StatusPill
+                                  status="default"
+                                  label={src.poll_interval_seconds != null ? "custom 1×" : "1× default"}
+                                />
+                              )}
+                            </div>
+                            <div
+                              className="font-mono text-xs text-[var(--ink-secondary)] truncate mt-1"
+                              title={src.source_url}
+                            >
+                              {src.source_url}
+                            </div>
+                          </div>
+
+                          {isAdmin && (
+                            <div className="flex items-center gap-1.5">
+                              <Button
+                                type="button"
+                                variant="secondary"
+                                size="sm"
+                                onClick={() =>
+                                  isEditingThis ? setEditingSourceId(null) : startEditSource(src)
+                                }
+                              >
+                                {isEditingThis ? (
+                                  <X className="w-3.5 h-3.5" />
+                                ) : (
+                                  <Pencil className="w-3.5 h-3.5" />
+                                )}
+                                {isEditingThis ? "Close" : "Edit"}
+                              </Button>
+                              <Button
+                                type="button"
+                                variant="secondary"
+                                size="sm"
+                                onClick={() => handleToggleSourceEnabled(src)}
+                                title={src.is_enabled ? "Pause source" : "Resume source"}
+                              >
+                                {src.is_enabled ? (
+                                  <Pause className="w-3.5 h-3.5" />
+                                ) : (
+                                  <Play className="w-3.5 h-3.5" />
+                                )}
+                                {src.is_enabled ? "Pause" : "Resume"}
+                              </Button>
+                              <Button
+                                type="button"
+                                variant="danger"
+                                size="sm"
+                                onClick={() => setDeleteSourceTarget(src)}
+                                aria-label={`Delete ${src.source_type} source`}
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </Button>
+                            </div>
+                          )}
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4 pt-2 border-t border-[var(--border)] text-xs">
+                          <div>
+                            <div className="text-[var(--ink-muted)]">Last attempt / success</div>
+                            <div className="font-mono text-[var(--ink)] tabular-nums mt-1">
+                              {formatIST(src.last_attempt_at)}
+                              <span className="mx-1 text-[var(--border-strong)]">/</span>
+                              {formatIST(src.last_success_at)}
+                            </div>
+                          </div>
+                          <div>
+                            <div className="text-[var(--ink-muted)]">Consecutive failures</div>
+                            <div className="font-semibold text-[var(--ink)] tabular-nums mt-1">
+                              {src.consecutive_failures ?? 0}
+                            </div>
+                          </div>
+                          <div>
+                            <div className="text-[var(--ink-muted)]">Scrape interval</div>
+                            <div className="font-mono text-[var(--ink)] tabular-nums mt-1">
+                              {formatIntervalSeconds(effectiveSec)}
+                              {effectiveSec != null && (
+                                <span className="text-[var(--ink-muted)] ml-1">
+                                  ({effectiveSec}s)
+                                </span>
+                              )}
+                            </div>
+                            {baseSec != null && effectiveSec != null && effectiveSec !== baseSec && (
+                              <div className="text-[11px] text-[var(--ink-muted)] mt-0.5 tabular-nums">
+                                Base: {formatIntervalSeconds(baseSec)} ({baseSec}s)
+                              </div>
+                            )}
+                          </div>
+                          <div>
+                            <div className="text-[var(--ink-muted)]">Next run</div>
+                            <div className="font-mono text-[var(--ink)] tabular-nums mt-1">
+                              {nextRun.primary}
+                            </div>
+                            {nextRun.secondary && (
+                              <div className="font-mono text-[11px] text-[var(--ink-muted)] mt-0.5 tabular-nums">
+                                {nextRun.secondary}
+                              </div>
+                            )}
+                          </div>
+                        </div>
+
+                        {src.last_error && (
+                          <StatusBanner tone="danger" className="text-xs py-2 [overflow-wrap:anywhere]">
+                            Last error: {src.last_error}
+                          </StatusBanner>
+                        )}
+
+                        {isEditingThis && isAdmin && (
+                          <form
+                            onSubmit={handleSaveSourceEdit}
+                            className="pt-3 border-t border-[var(--border)] space-y-3"
+                          >
+                            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                              <div>
+                                <FieldLabel htmlFor={`edit-src-url-${src.id}`}>Source URL</FieldLabel>
+                                <Input
+                                  id={`edit-src-url-${src.id}`}
+                                  required
+                                  type="url"
+                                  value={editSrcUrl}
+                                  onChange={(e) => setEditSrcUrl(e.target.value)}
+                                />
+                              </div>
+                              <div>
+                                <FieldLabel htmlFor={`edit-src-type-${src.id}`}>Adapter type</FieldLabel>
+                                <Select
+                                  id={`edit-src-type-${src.id}`}
+                                  value={editSrcType}
+                                  onChange={(e) => setEditSrcType(e.target.value)}
+                                >
+                                  {ADAPTER_OPTIONS.map((opt) => (
+                                    <option key={opt} value={opt}>
+                                      {opt}
+                                    </option>
+                                  ))}
+                                </Select>
+                              </div>
+                              <div>
+                                <FieldLabel htmlFor={`edit-src-interval-${src.id}`}>
+                                  Scrape interval (30–86400s)
+                                </FieldLabel>
+                                <Input
+                                  id={`edit-src-interval-${src.id}`}
+                                  type="number"
+                                  min={30}
+                                  max={86400}
+                                  placeholder="Global default"
+                                  value={editSrcPollInterval}
+                                  onChange={(e) => setEditSrcPollInterval(e.target.value)}
+                                />
+                              </div>
+                            </div>
+                            <div>
+                              <FieldLabel htmlFor={`edit-src-config-${src.id}`}>
+                                Adapter config JSON
+                              </FieldLabel>
+                              <Textarea
+                                id={`edit-src-config-${src.id}`}
+                                rows={3}
+                                value={editSrcConfig}
+                                onChange={(e) => setEditSrcConfig(e.target.value)}
+                                className="font-mono text-xs"
+                              />
+                            </div>
+                            <div className="flex flex-wrap items-center justify-between gap-3">
+                              <label className="flex items-center gap-2 text-xs text-[var(--ink-secondary)] cursor-pointer select-none">
+                                <input
+                                  type="checkbox"
+                                  checked={editSrcEnabled}
+                                  onChange={(e) => setEditSrcEnabled(e.target.checked)}
+                                  className="accent-[var(--signal)] w-4 h-4"
+                                />
+                                Source enabled
+                              </label>
+                              <div className="flex gap-2">
+                                <Button
+                                  type="button"
+                                  variant="secondary"
+                                  size="sm"
+                                  onClick={() => setEditingSourceId(null)}
+                                >
+                                  Cancel
+                                </Button>
+                                <Button type="submit" variant="primary" size="sm" disabled={sourceSaving}>
+                                  <Save className="w-3.5 h-3.5" />
+                                  {sourceSaving ? "Saving..." : "Save source"}
+                                </Button>
+                              </div>
+                            </div>
+                          </form>
+                        )}
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            </Card>
 
             <CompanyContactsPanel companyId={company.id} companyName={company.name} />
 
@@ -642,6 +1226,9 @@ export default function CompanyDetailPage() {
                         direction={sort?.key === "started_at" ? sort.direction : null}
                         onSort={() => setSort((s) => toggleSort(s, "started_at"))}
                       />
+                      <th scope="col" className="px-4 py-3 font-medium whitespace-nowrap">
+                        Source
+                      </th>
                       <SortableTh
                         label="Status"
                         direction={sort?.key === "status" ? sort.direction : null}
@@ -672,7 +1259,7 @@ export default function CompanyDetailPage() {
                   <tbody className="divide-y divide-[var(--border)]">
                     {runs.length === 0 ? (
                       <tr>
-                        <td colSpan={7}>
+                        <td colSpan={8}>
                           <EmptyState
                             title="No runs recorded yet"
                             description="Click Check now to queue an immediate monitoring poll."
@@ -701,6 +1288,9 @@ export default function CompanyDetailPage() {
                             </td>
                             <td className="px-4 py-3 font-mono text-xs text-[var(--ink-muted)] tabular-nums whitespace-nowrap">
                               {formatIST(r.started_at)}
+                            </td>
+                            <td className="px-4 py-3 font-mono text-xs text-[var(--ink-secondary)] whitespace-nowrap">
+                              {r.source_type || "—"}
                             </td>
                             <td className="px-4 py-3">
                               <StatusPill status={r.status} />
@@ -742,6 +1332,17 @@ export default function CompanyDetailPage() {
         confirmLabel="Delete company"
         tone="danger"
         busy={deleting}
+      />
+
+      <ConfirmDialog
+        open={Boolean(deleteSourceTarget)}
+        onClose={() => setDeleteSourceTarget(null)}
+        onConfirm={handleConfirmDeleteSource}
+        title={`Delete ${deleteSourceTarget?.source_type || "career"} source?`}
+        description={`This permanently removes ${deleteSourceTarget?.source_url || "this source"} from ${company?.name || "this company"}.`}
+        confirmLabel="Delete source"
+        tone="danger"
+        busy={deletingSource}
       />
     </AppShell>
   );

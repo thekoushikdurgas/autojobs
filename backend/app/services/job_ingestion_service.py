@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.adapters.base import NormalizedJob, compute_listing_hash, normalize_text
 from app.models.base import utcnow
-from app.models.company import CompanySource
+from app.models.company import Company, CompanySource
 from app.models.job import JobEvent, JobPosting, JobSnapshot
 
 logger = logging.getLogger(__name__)
@@ -86,6 +86,9 @@ async def ingest_discovered_jobs(
     dialect_name = db.bind.dialect.name if db.bind is not None else ""
     if dialect_name == "postgresql":
         await db.execute(
+            select(Company.id).where(Company.id == source.company_id).with_for_update()
+        )
+        await db.execute(
             select(CompanySource.id).where(CompanySource.id == source.id).with_for_update()
         )
 
@@ -106,6 +109,20 @@ async def ingest_discovered_jobs(
     }
     open_by_fingerprint: dict[str, JobPosting] = {j.fingerprint: j for j in open_jobs}
     seen_open_ids: set[int] = set()
+
+    # Also load open jobs from *other* sources of the same company for cross-source deduplication
+    other_open_res = await db.execute(
+        select(JobPosting).where(
+            JobPosting.company_id == source.company_id,
+            JobPosting.company_source_id != source.id,
+            JobPosting.status == "open",
+        )
+    )
+    other_open_jobs = list(other_open_res.scalars().all())
+    other_by_fingerprint: dict[str, JobPosting] = {j.fingerprint: j for j in other_open_jobs}
+    other_by_title: dict[str, list[JobPosting]] = {}
+    for oj in other_open_jobs:
+        other_by_title.setdefault(normalize_text(oj.title), []).append(oj)
 
     # Also check closed jobs by source_job_id to detect same-ID reopen/repost
     closed_res = await db.execute(
@@ -186,6 +203,31 @@ async def ingest_discovered_jobs(
                 await db.flush()
                 summary.jobs_updated += 1
                 summary.created_event_ids.append(ev.id)
+            continue
+
+        # Cross-source deduplication: skip inserting if already open on another source for this company
+        cross_dup: JobPosting | None = other_by_fingerprint.get(job.fingerprint)
+        if cross_dup is None:
+            for cand in other_by_title.get(normalize_text(job.title), ()):
+                if (
+                    job.source_job_id
+                    and cand.source_job_id
+                    and job.source_job_id == cand.source_job_id
+                ) or (
+                    job.locations
+                    and cand.locations_json
+                    and _locations_overlap(cand.locations_json, job.locations)
+                ):
+                    cross_dup = cand
+                    break
+        if cross_dup is not None:
+            last_seen_dt = (
+                cross_dup.last_seen_at
+                if cross_dup.last_seen_at.tzinfo is not None
+                else cross_dup.last_seen_at.replace(tzinfo=timezone.utc)
+            )
+            if last_seen_dt < now:
+                cross_dup.last_seen_at = now
             continue
 
         # Not currently open — skip postings already older than retention window so

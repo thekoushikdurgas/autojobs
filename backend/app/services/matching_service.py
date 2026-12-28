@@ -87,8 +87,8 @@ _SKILL_OTHER_RE = (
     else None
 )
 
-# Long JDs burn CPU on tokenization with negligible score lift past the first ~4k chars.
-MATCH_DESC_MAX_CHARS = 4000
+# Long JDs burn CPU on tokenization with negligible score lift past ~8k chars.
+MATCH_DESC_MAX_CHARS = 8000
 
 
 def _clip_job_description(description: str | None) -> str | None:
@@ -208,7 +208,8 @@ def _extract_job_skills_with_tokens(
         _scan_skills_in_text(pref_desc, pref, pref_desc_tokens)
 
     pref -= req
-    all_desc_tokens = (main_desc_tokens | pref_desc_tokens) - _STOPWORDS
+    raw_desc_tokens = (main_desc_tokens | pref_desc_tokens) - _STOPWORDS
+    all_desc_tokens = {_stem_token(tok) for tok in raw_desc_tokens if _stem_token(tok) not in _STOPWORDS}
     return req, pref, all_desc_tokens
 
 
@@ -294,9 +295,28 @@ def _score_skills(
     return score, matched, missing, blockers, report
 
 
+def _stem_token(tok: str) -> str:
+    """Lightweight suffix normalization for responsibility token matching."""
+    if len(tok) <= 4:
+        return tok
+    for suffix in ("ings", "ment", "tion", "ation", "ing", "ied", "ies", "es", "ed", "ly"):
+        if tok.endswith(suffix) and len(tok) - len(suffix) >= 4:
+            return tok[: -len(suffix)]
+    if tok.endswith("s") and not tok.endswith("ss") and len(tok) > 4:
+        return tok[:-1]
+    return tok
+
+
 def _tokenize(text: str) -> set[str]:
     tokens = _TOKEN_RE.findall(text.lower())
-    return {t for t in tokens if t not in _STOPWORDS}
+    out: set[str] = set()
+    for t in tokens:
+        if t in _STOPWORDS:
+            continue
+        stemmed = _stem_token(t)
+        if stemmed not in _STOPWORDS:
+            out.add(stemmed)
+    return out
 
 
 def _score_responsibilities_from_tokens(
@@ -328,6 +348,15 @@ def _score_responsibilities(
     return _score_responsibilities_tokens(_tokenize(resume_corpus), job_desc)
 
 
+def _coerce_years(val: float | int | str | None) -> float | None:
+    if val is None or val == "":
+        return None
+    try:
+        return float(val)
+    except (TypeError, ValueError):
+        return None
+
+
 def _score_experience(
     candidate_years: float,
     job_min_years: float | None,
@@ -336,7 +365,13 @@ def _score_experience(
     job_desc: str | None,
 ) -> tuple[float, list[str]]:
     blockers: list[str] = []
-    low = job_min_years
+    low = _coerce_years(job_min_years)
+    if low is not None and (low < 0 or low > 20):
+        # Ignore bogus scraped numbers like "60+ years in business"
+        low = None
+    max_yrs = _coerce_years(job_max_years)
+    if max_yrs is not None and (max_yrs < 0 or max_yrs > 25):
+        max_yrs = None
     title_low = job_title.lower()
 
     if low is None:
@@ -352,7 +387,7 @@ def _score_experience(
             return 80.0, blockers
 
     if candidate_years >= low:
-        if job_max_years is not None and candidate_years > job_max_years + 3:
+        if max_yrs is not None and candidate_years > max_yrs + 3:
             return 75.0, blockers
         return 100.0, blockers
 
@@ -367,6 +402,20 @@ def _score_experience(
     return max(10.0, round(40.0 - (gap - 3.5) * 10.0, 2)), blockers
 
 
+_TITLE_SYNONYMS = {
+    "developer": "engineer",
+    "dev": "engineer",
+    "sde": "engineer",
+    "swe": "engineer",
+    "fullstack": "full",
+    "golang": "go",
+}
+
+
+def _normalize_title_tokens(title: str) -> frozenset[str]:
+    return frozenset(_TITLE_SYNONYMS.get(t, t) for t in _tokenize(title))
+
+
 def _score_title_prepared(
     prepared_titles: tuple[tuple[str, frozenset[str]], ...],
     job_title: str,
@@ -374,18 +423,19 @@ def _score_title_prepared(
     if not prepared_titles or not job_title:
         return 50.0
     norm_job = job_title.strip().lower()
-    job_tokens = _tokenize(norm_job)
+    job_tokens = _normalize_title_tokens(norm_job)
     best = 0.0
     for t_low, t_tokens in prepared_titles:
+        norm_t_tokens = frozenset(_TITLE_SYNONYMS.get(t, t) for t in t_tokens)
         if t_low == norm_job or t_low in norm_job or norm_job in t_low:
             return 100.0
-        if not t_tokens or not job_tokens:
+        if not norm_t_tokens or not job_tokens:
             continue
-        common = len(t_tokens & job_tokens)
+        common = len(norm_t_tokens & job_tokens)
         if not common:
             continue
-        jaccard = common / len(t_tokens | job_tokens)
-        coverage = common / len(t_tokens)
+        jaccard = common / len(norm_t_tokens | job_tokens)
+        coverage = common / len(norm_t_tokens)
         sim = max(jaccard, coverage * 0.9) * 100.0
         if sim > best:
             best = sim
@@ -651,3 +701,121 @@ async def score_and_persist_job(
         db.add(match)
     await db.flush()
     return match
+
+
+async def compute_company_quality_metrics(
+    db: AsyncSession,
+    *,
+    owner_id: int,
+) -> list[dict[str, Any]]:
+    """Compute per-company job matching coverage and 60+/65+/80+ high-match metrics for a user's active resume."""
+    from sqlalchemy import and_, case, func
+
+    from app.models.company import Company
+    from app.services.resume_service import get_active_resume
+
+    active_resume = await get_active_resume(db, owner_id=owner_id)
+    active_resume_id = active_resume.id if active_resume is not None else -1
+
+    stmt = (
+        select(
+            Company.id.label("company_id"),
+            Company.name.label("company_name"),
+            Company.slug.label("company_slug"),
+            func.count(JobPosting.id).label("open_jobs"),
+            func.sum(
+                case((JobPosting.location_eligibility == "eligible", 1), else_=0)
+            ).label("eligible_jobs"),
+            func.sum(
+                case(
+                    (
+                        and_(
+                            JobPosting.location_eligibility == "eligible",
+                            JobMatch.id.is_not(None),
+                        ),
+                        1,
+                    ),
+                    else_=0,
+                )
+            ).label("scored_eligible_jobs"),
+            func.sum(
+                case(
+                    (
+                        and_(
+                            JobPosting.location_eligibility == "eligible",
+                            JobMatch.total_score >= 60.0,
+                        ),
+                        1,
+                    ),
+                    else_=0,
+                )
+            ).label("high_match_60_count"),
+            func.sum(
+                case(
+                    (
+                        and_(
+                            JobPosting.location_eligibility == "eligible",
+                            JobMatch.total_score >= 65.0,
+                        ),
+                        1,
+                    ),
+                    else_=0,
+                )
+            ).label("high_match_65_count"),
+            func.sum(
+                case(
+                    (
+                        and_(
+                            JobPosting.location_eligibility == "eligible",
+                            JobMatch.total_score >= 80.0,
+                        ),
+                        1,
+                    ),
+                    else_=0,
+                )
+            ).label("high_match_80_count"),
+        )
+        .outerjoin(
+            JobPosting,
+            and_(JobPosting.company_id == Company.id, JobPosting.status == "open"),
+        )
+        .outerjoin(
+            JobMatch,
+            and_(
+                JobMatch.job_posting_id == JobPosting.id,
+                JobMatch.resume_profile_id == active_resume_id,
+            ),
+        )
+        .group_by(Company.id, Company.name, Company.slug)
+        .order_by(Company.name.asc())
+    )
+
+    rows = (await db.execute(stmt)).all()
+    metrics: list[dict[str, Any]] = []
+    for row in rows:
+        open_jobs = int(row.open_jobs or 0)
+        eligible_jobs = int(row.eligible_jobs or 0)
+        scored_eligible = int(row.scored_eligible_jobs or 0)
+        hm60 = int(row.high_match_60_count or 0)
+        hm65 = int(row.high_match_65_count or 0)
+        hm80 = int(row.high_match_80_count or 0)
+        missing_score = max(0, eligible_jobs - scored_eligible)
+        coverage_pct = round((scored_eligible / eligible_jobs) * 100.0, 2) if eligible_jobs > 0 else 0.0
+        hm60_pct = round((hm60 / eligible_jobs) * 100.0, 2) if eligible_jobs > 0 else 0.0
+        metrics.append(
+            {
+                "company_id": int(row.company_id),
+                "company_name": row.company_name,
+                "company_slug": row.company_slug,
+                "open_jobs": open_jobs,
+                "eligible_jobs": eligible_jobs,
+                "scored_eligible_jobs": scored_eligible,
+                "high_match_60_count": hm60,
+                "high_match_65_count": hm65,
+                "high_match_80_count": hm80,
+                "missing_score_count": missing_score,
+                "matching_coverage_pct": coverage_pct,
+                "high_match_60_pct": hm60_pct,
+            }
+        )
+    return metrics

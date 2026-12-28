@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 import re
-from datetime import timedelta
+from datetime import timedelta, timezone
 
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -12,7 +12,7 @@ from sqlalchemy.orm import selectinload
 
 from app.models.base import utcnow
 from app.models.company import Company, CompanySource
-from app.models.job import JobPosting
+from app.models.job import JobEvent, JobPosting
 
 logger = logging.getLogger(__name__)
 
@@ -244,6 +244,12 @@ async def auto_pause_failing_companies(
             hard_paused += 1
         else:
             transient_paused += 1
+            cfg = dict(src.config_json or {})
+            backoff = dict(cfg.get("_adaptive_backoff") or {}) if isinstance(cfg.get("_adaptive_backoff"), dict) else {}
+            backoff["paused_reason"] = reason
+            backoff["paused_at"] = utcnow().isoformat()
+            cfg["_adaptive_backoff"] = backoff
+            src.config_json = cfg
 
         company = src.company
         if company is not None and company.is_enabled:
@@ -298,3 +304,110 @@ async def purge_expired_jobs(
         total_deleted += len(id_rows)
 
     return total_deleted
+
+
+async def auto_close_stale_open_jobs(
+    db: AsyncSession,
+    *,
+    stale_days: int = 30,
+    batch_size: int = 500,
+) -> int:
+    """Close open JobPosting rows not seen in > `stale_days` (e.g. paused/0-job sources)."""
+    days = max(1, int(stale_days))
+    now = utcnow()
+    cutoff = now - timedelta(days=days)
+    total_closed = 0
+
+    while True:
+        stale_rows = list(
+            (
+                await db.execute(
+                    select(JobPosting)
+                    .where(
+                        JobPosting.status == "open",
+                        JobPosting.last_seen_at < cutoff,
+                    )
+                    .order_by(JobPosting.id)
+                    .limit(batch_size)
+                )
+            )
+            .scalars()
+            .all()
+        )
+        if not stale_rows:
+            break
+        for job in stale_rows:
+            job.status = "closed"
+            job.closed_at = now
+            db.add(
+                JobEvent(
+                    job_posting_id=job.id,
+                    event_type="close",
+                    details_json={"reason": f"stale_not_seen_{days}d"},
+                    created_at=now,
+                )
+            )
+        await db.flush()
+        total_closed += len(stale_rows)
+        if len(stale_rows) < batch_size:
+            break
+
+    return total_closed
+
+
+async def reprobe_transient_paused_sources(
+    db: AsyncSession,
+    *,
+    cooldown_hours: int = 6,
+    limit: int = 5,
+) -> list[int]:
+    """Half-open circuit breaker: re-enable a few transient-paused sources after cooldown."""
+    now = utcnow()
+    cutoff = now - timedelta(hours=max(1, int(cooldown_hours)))
+    rows = list(
+        (
+            await db.execute(
+                select(CompanySource)
+                .options(selectinload(CompanySource.company))
+                .where(
+                    CompanySource.is_enabled.is_(False),
+                    CompanySource.consecutive_failures > 0,
+                )
+                .order_by(CompanySource.last_attempt_at.asc().nullsfirst())
+            )
+        )
+        .scalars()
+        .all()
+    )
+
+    reopened_ids: list[int] = []
+    for src in rows:
+        if len(reopened_ids) >= limit:
+            break
+        if is_hard_source_error(src.last_error):
+            continue
+        if src.last_attempt_at is not None:
+            attempt_dt = (
+                src.last_attempt_at
+                if src.last_attempt_at.tzinfo is not None
+                else src.last_attempt_at.replace(tzinfo=timezone.utc)
+            )
+            if attempt_dt > cutoff:
+                continue
+        cfg = dict(src.config_json or {})
+        backoff = dict(cfg.get("_adaptive_backoff") or {}) if isinstance(cfg.get("_adaptive_backoff"), dict) else {}
+        if backoff.get("paused_reason") == "hard_error":
+            continue
+        backoff["reason"] = "half_open_reprobe"
+        backoff.pop("paused_at", None)
+        cfg["_adaptive_backoff"] = backoff
+        src.config_json = cfg
+        src.is_enabled = True
+        src.consecutive_failures = 0
+        if src.company is not None and not src.company.is_enabled:
+            src.company.is_enabled = True
+        reopened_ids.append(src.id)
+
+    if reopened_ids:
+        await db.flush()
+    return reopened_ids

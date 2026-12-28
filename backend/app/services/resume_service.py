@@ -3,58 +3,32 @@
 from __future__ import annotations
 
 import io
+import logging
 import re
+from datetime import datetime
 from typing import Any
 
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.matching import ResumeProfile
+from app.services.skill_taxonomy import ALIAS_TO_CANON, SKILL_SYNONYMS
 
-# Curated engineering skill vocabulary for automatic extraction from uploaded resumes
-KNOWN_SKILLS = [
-    "Python",
-    "FastAPI",
-    "Django",
-    "Flask",
-    "Go",
-    "Java",
-    "TypeScript",
-    "JavaScript",
-    "Node.js",
-    "React",
-    "Next.js",
-    "C++",
-    "Rust",
-    "SQL",
-    "PostgreSQL",
-    "MySQL",
-    "MongoDB",
-    "Redis",
-    "REST APIs",
-    "GraphQL",
-    "gRPC",
-    "Docker",
-    "Kubernetes",
-    "AWS",
-    "GCP",
-    "Azure",
-    "Terraform",
-    "Linux",
-    "CI/CD",
-    "Microservices",
-    "Distributed Systems",
-    "Kafka",
-    "RabbitMQ",
-    "Celery",
-    "SQLAlchemy",
-    "LLM Integration",
-    "RAG",
-    "PyTorch",
-    "Machine Learning",
-    "System Design",
-    "Git",
-]
+logger = logging.getLogger(__name__)
+
+# Curated engineering skill vocabulary expanded from unified skill taxonomy
+KNOWN_SKILLS = sorted(
+    {
+        *(canon for canon in SKILL_SYNONYMS),
+        *(alias for aliases in SKILL_SYNONYMS.values() for alias in aliases if len(alias) >= 2),
+        "RabbitMQ",
+        "Power BI",
+        "Microsoft Excel",
+        "Browser APIs",
+    },
+    key=len,
+    reverse=True,
+)
 
 DEFAULT_INITIAL_RESUME = {
     "filename": "initial_profile.txt",
@@ -138,51 +112,136 @@ def extract_text_from_upload(filename: str, raw_bytes: bytes) -> str:
 
 
 def parse_resume_text(raw_text: str) -> dict[str, Any]:
-    """Deterministically extract skills, responsibilities, titles, and experience from resume text."""
+    """Deterministically extract skills, responsibilities, titles, education, and experience from resume text."""
     lower = raw_text.lower()
     detected_skills: list[str] = []
+    seen_canon: set[str] = set()
     for skill in KNOWN_SKILLS:
         pat = re.compile(rf"(?<!\w){re.escape(skill.lower())}(?!\w)")
         if pat.search(lower):
-            detected_skills.append(skill)
+            canon = ALIAS_TO_CANON.get(skill.lower(), skill.lower())
+            if canon not in seen_canon:
+                seen_canon.add(canon)
+                detected_skills.append(canon)
 
     # Extract bullet-like responsibility lines
+    action_verbs = (
+        "built",
+        "designed",
+        "developed",
+        "implemented",
+        "architected",
+        "deployed",
+        "managed",
+        "optimized",
+        "integrated",
+        "scaled",
+        "maintained",
+        "created",
+        "led",
+        "engineered",
+        "automated",
+        "configured",
+        "migrated",
+        "refactored",
+        "tested",
+        "shipped",
+        "collaborated",
+        "reduced",
+        "improved",
+        "increased",
+    )
     responsibilities: list[str] = []
-    for line in raw_text.splitlines():
-        clean = line.strip().lstrip("•-*–— ").strip()
-        if 30 <= len(clean) <= 260 and any(
-            verb in clean.lower()
-            for verb in (
-                "built",
-                "designed",
-                "developed",
-                "implemented",
-                "architected",
-                "deployed",
-                "managed",
-                "optimized",
-                "integrated",
-                "scaled",
-                "maintained",
-                "created",
-                "led",
-            )
-        ):
-            responsibilities.append(clean)
+    education: list[str] = []
+    target_titles: list[str] = []
+    in_education = False
 
-    # Estimate years of experience if explicitly mentioned
+    edu_markers = (
+        "b.tech",
+        "b.e.",
+        "b.s.",
+        "bachelor",
+        "m.tech",
+        "m.s.",
+        "master",
+        "ph.d",
+        "university",
+        "institute of technology",
+        "college of engineering",
+    )
+    title_markers = (
+        "software engineer",
+        "backend engineer",
+        "full stack",
+        "fullstack",
+        "frontend engineer",
+        "platform engineer",
+        "devops engineer",
+        "sde",
+        "ml engineer",
+        "ai engineer",
+        "data engineer",
+    )
+
+    for line in raw_text.splitlines():
+        stripped = line.strip()
+        if not stripped:
+            continue
+        low_line = stripped.lower().strip(":")
+        if low_line in ("education", "academic background"):
+            in_education = True
+            continue
+        if low_line in ("experience", "work experience", "skills", "technical skills", "projects", "certifications"):
+            in_education = False
+            continue
+
+        clean = stripped.lstrip("•-*–— ").strip()
+        if in_education or any(m in clean.lower() for m in edu_markers):
+            if 6 <= len(clean) <= 180 and clean not in education:
+                education.append(clean)
+        if 30 <= len(clean) <= 260 and any(verb in clean.lower() for verb in action_verbs):
+            responsibilities.append(clean)
+        elif len(clean) <= 90 and any(tm in clean.lower() for tm in title_markers):
+            role_part = clean.split("|")[0].split(" at ")[0].strip()
+            if role_part and role_part not in target_titles:
+                target_titles.append(role_part)
+
+    # Estimate years of experience from explicit mention or date-range span
     years = 2.5
     m_exp = re.search(r"(\d+(?:\.\d+)?)\+?\s*(?:years?|yrs?)\s*(?:of\s+)?experience", lower)
     if m_exp:
         years = min(30.0, float(m_exp.group(1)))
+    else:
+        year_hits = [int(y) for y in re.findall(r"\b(20[0-2]\d|199\d)\b", lower)]
+        if year_hits:
+            min_y = min(year_hits)
+            max_y = datetime.now().year if "present" in lower or "current" in lower else max(year_hits)
+            if max_y >= min_y:
+                years = round(min(30.0, max(0.5, float(max_y - min_y))), 1)
 
     return {
         "skills": detected_skills or DEFAULT_INITIAL_RESUME["skills"],
         "responsibilities": responsibilities[:15] or DEFAULT_INITIAL_RESUME["responsibilities"],
-        "target_titles": DEFAULT_INITIAL_RESUME["target_titles"],
+        "target_titles": target_titles[:6] or DEFAULT_INITIAL_RESUME["target_titles"],
         "years_of_experience": years,
-        "education": DEFAULT_INITIAL_RESUME["education"],
+        "education": education[:5] or DEFAULT_INITIAL_RESUME["education"],
     }
+
+
+def trigger_rescore_and_invalidate_cache(owner_id: int | None = None) -> bool:
+    """Invalidate job/monitoring read caches and safely enqueue background open-job rescoring."""
+    from app.services.cache import api_cache
+
+    api_cache.invalidate_prefix("jobs:")
+    api_cache.invalidate_prefix("monitoring:")
+    try:
+        from app.workers.process_tasks import rescore_all_open_jobs
+
+        rescore_all_open_jobs.delay(owner_id=owner_id)
+        return True
+    except Exception as exc:
+        logger.warning("[Resume] Failed to enqueue rescore_all_open_jobs (owner_id=%s): %s", owner_id, exc)
+        return False
 
 
 async def get_active_resume(

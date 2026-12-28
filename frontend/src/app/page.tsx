@@ -138,7 +138,6 @@ export default function OverviewPage() {
       if (!forceRefresh && jobsAuxLoaded.current) return;
       setForgeRunsLoading(true);
       setForgeRunsError(null);
-      const reqOpts: RequestInit = forceRefresh ? { cache: "reload" } : {};
       await Promise.allSettled([
         forgeApi
           .listRuns({ include_summary: false })

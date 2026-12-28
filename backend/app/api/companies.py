@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, UploadFile, status
+from pydantic import BaseModel, Field
 from sqlalchemy import asc, desc, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -22,16 +23,46 @@ from app.schemas import (
 )
 from app.services.cache import api_cache
 from app.services.company_service import (
+    add_company_source,
     create_company,
+    delete_company_source,
     get_company,
     import_companies_payload,
     list_companies,
     update_company,
+    update_company_source,
+)
+from app.services.discovery_service import (
+    discover_career_sources_detailed,
+    run_incremental_discovery_batch,
 )
 from app.services.settings_service import get_all_settings
 from app.services.url_safety import UnsafeURLError
 
 router = APIRouter(prefix="/api/v1/companies", tags=["companies"])
+
+
+class CompanySourceCreateRequest(BaseModel):
+    source_url: str = Field(..., min_length=8, max_length=1024)
+    source_type: str | None = None
+    config_json: dict[str, Any] = Field(default_factory=dict)
+    poll_interval_seconds: int | None = Field(default=None, ge=30, le=86400)
+    is_enabled: bool = True
+
+
+class CompanySourceUpdateRequest(BaseModel):
+    source_url: str | None = Field(default=None, min_length=8, max_length=1024)
+    source_type: str | None = None
+    config_json: dict[str, Any] | None = None
+    poll_interval_seconds: int | None = Field(default=None, ge=30, le=86400)
+    is_enabled: bool | None = None
+
+
+class DiscoverBatchRequest(BaseModel):
+    company_ids: list[int] | None = None
+    batch_size: int | None = Field(default=None, ge=1, le=100)
+    revalidate_days: int | None = Field(default=None, ge=1, le=365)
+    auto_add: bool = True
 
 
 def _company_to_response(
@@ -159,6 +190,26 @@ async def api_import_companies(
     return result
 
 
+@router.post("/discover-batch")
+async def api_discover_companies_batch(
+    body: DiscoverBatchRequest | None = None,
+    _admin: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    req = body or DiscoverBatchRequest()
+    result = await run_incremental_discovery_batch(
+        db,
+        revalidate_days=req.revalidate_days or settings.CAREER_DISCOVERY_REVALIDATE_DAYS,
+        batch_size=req.batch_size or settings.DISCOVERY_BATCH_SIZE,
+        company_ids=req.company_ids,
+        auto_add=req.auto_add,
+    )
+    if result.get("newly_discovered_sources_added"):
+        api_cache.invalidate_prefix("companies:")
+        api_cache.invalidate_prefix("monitoring:")
+    return result
+
+
 @router.get("/{company_id}", response_model=CompanyResponse)
 async def api_get_company(
     company_id: int,
@@ -279,6 +330,167 @@ async def api_company_runs(
     ]
 
 
+@router.post("/{company_id}/sources", response_model=CompanySourceResponse, status_code=status.HTTP_201_CREATED)
+async def api_add_company_source(
+    company_id: int,
+    body: CompanySourceCreateRequest,
+    _admin: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+) -> CompanySourceResponse:
+    company = await get_company(db, company_id)
+    if company is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Company not found")
+    try:
+        src = await add_company_source(
+            db,
+            company,
+            source_url=body.source_url,
+            source_type=body.source_type,
+            config_json=body.config_json,
+            poll_interval_seconds=body.poll_interval_seconds,
+            is_enabled=body.is_enabled,
+        )
+    except (ValueError, UnsafeURLError) as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+    await db.commit()
+    api_cache.invalidate_prefix("companies:")
+    api_cache.invalidate_prefix("monitoring:")
+    return CompanySourceResponse.model_validate(src)
+
+
+@router.patch("/{company_id}/sources/{source_id}", response_model=CompanySourceResponse)
+async def api_update_company_source(
+    company_id: int,
+    source_id: int,
+    body: CompanySourceUpdateRequest,
+    _admin: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+) -> CompanySourceResponse:
+    company = await get_company(db, company_id)
+    if company is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Company not found")
+    try:
+        src = await update_company_source(
+            db,
+            company,
+            source_id,
+            source_url=body.source_url,
+            source_type=body.source_type,
+            config_json=body.config_json,
+            poll_interval_seconds=body.poll_interval_seconds,
+            is_enabled=body.is_enabled,
+        )
+    except (ValueError, UnsafeURLError) as exc:
+        code = status.HTTP_404_NOT_FOUND if "not found" in str(exc).lower() else status.HTTP_400_BAD_REQUEST
+        raise HTTPException(status_code=code, detail=str(exc))
+    await db.commit()
+    api_cache.invalidate_prefix("companies:")
+    api_cache.invalidate_prefix("monitoring:")
+    return CompanySourceResponse.model_validate(src)
+
+
+@router.delete(
+    "/{company_id}/sources/{source_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    response_class=Response,
+)
+async def api_delete_company_source(
+    company_id: int,
+    source_id: int,
+    _admin: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+) -> Response:
+    company = await get_company(db, company_id)
+    if company is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Company not found")
+    try:
+        await delete_company_source(db, company, source_id)
+    except ValueError as exc:
+        code = status.HTTP_404_NOT_FOUND if "not found" in str(exc).lower() else status.HTTP_400_BAD_REQUEST
+        raise HTTPException(status_code=code, detail=str(exc))
+    await db.commit()
+    api_cache.invalidate_prefix("companies:")
+    api_cache.invalidate_prefix("monitoring:")
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post("/{company_id}/discover-sources")
+async def api_discover_company_sources(
+    company_id: int,
+    auto_add: bool = Query(default=False),
+    _admin: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    company = await get_company(db, company_id)
+    if company is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Company not found")
+    try:
+        report = await discover_career_sources_detailed(
+            company.careers_url,
+            company_name=company.name,
+        )
+    except UnsafeURLError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+
+    added_source_ids: list[int] = []
+    if auto_add and report.discovered:
+        for item in report.discovered:
+            try:
+                src = await add_company_source(
+                    db,
+                    company,
+                    source_url=item.source_url,
+                    source_type=item.source_type,
+                )
+                added_source_ids.append(src.id)
+                company.sources.append(src)
+            except ValueError:
+                continue
+        if added_source_ids:
+            await db.commit()
+            api_cache.invalidate_prefix("companies:")
+            api_cache.invalidate_prefix("monitoring:")
+
+    return {
+        "company_id": company.id,
+        "discovered": [
+            {
+                "source_url": d.source_url,
+                "source_type": d.source_type,
+                "confidence": d.confidence,
+                "discovered_from": d.discovered_from,
+                "redirected_from": d.redirected_from,
+                "final_url": d.final_url,
+                "portal_category": d.portal_category,
+                "ownership_verified": d.ownership_verified,
+            }
+            for d in report.discovered
+        ],
+        "rejected_sources": [
+            {
+                "source_url": r.source_url,
+                "source_type": r.source_type,
+                "discovered_from": r.discovered_from,
+                "reason": r.reason,
+            }
+            for r in report.rejected
+        ],
+        "detected_unsupported_ats": [
+            {
+                "source_url": u.source_url,
+                "source_type": u.source_type,
+                "confidence": u.confidence,
+                "discovered_from": u.discovered_from,
+            }
+            for u in report.detected_unsupported_ats
+        ],
+        "redirect_detected": report.redirect_detected,
+        "redirected_from": report.redirected_from,
+        "final_url": report.final_url,
+        "added_source_ids": added_source_ids,
+    }
+
+
 @router.post("/{company_id}/check-now")
 async def api_trigger_company_check(
     company_id: int,
@@ -294,10 +506,28 @@ async def api_trigger_company_check(
         )
 
     from app.workers.monitor_tasks import monitor_company_source
+    from app.workers.scheduler_tasks import (
+        acquire_source_dispatch_lock,
+        clear_source_dispatch_lock,
+    )
 
     await db.commit()
     enqueued: list[int] = []
+    skipped: list[int] = []
+    failed_to_queue: list[int] = []
     for source in company.sources:
-        monitor_company_source.delay(source.id)
-        enqueued.append(source.id)
-    return {"queued_source_ids": enqueued}
+        if not acquire_source_dispatch_lock(source.id):
+            skipped.append(source.id)
+            continue
+        try:
+            monitor_company_source.delay(source.id)
+            enqueued.append(source.id)
+        except Exception:
+            clear_source_dispatch_lock(source.id)
+            failed_to_queue.append(source.id)
+    return {
+        "queued_source_ids": enqueued,
+        "skipped_already_queued_ids": skipped,
+        "failed_to_queue_ids": failed_to_queue,
+        "broker_unavailable": bool(failed_to_queue),
+    }

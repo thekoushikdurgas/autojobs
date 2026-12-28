@@ -467,9 +467,12 @@ def record_process_heartbeat() -> str:
 
 
 async def _recover_pending_jobs_async() -> int:
-    """Re-enqueue jobs left in location_eligibility='pending' after a worker crash."""
+    """Re-enqueue jobs left in location_eligibility='pending' and backfill unscored eligible open jobs."""
+    from app.models.matching import JobMatch
+
     cutoff = utcnow() - timedelta(minutes=2)
     event_ids: list[int] = []
+    backfilled = 0
     async with AsyncSessionLocal() as db:
         res = await db.execute(
             select(JobPosting.id)
@@ -495,11 +498,63 @@ async def _recover_pending_jobs_async() -> int:
             if ev_id is not None:
                 event_ids.append(ev_id)
 
+        # Backfill open eligible jobs missing a JobMatch for any active resume
+        resumes = await _load_active_resumes_for_fanout(db)
+        if resumes:
+            target_resume_ids = [r.id for r in resumes]
+            fully_scored_subq = (
+                select(JobMatch.job_posting_id)
+                .where(JobMatch.resume_profile_id.in_(target_resume_ids))
+                .group_by(JobMatch.job_posting_id)
+                .having(
+                    func.count(func.distinct(JobMatch.resume_profile_id))
+                    >= len(target_resume_ids)
+                )
+            )
+            missing_jobs = list(
+                (
+                    await db.execute(
+                        select(JobPosting)
+                        .where(
+                            JobPosting.status == "open",
+                            JobPosting.location_eligibility == "eligible",
+                            JobPosting.created_at <= cutoff,
+                            ~JobPosting.id.in_(fully_scored_subq),
+                        )
+                        .order_by(desc(JobPosting.first_seen_at))
+                        .limit(100)
+                    )
+                )
+                .scalars()
+                .all()
+            )
+            if missing_jobs:
+                for resume in resumes:
+                    user_cfg = await get_all_settings(db, user_id=resume.owner_id)
+                    unpossessed_gaps = await _get_active_forge_unpossessed_gaps(
+                        db, owner_id=resume.owner_id
+                    )
+                    for job in missing_jobs:
+                        await score_and_persist_job(
+                            db,
+                            job=job,
+                            resume=resume,
+                            unpossessed_gaps=unpossessed_gaps,
+                            weights=user_cfg["score_weights"],
+                            threshold=float(user_cfg["match_threshold"]),
+                        )
+                        backfilled += 1
+                await db.commit()
+
     for ev_id in event_ids:
         process_job_event.delay(ev_id)
-    if event_ids:
-        logger.info("[Recovery] Re-enqueued %s pending job events", len(event_ids))
-    return len(event_ids)
+    if event_ids or backfilled:
+        logger.info(
+            "[Recovery] Re-enqueued %s pending job events; backfilled %s missing matches",
+            len(event_ids),
+            backfilled,
+        )
+    return len(event_ids) + backfilled
 
 
 @celery_app.task(name="app.workers.process_tasks.recover_pending_jobs")

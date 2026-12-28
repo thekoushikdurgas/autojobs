@@ -42,7 +42,10 @@ def _derive_workday_urls(source_url: str, config: dict[str, Any]) -> tuple[str, 
         site = parts[0] if parts else "External"
     detail_base = f"https://{host}/wday/cxs/{tenant}/{site}"
     jobs_api = f"{detail_base}/jobs"
-    return jobs_api, detail_base, portal_base or source_url.rstrip("/")
+    clean_portal = portal_base or source_url.rstrip("/")
+    if "/job/" in clean_portal:
+        clean_portal = clean_portal.split("/job/", 1)[0].rstrip("/")
+    return jobs_api, detail_base, clean_portal
 
 
 def _strip_html(raw: str | None) -> str | None:
@@ -157,13 +160,13 @@ class WorkdayCareerAdapter(BaseCareerAdapter):
             wd_headers["Referer"] = portal_base or origin
 
         page_size = int(self.config.get("page_size", 20))
-        max_pages = max(1, min(int(self.config.get("max_pages", 3)), 25))
+        max_pages = max(1, min(int(self.config.get("max_pages", 5)), 25))
         search_text = str(self.config.get("search_text", ""))
         if "enrich_details" in self.config:
             fetch_details = bool(self.config.get("enrich_details"))
         else:
             fetch_details = bool(self.config.get("fetch_details", True))
-        max_detail_fetches = max(0, int(self.config.get("max_detail_fetches", 20)))
+        max_detail_fetches = max(0, int(self.config.get("max_detail_fetches", 35)))
 
         # Hard wall-clock budget so Celery's soft limit is never hit; return partial jobs.
         deadline = time.monotonic() + float(self.config.get("time_budget_seconds", 55.0))
@@ -185,6 +188,7 @@ class WorkdayCareerAdapter(BaseCareerAdapter):
                 ) from exc
 
         postings: list[dict[str, Any]] = []
+        seen_paths: set[str] = set()
         async with create_safe_client() as client:
             # Warm up Cloudflare/Workday session cookies (__cf_bm, PLAY_SESSION, wday_vps_cookie)
             # before posting to the CXS JSON endpoint; even a non-200 warmup can establish __cf_bm.
@@ -266,7 +270,13 @@ class WorkdayCareerAdapter(BaseCareerAdapter):
                 batch = data.get("jobPostings") or []
                 if not batch:
                     break
-                postings.extend(batch)
+                for item in batch:
+                    ext_p = str(item.get("externalPath") or "") if isinstance(item, dict) else ""
+                    if ext_p and ext_p in seen_paths:
+                        continue
+                    if ext_p:
+                        seen_paths.add(ext_p)
+                    postings.append(item)
                 total = int(data.get("total") or 0)
                 if len(postings) >= total or len(batch) < page_size:
                     break

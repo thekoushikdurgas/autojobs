@@ -764,6 +764,21 @@ async def _resolve_bulk_job_ids(
     return [int(i) for i in (await db.execute(stmt)).scalars().all()]
 
 
+@router.get("/company-quality-metrics")
+async def api_company_quality_metrics(
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> list[dict[str, object]]:
+    """Return per-company matching coverage and 60+/65+/80+ high-match percentages."""
+    from app.services.matching_service import compute_company_quality_metrics
+
+    return await api_cache.get_or_load(
+        f"jobs:company_metrics:{user.id}",
+        30.0,
+        lambda: compute_company_quality_metrics(db, owner_id=user.id),
+    )
+
+
 @router.post("/bulk-rescore")
 async def api_bulk_rescore_jobs(
     body: BulkJobIdsRequest,
@@ -775,6 +790,7 @@ async def api_bulk_rescore_jobs(
     from app.services.matching_service import score_and_persist_job
     from app.services.resume_service import get_active_resume
     from app.services.settings_service import get_all_settings
+    from app.workers.process_tasks import _get_active_forge_unpossessed_gaps
 
     resume = await get_active_resume(db, owner_id=user.id)
     if resume is None:
@@ -784,15 +800,16 @@ async def api_bulk_rescore_jobs(
 
     target_ids = await _resolve_bulk_job_ids(db, body, owner_id=user.id)
     if len(target_ids) > 100:
-        from app.workers.process_tasks import rescore_all_open_jobs
+        from app.services.resume_service import trigger_rescore_and_invalidate_cache
 
-        rescore_all_open_jobs.delay(owner_id=user.id)
+        trigger_rescore_and_invalidate_cache(owner_id=user.id)
         return {"scored": 0, "queued": len(target_ids), "requested": len(target_ids)}
 
     app_cfg = await get_all_settings(db, user_id=user.id)
     location_policy = app_cfg["location_policy"]
     weights = app_cfg["score_weights"]
     threshold = float(app_cfg["match_threshold"])
+    unpossessed_gaps = await _get_active_forge_unpossessed_gaps(db, owner_id=user.id)
 
     rows = (
         (await db.execute(select(JobPosting).where(JobPosting.id.in_(target_ids)))).scalars().all()
@@ -814,12 +831,15 @@ async def api_bulk_rescore_jobs(
             db,
             job=job,
             resume=resume,
+            unpossessed_gaps=unpossessed_gaps,
             weights=weights,
             threshold=threshold,
         )
         scored += 1
 
     await db.commit()
+    api_cache.invalidate_prefix("jobs:")
+    api_cache.invalidate_prefix("monitoring:")
     return {"scored": scored, "requested": len(target_ids)}
 
 

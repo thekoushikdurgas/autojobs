@@ -213,6 +213,17 @@ async def _monitor_source_async(company_source_id: int) -> dict[str, int | str]:
                 )
                 if should_pause:
                     source.is_enabled = False
+                    if pause_reason != "hard_error":
+                        cfg = dict(source.config_json or {})
+                        backoff = (
+                            dict(cfg.get("_adaptive_backoff") or {})
+                            if isinstance(cfg.get("_adaptive_backoff"), dict)
+                            else {}
+                        )
+                        backoff["paused_reason"] = pause_reason
+                        backoff["paused_at"] = finished.isoformat()
+                        cfg["_adaptive_backoff"] = backoff
+                        source.config_json = cfg
                     if source.company is not None and not any(
                         s.is_enabled for s in source.company.sources
                     ):

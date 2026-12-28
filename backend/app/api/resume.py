@@ -16,6 +16,7 @@ from app.services.resume_service import (
     get_active_resume,
     list_resume_versions,
     parse_resume_text,
+    trigger_rescore_and_invalidate_cache,
 )
 
 router = APIRouter(prefix="/api/v1/resume", tags=["resume"])
@@ -56,6 +57,7 @@ async def api_create_resume_version(
         owner_id=user.id,
     )
     await db.commit()
+    trigger_rescore_and_invalidate_cache(owner_id=user.id)
     return ResumeProfileResponse.model_validate(profile)
 
 
@@ -96,6 +98,7 @@ async def api_upload_resume(
         owner_id=user.id,
     )
     await db.commit()
+    trigger_rescore_and_invalidate_cache(owner_id=user.id)
     return ResumeProfileResponse.model_validate(profile)
 
 
@@ -111,6 +114,7 @@ async def api_activate_resume_version(
             status_code=status.HTTP_404_NOT_FOUND, detail="Resume version not found"
         )
     await db.commit()
+    trigger_rescore_and_invalidate_cache(owner_id=user.id)
     return ResumeProfileResponse.model_validate(profile)
 
 
@@ -125,7 +129,6 @@ async def api_sync_resume_from_forge(
     from app.api.forge import sync_verified_profile_to_autojobs
     from app.forge.schemas import VerifiedCareerProfile
     from app.models.forge import VerifiedCareerProfileModel
-    from app.workers.process_tasks import rescore_all_open_jobs
 
     row = (
         await db.execute(
@@ -146,7 +149,7 @@ async def api_sync_resume_from_forge(
     prof = VerifiedCareerProfile.model_validate(row.profile_json)
     synced = await sync_verified_profile_to_autojobs(db, prof, owner_id=user.id)
     await db.commit()
-    rescore_all_open_jobs.delay(owner_id=user.id)
+    trigger_rescore_and_invalidate_cache(owner_id=user.id)
     return ResumeProfileResponse.model_validate(synced)
 
 
@@ -154,7 +157,5 @@ async def api_sync_resume_from_forge(
 async def api_trigger_rescore(
     user: User = Depends(get_current_user),
 ) -> dict[str, bool]:
-    from app.workers.process_tasks import rescore_all_open_jobs
-
-    rescore_all_open_jobs.delay(owner_id=user.id)
-    return {"queued": True}
+    queued = trigger_rescore_and_invalidate_cache(owner_id=user.id)
+    return {"queued": queued}

@@ -13,6 +13,7 @@ from app.config import settings as env_settings
 from app.models.base import utcnow
 from app.models.monitoring import AppSetting, UserSetting
 from app.services.settings_service import _decrypt_secret, _encrypt_secret
+from app.services.url_safety import UnsafeURLError, validate_public_url
 
 FORGE_LLM_CONFIG_KEY = "forge_llm_config"
 FORGE_LLM_SECRETS_KEY = "forge_llm_secrets_enc"
@@ -440,6 +441,13 @@ async def fetch_provider_models(
     clean_base = (base_url or "").strip().rstrip("/")
     if not clean_base:
         return [], "Provider base_url is empty"
+    if prov != "ollama":
+        try:
+            clean_base = validate_public_url(
+                clean_base, resolve_dns=env_settings.is_production
+            ).rstrip("/")
+        except UnsafeURLError as exc:
+            return [], f"Unsafe provider base_url: {exc}"
 
     headers: dict[str, str] = {"Accept": "application/json"}
     if api_key and api_key.strip():
@@ -453,7 +461,7 @@ async def fetch_provider_models(
     last_err: str | None = None
     raw_items: list[dict[str, Any]] = []
 
-    async with httpx.AsyncClient(timeout=timeout_s) as client:
+    async with httpx.AsyncClient(timeout=timeout_s, follow_redirects=False) as client:
         for url in urls_to_try:
             try:
                 resp = await client.get(url, headers=headers)

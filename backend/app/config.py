@@ -69,6 +69,11 @@ class Settings(BaseSettings):
     )
     MAX_IMPORT_BYTES: int = 10 * 1024 * 1024  # 10 MB
 
+    # Career Discovery & Source Health Revalidation
+    CAREER_DISCOVERY_REVALIDATE_DAYS: int = 14
+    SOURCE_HEALTH_CHECK_INTERVAL_HOURS: int = 24
+    DISCOVERY_BATCH_SIZE: int = 20
+
     # ResumeForge (tailoring artifacts, LaTeX, per-run git history, default LLM)
     FORGE_DATA_DIR: str = "data/forge"
     FORGE_DEFAULT_MODEL: str = "qwen2.5:7b"

@@ -47,6 +47,86 @@ export interface Company {
   sources: CompanySource[];
 }
 
+export interface CompanySourceCreatePayload {
+  source_url: string;
+  source_type?: string | null;
+  config_json?: Record<string, unknown>;
+  poll_interval_seconds?: number | null;
+  is_enabled?: boolean;
+}
+
+export interface CompanySourceUpdatePayload {
+  source_url?: string | null;
+  source_type?: string | null;
+  config_json?: Record<string, unknown> | null;
+  poll_interval_seconds?: number | null;
+  is_enabled?: boolean | null;
+}
+
+export interface DiscoveredCareerSource {
+  source_url: string;
+  source_type: string;
+  confidence: string | number;
+  discovered_from: string;
+  redirected_from?: string | null;
+  final_url?: string | null;
+  portal_category?: string | null;
+  ownership_verified?: boolean;
+}
+
+export interface RejectedCareerSource {
+  source_url: string;
+  source_type: string;
+  discovered_from: string;
+  reason: string;
+}
+
+export interface UnsupportedAtsSource {
+  source_url: string;
+  source_type: string;
+  confidence: string | number;
+  discovered_from: string;
+}
+
+export interface DiscoverCompanySourcesResponse {
+  company_id: number;
+  discovered: DiscoveredCareerSource[];
+  rejected_sources?: RejectedCareerSource[];
+  detected_unsupported_ats?: UnsupportedAtsSource[];
+  redirect_detected?: boolean;
+  redirected_from?: string | null;
+  final_url?: string | null;
+  added_source_ids: number[];
+}
+
+export interface DiscoverCompanySourcesBatchPayload {
+  company_ids?: number[] | null;
+  batch_size?: number | null;
+  revalidate_days?: number | null;
+  auto_add?: boolean;
+}
+
+export interface DiscoverCompanySourcesBatchResponse {
+  processed_companies: number;
+  newly_discovered_sources_added?: number;
+  results: Array<Record<string, unknown>>;
+}
+
+export interface CompanyQualityMetric {
+  company_id: number;
+  company_name: string;
+  company_slug: string;
+  open_jobs: number;
+  eligible_jobs: number;
+  scored_eligible_jobs: number;
+  high_match_60_count: number;
+  high_match_65_count: number;
+  high_match_80_count: number;
+  missing_score_count: number;
+  matching_coverage_pct: number;
+  high_match_60_pct: number;
+}
+
 export interface ImportReport {
   total_rows: number;
   imported_count: number;
