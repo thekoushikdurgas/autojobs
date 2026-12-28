@@ -13,7 +13,6 @@ import {
   FileCode2,
   LayoutDashboard,
   Lock,
-  Radio,
   Search,
   Send,
   ShieldCheck,
@@ -23,33 +22,50 @@ import { PublicShell } from "@/components/public/PublicShell";
 import { Button, buttonClasses } from "@/components/ui/primitives";
 import { useAuth } from "@/lib/auth";
 
+const POPULAR_SEARCHES = [
+  "Staff Infrastructure",
+  "Distributed Systems",
+  "Platform Engineer",
+  "Backend Engineer",
+  "Kubernetes",
+  "Site Reliability",
+];
+
 const WORKFLOW_STEPS = [
   {
     step: "01",
-    title: "Monitor career pages 24/7",
+    title: "01 Monitor",
     description:
-      "Track company career portals and ATS feeds automatically, detecting new openings as soon as they go live.",
+      "Continuously tracks company career portals and ATS feeds, filtering out stale reposts and surfacing fresh openings.",
+    metaLeft: "24/7 Polling",
+    metaRight: "Active",
     icon: Activity,
   },
   {
     step: "02",
-    title: "Explainable 65%+ matching",
+    title: "02 Explainable Matching",
     description:
-      "Score every role against your verified resume profile with transparent skill-level explanations and eligibility checks.",
+      "Scores every role against your verified resume profile with transparent skill-by-skill breakdowns and eligibility checks.",
+    metaLeft: "Fit Score",
+    metaRight: "Grounded",
     icon: Sparkles,
   },
   {
     step: "03",
-    title: "Grounded Resume Forge",
+    title: "03 Resume Forge",
     description:
-      "Tailor LaTeX/PDF resumes for high-match roles with strict grounding—zero fabricated metrics, titles, or skills.",
+      "Reorders and sharpens your verified experience bullets to match the role's vocabulary—zero fabricated claims or fluff.",
+    metaLeft: "LaTeX / PDF",
+    metaRight: "Verified",
     icon: FileCode2,
   },
   {
     step: "04",
-    title: "Alerts & referral outreach",
+    title: "04 Outreach",
     description:
-      "Receive instant Telegram notifications and manage targeted outreach campaigns, contacts, and follow-ups in one desk.",
+      "Coordinates targeted referral outreach, Gmail thread intelligence, and follow-ups from one calm desk.",
+    metaLeft: "Direct Track",
+    metaRight: "Ready",
     icon: Send,
   },
 ];
@@ -58,17 +74,20 @@ const HIGHLIGHTS = [
   {
     icon: Building2,
     label: "Multi-ATS discovery",
-    detail: "Greenhouse, Lever, Ashby, Workday, and custom career portals.",
+    detail:
+      "Direct indexing across Greenhouse, Lever, Ashby, Workday, and custom career boards so you catch openings early.",
   },
   {
     icon: ShieldCheck,
     label: "Verified grounding",
-    detail: "Every tailored bullet traces back to your real career profile.",
+    detail:
+      "Every tailored bullet and skill match traces back to your real engineering history—zero fabricated metrics.",
   },
   {
     icon: Bell,
     label: "Instant signal alerts",
-    detail: "Filter noise and get notified only on roles that fit your bar.",
+    detail:
+      "Quiet, high-signal Telegram notifications triggered only when a role clears your stack and match bar.",
   },
 ];
 
@@ -86,11 +105,11 @@ export default function HomePage() {
 
   return (
     <PublicShell showHeaderSearch={false}>
-      {/* Hero */}
-      <section className="max-w-6xl mx-auto px-4 sm:px-6 pt-14 pb-16 sm:pt-20 sm:pb-24">
-        <div className="max-w-3xl">
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[var(--signal-soft)] border border-[var(--signal-border)] text-[var(--signal)] text-xs font-medium mb-6">
-            <Radio className="w-3.5 h-3.5" />
+      {/* Centered Editorial Hero */}
+      <section className="max-w-6xl mx-auto px-4 sm:px-6 pt-14 pb-12 sm:pt-20 sm:pb-16">
+        <div className="max-w-3xl mx-auto text-center">
+          <div className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-[var(--signal-soft)] border border-[var(--signal-border)] text-[var(--signal)] text-xs font-medium mb-6">
+            <span className="w-1.5 h-1.5 rounded-full bg-[var(--signal)]" aria-hidden="true" />
             24/7 Career Monitoring &amp; Resume Matching Desk
           </div>
 
@@ -98,36 +117,49 @@ export default function HomePage() {
             Catch the right roles early. Tailor with verified precision.
           </h1>
 
-          <p className="mt-5 text-base sm:text-lg text-[var(--ink-secondary)] leading-relaxed max-w-2xl">
-            InfraHireJobs monitors company career pages around the clock, scores openings against
-            your resume with explainable matching, and helps you tailor and reach out from one calm
-            workspace.
+          <p className="mt-5 text-base sm:text-lg text-[var(--ink-secondary)] leading-relaxed max-w-2xl mx-auto">
+            Continuous multi-ATS monitoring for engineering and infrastructure roles—paired with
+            explainable resume matching, grounded tailoring, and instant signal alerts.
           </p>
 
-          {/* Public Search Bar */}
+          {/* Unified Pill-Card Search Bar */}
           <form
             onSubmit={handleSearchSubmit}
-            className="mt-7 flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 max-w-2xl"
+            className="mt-8 bg-[var(--surface)] border border-[var(--border-strong)] rounded-[var(--radius-lg)] p-1.5 shadow-[var(--shadow-card)] flex flex-col sm:flex-row items-stretch sm:items-center gap-2 max-w-2xl mx-auto"
           >
-            <div className="relative flex-1">
-              <Search className="w-4 h-4 text-[var(--ink-muted)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <div className="relative flex-1 flex items-center">
+              <Search className="w-4 h-4 text-[var(--ink-muted)] ml-3 shrink-0 pointer-events-none" />
               <input
                 type="search"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search jobs, companies, or job titles (e.g. Backend Engineer, Nvidia)..."
+                placeholder="Search jobs, companies, or job titles..."
                 aria-label="Search jobs, companies, or job titles"
-                className="w-full h-11 pl-10 pr-4 text-sm rounded-[var(--radius-md)] bg-[var(--surface)] border border-[var(--border-strong)] text-[var(--ink)] placeholder:text-[var(--ink-muted)] shadow-[var(--shadow-xs)] focus:outline-none focus:border-[var(--signal)]"
+                className="w-full h-10 px-3 text-sm bg-transparent text-[var(--ink)] placeholder:text-[var(--ink-muted)] focus:outline-none"
               />
             </div>
-            <Button type="submit" variant="primary" className="h-11 px-5 shrink-0">
-              <Search className="w-4 h-4" />
-              Search
+            <Button type="submit" variant="primary" className="h-10 px-5 shrink-0">
+              Search roles
+              <ArrowRight className="w-4 h-4" />
             </Button>
           </form>
 
-          {/* Public Browse Shortcuts & Auth CTAs */}
-          <div className="mt-5 flex flex-wrap items-center gap-3">
+          {/* Popular Quick-Filter Chips */}
+          <div className="mt-4 flex flex-wrap items-center justify-center gap-2 text-xs">
+            <span className="text-[var(--ink-muted)]">Popular:</span>
+            {POPULAR_SEARCHES.map((term) => (
+              <Link
+                key={term}
+                href={`/search?q=${encodeURIComponent(term)}`}
+                className="px-2.5 py-1 rounded-full bg-[var(--surface)] border border-[var(--border)] text-[var(--ink-secondary)] hover:border-[var(--signal)] hover:text-[var(--signal)] transition-colors"
+              >
+                {term}
+              </Link>
+            ))}
+          </div>
+
+          {/* Auth & Browse CTAs */}
+          <div className="mt-7 flex flex-wrap items-center justify-center gap-3">
             {!loading && isSignedIn ? (
               <Link href="/dashboard" className={buttonClasses("primary", "md")}>
                 <LayoutDashboard className="w-4 h-4" />
@@ -156,22 +188,24 @@ export default function HomePage() {
               Job titles
             </Link>
           </div>
+        </div>
 
-          <div className="mt-10 grid grid-cols-1 sm:grid-cols-3 gap-4 pt-8 border-t border-[var(--border)]">
-            {HIGHLIGHTS.map(({ icon: Icon, label, detail }) => (
-              <div key={label} className="flex items-start gap-2.5">
-                <div className="w-8 h-8 rounded-[var(--radius-sm)] bg-[var(--surface)] border border-[var(--border)] flex items-center justify-center text-[var(--signal)] shrink-0 mt-0.5">
-                  <Icon className="w-4 h-4" />
-                </div>
-                <div>
-                  <div className="text-sm font-semibold text-[var(--ink)]">{label}</div>
-                  <p className="text-xs text-[var(--ink-muted)] mt-0.5 leading-relaxed">
-                    {detail}
-                  </p>
-                </div>
+        {/* 3-Column Highlights Strip */}
+        <div className="mt-14 grid grid-cols-1 md:grid-cols-3 gap-5">
+          {HIGHLIGHTS.map(({ icon: Icon, label, detail }) => (
+            <div
+              key={label}
+              className="bg-[var(--surface)] rounded-[var(--radius-lg)] p-6 shadow-[var(--shadow-card)] flex flex-col gap-3"
+            >
+              <div className="w-9 h-9 rounded-[var(--radius-md)] bg-[var(--signal-soft)] border border-[var(--signal-border)] flex items-center justify-center text-[var(--signal)]">
+                <Icon className="w-4 h-4" />
               </div>
-            ))}
-          </div>
+              <div className="text-base font-semibold text-[var(--ink)]">{label}</div>
+              <p className="text-xs sm:text-sm text-[var(--ink-secondary)] leading-relaxed">
+                {detail}
+              </p>
+            </div>
+          ))}
         </div>
       </section>
 
@@ -181,37 +215,43 @@ export default function HomePage() {
         className="border-t border-[var(--border)] bg-[var(--surface-subtle)]/55 py-16 sm:py-20"
       >
         <div className="max-w-6xl mx-auto px-4 sm:px-6">
-          <div className="max-w-2xl mb-10">
-            <div className="text-xs font-semibold uppercase tracking-wider text-[var(--signal)]">
-              End-to-End Pipeline
+          <div className="flex flex-col md:flex-row md:items-end md:justify-between gap-4 mb-10">
+            <div>
+              <div className="text-xs font-semibold uppercase tracking-wider text-[var(--signal)]">
+                Workflow
+              </div>
+              <h2 className="mt-1.5 text-2xl sm:text-3xl font-semibold text-[var(--ink)]">
+                End-to-End Pipeline
+              </h2>
             </div>
-            <h2 className="mt-2 text-2xl sm:text-3xl font-semibold text-[var(--ink)]">
-              From live job signal to tailored application
-            </h2>
-            <p className="mt-2 text-sm text-[var(--ink-secondary)]">
-              Every stage is transparent, auditable, and built around your real career history.
+            <p className="text-sm text-[var(--ink-secondary)] max-w-md">
+              From raw ATS detection to a tailored application package in four calm, auditable
+              steps.
             </p>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-5">
-            {WORKFLOW_STEPS.map(({ step, title, description, icon: Icon }) => (
+            {WORKFLOW_STEPS.map(({ step, title, description, metaLeft, metaRight, icon: Icon }) => (
               <div
                 key={step}
-                className="bg-[var(--surface)] rounded-[var(--radius-lg)] p-5 shadow-[var(--shadow-card)] flex flex-col justify-between gap-4"
+                className="bg-[var(--surface)] rounded-[var(--radius-lg)] p-5 shadow-[var(--shadow-card)] flex flex-col justify-between gap-5"
               >
                 <div>
                   <div className="flex items-center justify-between gap-2 mb-4">
-                    <span className="w-9 h-9 rounded-[var(--radius-md)] bg-[var(--signal-soft)] border border-[var(--signal-border)] text-[var(--signal)] flex items-center justify-center">
-                      <Icon className="w-4 h-4" />
-                    </span>
-                    <span className="font-mono text-xs font-semibold text-[var(--ink-muted)]">
+                    <span className="px-2 py-0.5 rounded-[var(--radius-sm)] bg-[var(--surface-subtle)] border border-[var(--border)] font-mono text-xs font-semibold text-[var(--ink-secondary)]">
                       {step}
                     </span>
+                    <Icon className="w-4 h-4 text-[var(--ink-muted)]" />
                   </div>
                   <h3 className="text-base font-semibold text-[var(--ink)]">{title}</h3>
                   <p className="mt-2 text-xs sm:text-sm text-[var(--ink-secondary)] leading-relaxed">
                     {description}
                   </p>
+                </div>
+
+                <div className="pt-3 border-t border-[var(--border)] flex items-center justify-between text-[11px] font-mono">
+                  <span className="text-[var(--ink-muted)]">{metaLeft}</span>
+                  <span className="font-semibold text-[var(--signal)]">{metaRight}</span>
                 </div>
               </div>
             ))}

@@ -68,10 +68,10 @@ export function PublicShell({
                 <Link
                   key={href}
                   href={href}
-                  className={`transition-colors ${
+                  className={`py-1 border-b-2 transition-colors ${
                     active
-                      ? "font-semibold text-[var(--signal)]"
-                      : "text-[var(--ink-secondary)] hover:text-[var(--ink)]"
+                      ? "font-semibold text-[var(--signal)] border-[var(--signal)]"
+                      : "text-[var(--ink-secondary)] border-transparent hover:text-[var(--ink)]"
                   }`}
                 >
                   {label}

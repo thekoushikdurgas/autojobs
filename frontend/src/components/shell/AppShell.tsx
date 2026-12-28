@@ -153,8 +153,8 @@ export function AppShell({
             aria-current={active ? "page" : undefined}
             className={`group relative flex items-center ${collapsed ? "justify-center px-2" : "gap-2.5 px-3 hover:translate-x-0.5"
               } py-2 min-h-[36px] rounded-[var(--radius-md)] text-[13px] font-medium transition-[background-color,color,box-shadow,transform] duration-150 ease-[var(--ease-out)] ${active
-                ? "bg-[var(--surface-rail-active)] text-[var(--ink)] shadow-[var(--shadow-xs)]"
-                : "text-[var(--ink-secondary)] hover:bg-[var(--surface-rail-hover)] hover:text-[var(--ink)]"
+                ? "bg-[var(--signal-soft)] text-[var(--signal-hover)] shadow-[var(--shadow-xs)] border border-[var(--signal-border)]"
+                : "text-[var(--ink-secondary)] border border-transparent hover:bg-[var(--surface-rail-hover)] hover:text-[var(--ink)]"
               }`}
           >
             {active && (
