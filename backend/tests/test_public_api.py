@@ -123,5 +123,17 @@ async def test_public_search_jobs_companies_and_titles(
     assert len(sm["jobs"]) == 1
     assert sm["jobs"][0]["id"] == j1_id
     assert sm["jobs"][0]["slug"] == expected_slug
+
+    # Sitemap index & chunked endpoints
+    idx_res = await api_client.get("/api/v1/public/sitemap-index?chunk_size=100")
+    assert idx_res.status_code == 200
+    idx = idx_res.json()
+    assert idx["companies_pages"] == 1
+    assert idx["titles_pages"] == 1
+    assert idx["jobs_pages"] == 1
+
+    chunk_res = await api_client.get("/api/v1/public/sitemap-chunk?type=jobs&page=1&limit=100")
+    assert chunk_res.status_code == 200
+    assert chunk_res.json()["items"][0]["slug"] == expected_slug
     assert [c["slug"] for c in sm["companies"]] == ["acme-infra"]
     assert sm["titles"] == ["staff-backend-engineer"]

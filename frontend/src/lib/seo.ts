@@ -1,4 +1,48 @@
 export const SITE_URL = "https://infrahirejobs.co";
+export const SITEMAP_CHUNK_SIZE = 2000;
+
+export function escapeXml(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&apos;");
+}
+
+export function renderSitemapIndexXml(
+  entries: Array<{ loc: string; lastmod?: string }>
+): string {
+  const body = entries
+    .map(
+      (e) =>
+        `  <sitemap>\n    <loc>${escapeXml(e.loc)}</loc>${
+          e.lastmod ? `\n    <lastmod>${escapeXml(e.lastmod)}</lastmod>` : ""
+        }\n  </sitemap>`
+    )
+    .join("\n");
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${body}\n</sitemapindex>\n`;
+}
+
+export function renderUrlSetXml(
+  entries: Array<{
+    loc: string;
+    lastmod?: string | null;
+    changefreq?: string;
+    priority?: string;
+  }>
+): string {
+  const body = entries
+    .map((e) => {
+      const parts = [`    <loc>${escapeXml(e.loc)}</loc>`];
+      if (e.lastmod) parts.push(`    <lastmod>${escapeXml(e.lastmod)}</lastmod>`);
+      if (e.changefreq) parts.push(`    <changefreq>${escapeXml(e.changefreq)}</changefreq>`);
+      if (e.priority) parts.push(`    <priority>${escapeXml(e.priority)}</priority>`);
+      return `  <url>\n${parts.join("\n")}\n  </url>`;
+    })
+    .join("\n");
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${body}\n</urlset>\n`;
+}
 
 function getBackendOrigin(): string {
   const raw = (process.env.BACKEND_URL || "").trim().replace(/\/$/, "");

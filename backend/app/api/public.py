@@ -629,3 +629,134 @@ async def public_sitemap_data(
         ],
         "titles": title_slugs,
     }
+
+
+@router.get("/sitemap-index")
+async def public_sitemap_index(
+    chunk_size: int = Query(default=2000, ge=100, le=10000),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """Return counts and page counts for building a chunked sitemap index."""
+    companies_total = int(
+        await db.scalar(
+            select(func.count(Company.id)).where(Company.is_enabled.is_(True))
+        )
+        or 0
+    )
+    jobs_total = int(
+        await db.scalar(
+            select(func.count(JobPosting.id))
+            .select_from(JobPosting)
+            .join(Company, JobPosting.company_id == Company.id)
+            .where(Company.is_enabled.is_(True), JobPosting.status == "open")
+        )
+        or 0
+    )
+    title_rows = (
+        await db.execute(
+            select(JobPosting.title)
+            .join(Company, JobPosting.company_id == Company.id)
+            .where(Company.is_enabled.is_(True), JobPosting.status == "open")
+        )
+    ).scalars().all()
+    titles_total = len({slugify_title(t) for t in title_rows})
+
+    def _pages(total: int) -> int:
+        return max(1, (total + chunk_size - 1) // chunk_size) if total > 0 else 0
+
+    return {
+        "chunk_size": chunk_size,
+        "companies_total": companies_total,
+        "companies_pages": _pages(companies_total),
+        "titles_total": titles_total,
+        "titles_pages": _pages(titles_total),
+        "jobs_total": jobs_total,
+        "jobs_pages": _pages(jobs_total),
+    }
+
+
+@router.get("/sitemap-chunk")
+async def public_sitemap_chunk(
+    type: Literal["companies", "titles", "jobs"] = Query(...),
+    page: int = Query(default=1, ge=1),
+    limit: int = Query(default=2000, ge=1, le=10000),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """Return one paginated chunk of public URLs for child XML sitemaps."""
+    offset = (page - 1) * limit
+
+    if type == "companies":
+        rows = (
+            await db.execute(
+                select(Company.slug, Company.updated_at)
+                .where(Company.is_enabled.is_(True))
+                .order_by(Company.id.asc())
+                .offset(offset)
+                .limit(limit)
+            )
+        ).all()
+        return {
+            "type": "companies",
+            "page": page,
+            "items": [
+                {
+                    "slug": slug,
+                    "lastmod": updated_at.isoformat() if updated_at else None,
+                }
+                for slug, updated_at in rows
+            ],
+        }
+
+    if type == "titles":
+        title_rows = (
+            await db.execute(
+                select(JobPosting.title)
+                .join(Company, JobPosting.company_id == Company.id)
+                .where(Company.is_enabled.is_(True), JobPosting.status == "open")
+                .order_by(desc(JobPosting.id))
+            )
+        ).scalars().all()
+        seen: set[str] = set()
+        ordered_slugs: list[str] = []
+        for t in title_rows:
+            s = slugify_title(t)
+            if s not in seen:
+                seen.add(s)
+                ordered_slugs.append(s)
+        chunk = ordered_slugs[offset : offset + limit]
+        return {
+            "type": "titles",
+            "page": page,
+            "items": [{"slug": s, "lastmod": None} for s in chunk],
+        }
+
+    job_rows = (
+        await db.execute(
+            select(
+                JobPosting.id,
+                JobPosting.title,
+                Company.slug,
+                JobPosting.last_seen_at,
+                JobPosting.first_seen_at,
+            )
+            .join(Company, JobPosting.company_id == Company.id)
+            .where(Company.is_enabled.is_(True), JobPosting.status == "open")
+            .order_by(desc(JobPosting.id))
+            .offset(offset)
+            .limit(limit)
+        )
+    ).all()
+    return {
+        "type": "jobs",
+        "page": page,
+        "items": [
+            {
+                "id": jid,
+                "slug": build_job_slug(title, company_slug, jid),
+                "lastmod": (last_seen or first_seen).isoformat()
+                if (last_seen or first_seen)
+                else None,
+            }
+            for jid, title, company_slug, last_seen, first_seen in job_rows
+        ],
+    }
