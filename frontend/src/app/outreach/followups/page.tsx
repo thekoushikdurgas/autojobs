@@ -14,7 +14,6 @@ import {
   Card,
   CardHeader,
   EmptyState,
-  Select,
   StatusBanner,
   StatusPill,
   TableSkeleton,
@@ -321,25 +320,35 @@ export default function FollowupsAnalyticsPage() {
           }
           description="Day 7/14/21 same-thread steps (not initial outreach). Automatically cancels on reply, bounce, unsubscribe, closed job, or Day 30 expiry."
           action={
-            <Select
-              aria-label="Filter follow-up status"
-              value={statusFilter}
-              onChange={(e) => {
-                setStatusFilter(e.target.value);
-                setFuPage(0);
-              }}
-              className="w-52 h-9 text-xs"
-            >
-              <option value="">
-                All statuses ({Object.values(statusCounts).reduce((a, b) => a + b, 0) || followupTotal})
-              </option>
-              <option value="planned">Planned (upcoming) ({statusCounts.planned ?? 0})</option>
-              <option value="needs_approval">Needs approval ({statusCounts.needs_approval ?? 0})</option>
-              <option value="queued">Queued ({statusCounts.queued ?? 0})</option>
-              <option value="sent">Follow-up sent ({statusCounts.sent ?? 0})</option>
-              <option value="cancelled">Cancelled ({statusCounts.cancelled ?? 0})</option>
-              <option value="expired">Expired ({statusCounts.expired ?? 0})</option>
-            </Select>
+            <div className="flex flex-wrap items-center gap-1" role="group" aria-label="Filter follow-up status">
+              {[
+                { value: "", label: "All", count: Object.values(statusCounts).reduce((a, b) => a + b, 0) || followupTotal },
+                { value: "planned", label: "Planned", count: statusCounts.planned ?? 0 },
+                { value: "needs_approval", label: "Needs approval", count: statusCounts.needs_approval ?? 0 },
+                { value: "queued", label: "Queued", count: statusCounts.queued ?? 0 },
+                { value: "sent", label: "Sent", count: statusCounts.sent ?? 0 },
+                { value: "cancelled", label: "Cancelled", count: statusCounts.cancelled ?? 0 },
+              ].map((opt) => {
+                const active = statusFilter === opt.value;
+                return (
+                  <button
+                    key={opt.value || "all"}
+                    type="button"
+                    onClick={() => {
+                      setStatusFilter(opt.value);
+                      setFuPage(0);
+                    }}
+                    className={`px-2.5 py-1 rounded-full text-xs font-medium transition-colors cursor-pointer tabular-nums ${
+                      active
+                        ? "bg-[var(--signal)] text-white"
+                        : "bg-[var(--surface-subtle)] text-[var(--ink-secondary)] hover:text-[var(--ink)]"
+                    }`}
+                  >
+                    {opt.label} ({opt.count})
+                  </button>
+                );
+              })}
+            </div>
           }
         />
 
@@ -446,7 +455,7 @@ export default function FollowupsAnalyticsPage() {
                         </td>
                         <td className="px-4 py-3 font-mono text-xs tabular-nums">
                           <span className="px-2 py-0.5 rounded bg-[var(--surface-subtle)] text-[var(--ink-secondary)]">
-                            Step {f.sequence_step}
+                            Step {f.sequence_step} · Day {f.sequence_step === 1 ? 7 : f.sequence_step === 2 ? 14 : 21}
                           </span>
                         </td>
                         <td className="px-4 py-3 font-mono text-xs text-[var(--ink-muted)] tabular-nums">

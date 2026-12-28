@@ -528,6 +528,16 @@ export default function CompanyDetailPage() {
         </StatusBanner>
       )}
 
+      <div className="mb-4">
+        <Link
+          href="/companies"
+          className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--ink-muted)] hover:text-[var(--signal)] transition-colors"
+        >
+          <ArrowLeft className="w-3.5 h-3.5" />
+          Back to Companies
+        </Link>
+      </div>
+
       {loading && !company ? (
         <div className="space-y-6">
           <Card className="p-5 grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -1210,6 +1220,11 @@ export default function CompanyDetailPage() {
               <CardHeader
                 title={`Monitoring run history (${runs.length})`}
                 description="Recent poll results and job delta counts for this company"
+                action={
+                  <span className="text-[11px] font-mono text-[var(--ink-muted)] tabular-nums">
+                    Sorted by Started IST ↓
+                  </span>
+                }
               />
               {runsErr && (
                 <StatusBanner tone="danger" className="mx-5 mt-4">
@@ -1322,7 +1337,7 @@ export default function CompanyDetailPage() {
                               <StatusPill status={r.status} />
                             </td>
                             <td className="px-4 py-3 font-mono text-xs text-[var(--ink-secondary)] tabular-nums whitespace-nowrap">
-                              {r.duration_ms != null ? `${r.duration_ms} ms` : "—"}
+                              {r.duration_ms != null ? `${(r.duration_ms / 1000).toFixed(1)}s` : "—"}
                             </td>
                             <td className="px-4 py-3 font-medium text-[var(--ink)] tabular-nums">
                               {r.jobs_discovered}

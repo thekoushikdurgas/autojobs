@@ -536,7 +536,7 @@ describe("Outreach UI workflows", () => {
     expect(screen.getByText(/Scheduled & Historical Follow-ups \(544/i)).toBeInTheDocument();
     expect(screen.getByText(/of 544 follow-ups/i)).toBeInTheDocument();
 
-    await user.selectOptions(screen.getByLabelText(/Filter follow-up status/i), "sent");
+    await user.click(screen.getByRole("button", { name: /^Sent \(/i }));
     expect(await screen.findByText(/No “sent” follow-ups/i)).toBeInTheDocument();
     expect(
       screen.getByText(/Day 7\/14\/21 follow-up email was delivered/i)

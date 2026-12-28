@@ -177,6 +177,12 @@ Prioritized from `@audit-public` (`#61`):
 
 ## 6. Playbook Changelog
 
+### `2026-12-29` — P1 Stitch Alignment Batch 1 (`/companies/[id]`, `/notifications`, `/tailor/history`, `/outreach/followups`)
+- **`/companies/[id]` (`frontend/src/app/companies/[id]/page.tsx`):** Added `← Back to Companies` breadcrumb, `Sorted by Started IST ↓` header indicator, and formatted run durations in seconds (`(duration_ms / 1000).toFixed(1)s`).
+- **`/notifications` (`frontend/src/app/notifications/page.tsx`):** Surfaced always-visible `Export CSV` button in the Outbox `CardHeader` and replaced the `Telegram bot commands` table with Stitch's 2-column card grid.
+- **`/tailor/history` (`frontend/src/app/tailor/history/page.tsx`):** Converted the single wrapper `<Card>` (`divide-y`) into individual floating `<Card>` items (`space-y-3`) with `Clean PDF` and `Apply` text-icon actions.
+- **`/outreach/followups` (`frontend/src/app/outreach/followups/page.tsx`):** Replaced the `<Select>` status filter with Stitch's segmented pill filter (`All`, `Planned`, `Needs approval`, `Queued`, `Sent`, `Cancelled`) and added `Day 7` / `Day 14` / `Day 21` labels alongside `Step N`.
+
 ### `2026-12-29` — P0 & Public Catalog Alignment (`/browse`, `/dashboard`, `PublicJobCard`, `/login`, `/browse/titles/[slug]`)
 - **Stitch Screen Added:** `1ec3565d0bf04b1592997de921d6ddca` (`InfraHireJobs Public Browse Hub (/browse)`, `2560x3482`) in project `projects/11537405180253812279`.
 - **Frontend Changes:**

@@ -17,6 +17,7 @@ import {
   CardHeader,
   EmptyState,
   Select,
+  Skeleton,
   StatusBanner,
   StatusPill,
   TableSkeleton,
@@ -319,20 +320,31 @@ export default function NotificationsPage() {
             title={`Notification outbox (${outbox.length})`}
             description="Pending, sent, and retryable alerts queued for Telegram"
             action={
-              <div className="w-36">
-                <Select
-                  aria-label="Filter outbox by status"
-                  value={outboxStatus}
-                  onChange={(e) => setOutboxStatus(e.target.value)}
-                  className="py-1.5 text-xs"
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={handleExportOutbox}
+                  disabled={outbox.length === 0}
                 >
-                  <option value="">All statuses</option>
-                  <option value="pending">Pending</option>
-                  <option value="processing">Processing</option>
-                  <option value="sent">Sent</option>
-                  <option value="failed">Failed</option>
-                  <option value="dead">Dead</option>
-                </Select>
+                  <Download className="w-3.5 h-3.5" />
+                  Export CSV
+                </Button>
+                <div className="w-36">
+                  <Select
+                    aria-label="Filter outbox by status"
+                    value={outboxStatus}
+                    onChange={(e) => setOutboxStatus(e.target.value)}
+                    className="py-1.5 text-xs"
+                  >
+                    <option value="">All statuses</option>
+                    <option value="pending">Pending</option>
+                    <option value="processing">Processing</option>
+                    <option value="sent">Sent</option>
+                    <option value="failed">Failed</option>
+                    <option value="dead">Dead</option>
+                  </Select>
+                </div>
               </div>
             }
           />
@@ -656,50 +668,43 @@ export default function NotificationsPage() {
               />
             }
           />
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm text-left">
-              <thead className="bg-[var(--surface-subtle)] border-b border-[var(--border)] text-[11px] uppercase tracking-wider font-semibold text-[var(--ink-muted)]">
-                <tr>
-                  <th scope="col" className="px-4 py-3 font-semibold">Command</th>
-                  <th scope="col" className="px-4 py-3 font-semibold">Syntax</th>
-                  <th scope="col" className="px-4 py-3 font-semibold">Description</th>
-                  <th scope="col" className="px-4 py-3 font-semibold">Example</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[var(--border)]">
-                {loading && commands.length === 0 ? (
-                  <TableSkeleton rows={4} cols={4} />
-                ) : commands.length === 0 ? (
-                  <tr>
-                    <td colSpan={4}>
-                      <EmptyState
-                        title="No commands loaded"
-                        description="Refresh to load available Telegram bot commands."
-                      />
-                    </td>
-                  </tr>
-                ) : (
-                  commands.map((item) => (
-                    <tr key={item.command} className="hover:bg-[var(--surface-subtle)]/50">
-                      <td className="px-4 py-3 whitespace-nowrap">
-                        <span className="inline-flex items-center px-2 py-0.5 rounded-[var(--radius-sm)] bg-[var(--signal-soft)] border border-[var(--signal-border)] font-mono text-xs font-semibold text-[var(--signal-hover)]">
-                          {item.command}
-                        </span>
-                      </td>
-                      <td className="px-4 py-3 font-mono text-xs text-[var(--ink)] whitespace-nowrap">
+          <div className="p-5">
+            {loading && commands.length === 0 ? (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                {Array.from({ length: 4 }).map((_, i) => (
+                  <Skeleton key={i} className="h-24 w-full rounded-[var(--radius-md)]" />
+                ))}
+              </div>
+            ) : commands.length === 0 ? (
+              <EmptyState
+                title="No commands loaded"
+                description="Refresh to load available Telegram bot commands."
+              />
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                {commands.map((item) => (
+                  <div
+                    key={item.command}
+                    className="rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface-subtle)]/40 p-3.5 space-y-1.5 hover:border-[var(--border-strong)] transition-colors"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="inline-flex items-center px-2 py-0.5 rounded-[var(--radius-sm)] bg-[var(--signal-soft)] border border-[var(--signal-border)] font-mono text-xs font-semibold text-[var(--signal-hover)]">
+                        {item.command}
+                      </span>
+                      <span className="font-mono text-[11px] text-[var(--ink-muted)] truncate">
                         {item.syntax}
-                      </td>
-                      <td className="px-4 py-3 text-xs text-[var(--ink-secondary)]">
-                        {item.description}
-                      </td>
-                      <td className="px-4 py-3 font-mono text-xs text-[var(--ink-muted)] whitespace-nowrap">
-                        {item.example}
-                      </td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
+                      </span>
+                    </div>
+                    <p className="text-xs text-[var(--ink-secondary)] leading-relaxed">
+                      {item.description}
+                    </p>
+                    <div className="font-mono text-[11px] text-[var(--ink-muted)] pt-0.5">
+                      e.g. {item.example}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         </Card>
 

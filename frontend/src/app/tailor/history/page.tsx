@@ -536,37 +536,40 @@ function HistoryInner() {
           </div>
         </Card>
       ) : (
-        <Card>
-          <CardHeader
-            title={`Saved runs (${runs.length})`}
-            description="Click any run to open the LaTeX workbench, download clean PDFs, or retry failed runs"
-          />
-          <div className="px-5">
-            {loading && runs.length === 0 ? (
-              <div className="space-y-3 py-5">
-                {Array.from({ length: 4 }).map((_, i) => (
-                  <Skeleton key={i} className="h-16 w-full" />
-                ))}
-              </div>
-            ) : runs.length === 0 ? (
-              <div className="py-5">
-                <EmptyState
-                  title="No tailoring runs match your filter"
-                  description="Start a new tailoring run from a ≥ 65% scraped job or paste a job description."
-                  action={
-                    <Link href="/tailor/new" className={buttonClasses("primary", "sm")}>
-                      New tailoring
-                    </Link>
-                  }
-                />
-              </div>
-            ) : (
-              <div className="divide-y divide-[var(--border)]">
-                {runs.map((r) => (
-                  <div
-                    key={r.run_id}
-                    className="py-3.5 -mx-5 px-5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3 hover:bg-[var(--surface-subtle)]/50 transition-colors"
-                  >
+        <div className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 px-1">
+            <h2 className="text-sm font-semibold text-[var(--ink)] tabular-nums">
+              Saved runs ({runs.length})
+            </h2>
+            <span className="text-xs text-[var(--ink-muted)]">
+              Click any run to open the LaTeX workbench, download clean PDFs, or retry failed runs
+            </span>
+          </div>
+          {loading && runs.length === 0 ? (
+            <div className="space-y-3">
+              {Array.from({ length: 4 }).map((_, i) => (
+                <Skeleton key={i} className="h-20 w-full rounded-[var(--radius-lg)]" />
+              ))}
+            </div>
+          ) : runs.length === 0 ? (
+            <Card className="p-5">
+              <EmptyState
+                title="No tailoring runs match your filter"
+                description="Start a new tailoring run from a ≥ 65% scraped job or paste a job description."
+                action={
+                  <Link href="/tailor/new" className={buttonClasses("primary", "sm")}>
+                    New tailoring
+                  </Link>
+                }
+              />
+            </Card>
+          ) : (
+            <div className="space-y-3">
+              {runs.map((r) => (
+                <Card
+                  key={r.run_id}
+                  className="p-4 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3 hover:shadow-[var(--shadow-elevated)] transition-shadow"
+                >
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-2 min-w-0">
                         {r.job_match_score != null && <ScoreBadge score={r.job_match_score} />}
@@ -667,7 +670,7 @@ function HistoryInner() {
                             title="Download Clean PDF"
                           >
                             <Download className="w-3.5 h-3.5" />
-                            PDF
+                            Clean PDF
                           </a>
                         )}
 
@@ -688,10 +691,11 @@ function HistoryInner() {
                             href={r.apply_url}
                             target="_blank"
                             rel="noreferrer"
-                            className={`${buttonClasses("ghost", "sm")} px-2`}
+                            className={buttonClasses("ghost", "sm")}
                             title="Open Apply URL"
                             aria-label={`Open apply URL for ${r.title || r.run_id}`}
                           >
+                            Apply
                             <ExternalLink className="w-3.5 h-3.5" />
                           </a>
                         )}
@@ -723,12 +727,11 @@ function HistoryInner() {
                         </Button>
                       </div>
                     </div>
-                  </div>
+                  </Card>
                 ))}
               </div>
-            )}
-          </div>
-        </Card>
+          )}
+        </div>
       )}
 
       <ConfirmDialog
