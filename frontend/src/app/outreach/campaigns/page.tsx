@@ -483,25 +483,26 @@ export default function CampaignsListPage() {
                         setPage(0);
                       }}
                     />
-                    <th scope="col" className="px-4 py-3 font-medium text-right whitespace-nowrap">Actions</th>
+                    <th scope="col" className="px-2.5 py-2.5 font-medium text-right whitespace-nowrap">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[var(--border)]">
                   {pagedCampaigns.map((c) => (
                     <tr key={c.id} className="hover:bg-[var(--surface-subtle)]/40">
-                      <td className="px-4 py-3 min-w-0">
+                      <td className="px-2.5 py-3 min-w-0 max-w-[190px]">
                         <Link
                           href={`/outreach/campaigns/${c.id}`}
-                          className="font-medium text-[var(--ink)] hover:text-[var(--signal)]"
+                          className="font-medium text-[var(--ink)] hover:text-[var(--signal)] block truncate"
+                          title={c.name}
                         >
                           {c.name}
                         </Link>
-                        <div className="text-xs text-[var(--ink-muted)] mt-0.5 truncate max-w-[200px]">
+                        <div className="text-xs text-[var(--ink-muted)] mt-0.5 truncate max-w-[180px]">
                           {c.company_names.join(", ") ||
                             (c.target_all_matching_companies ? "All matching companies" : "No company filter")}
                         </div>
                       </td>
-                      <td className="px-4 py-3 text-xs">
+                      <td className="px-2.5 py-3 text-xs">
                         <div className="capitalize font-medium text-[var(--ink)] whitespace-nowrap">
                           {c.campaign_type.replaceAll("_", " ")}
                         </div>
@@ -510,9 +511,9 @@ export default function CampaignsListPage() {
                           {c.auto_send_authorized ? ` • Auto ${c.auto_send_daily_limit}/d` : ""}
                         </div>
                       </td>
-                      <td className="px-4 py-3 text-xs font-mono text-[var(--ink-secondary)]">
+                      <td className="px-2.5 py-3 text-xs font-mono text-[var(--ink-secondary)]">
                         {c.sender_account_emails && c.sender_account_emails.length > 0 ? (
-                          <span className="truncate block max-w-[160px]" title={c.sender_account_emails.join(", ")}>
+                          <span className="truncate block max-w-[130px]" title={c.sender_account_emails.join(", ")}>
                             {c.sender_account_emails.length === 1
                               ? c.sender_account_emails[0]
                               : `${c.sender_account_emails.length} Gmails selected`}
@@ -521,22 +522,23 @@ export default function CampaignsListPage() {
                           <span className="font-sans text-[var(--ink-muted)] whitespace-nowrap">All active (balanced)</span>
                         )}
                       </td>
-                      <td className="px-4 py-3 whitespace-nowrap">
+                      <td className="px-2.5 py-3 whitespace-nowrap">
                         <StatusPill status={c.status} />
                       </td>
-                      <td className="px-4 py-3 text-xs font-mono tabular-nums whitespace-nowrap">
+                      <td className="px-2.5 py-3 text-xs font-mono tabular-nums whitespace-nowrap">
                         {c.recipient_count} / {c.pending_approval_count} / {c.sent_count}
                       </td>
-                      <td className="px-4 py-3 text-xs font-mono text-[var(--ink-muted)] tabular-nums whitespace-nowrap">
+                      <td className="px-2.5 py-3 text-xs font-mono text-[var(--ink-muted)] tabular-nums whitespace-nowrap">
                         {c.expires_at ? formatIST(c.expires_at) : "Not started"}
                       </td>
-                      <td className="px-4 py-3 text-right whitespace-nowrap">
-                        <div className="inline-flex items-center gap-2">
+                      <td className="px-2.5 py-3 text-right">
+                        <div className="inline-flex flex-wrap items-center justify-end gap-1">
                           {c.status === "draft" ? (
                             <Button
                               type="button"
                               size="sm"
                               variant="primary"
+                              className="px-2"
                               onClick={async () => {
                                 await outreachApi.activateCampaign(c.id);
                                 await load();
@@ -549,6 +551,7 @@ export default function CampaignsListPage() {
                               type="button"
                               size="sm"
                               variant="secondary"
+                              className="px-2"
                               onClick={() => void handleRunNow(c)}
                             >
                               <Play className="w-3.5 h-3.5" aria-hidden="true" />
@@ -557,7 +560,7 @@ export default function CampaignsListPage() {
                           ) : null}
                           <Link
                             href={`/outreach/campaigns/${c.id}`}
-                            className={buttonClasses("ghost", "sm")}
+                            className={`${buttonClasses("ghost", "sm")} px-2`}
                           >
                             Open <ArrowUpRight className="w-3.5 h-3.5" aria-hidden="true" />
                           </Link>
@@ -566,7 +569,7 @@ export default function CampaignsListPage() {
                             size="sm"
                             variant="ghost"
                             onClick={() => void handleDelete(c)}
-                            className="text-[var(--danger)] hover:text-[var(--danger)]"
+                            className="px-2 text-[var(--danger)] hover:text-[var(--danger)]"
                             aria-label={`Delete ${c.name}`}
                           >
                             <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
