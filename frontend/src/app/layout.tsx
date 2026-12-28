@@ -4,9 +4,27 @@ import { AuthProvider } from "@/lib/auth";
 import "./globals.css";
 
 export const metadata: Metadata = {
+  metadataBase: new URL("https://infrahirejobs.co"),
   title: "InfraHireJobs — Career Monitoring & Matching Desk",
   description:
     "24/7 career-page monitoring, explainable resume matching, grounded resume tailoring, and outreach automation.",
+  icons: {
+    icon: [
+      { url: "/favicon.ico", sizes: "any" },
+      { url: "/favicon-32x32.png", sizes: "32x32", type: "image/png" },
+      { url: "/favicon-16x16.png", sizes: "16x16", type: "image/png" },
+    ],
+    apple: [{ url: "/apple-icon.png", sizes: "180x180", type: "image/png" }],
+  },
+  openGraph: {
+    title: "InfraHireJobs — Career Monitoring & Matching Desk",
+    description:
+      "24/7 career-page monitoring, explainable resume matching, grounded resume tailoring, and outreach automation.",
+    url: "https://infrahirejobs.co",
+    siteName: "InfraHireJobs",
+    images: [{ url: "/logo.png", width: 256, height: 256, alt: "InfraHireJobs Logo" }],
+    type: "website",
+  },
 };
 
 export default function RootLayout({

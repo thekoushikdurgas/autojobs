@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useState } from "react";
@@ -43,9 +44,13 @@ export function PublicShell({
             href="/"
             className="flex items-center gap-2.5 group rounded-[var(--radius-md)] shrink-0"
           >
-            <span className="w-9 h-9 rounded-[var(--radius-md)] bg-[var(--signal)] text-white flex items-center justify-center shadow-[var(--shadow-xs)] transition-transform duration-150 group-hover:scale-105">
-              <Radio className="w-4 h-4" />
-            </span>
+            <Image
+              src="/logo.png"
+              alt="InfraHireJobs logo"
+              width={36}
+              height={36}
+              className="w-9 h-9 rounded-[var(--radius-md)] object-cover shadow-[var(--shadow-xs)] transition-transform duration-150 group-hover:scale-105"
+            />
             <div className="leading-tight">
               <span className="text-[15px] font-semibold tracking-tight text-[var(--ink)] block">
                 InfraHireJobs

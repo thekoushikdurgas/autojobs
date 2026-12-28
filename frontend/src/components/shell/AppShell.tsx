@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
@@ -18,7 +19,6 @@ import {
   Menu,
   PanelLeftClose,
   PanelLeftOpen,
-  Radio,
   Send,
   Settings,
   UserCheck,
@@ -225,9 +225,13 @@ export function AppShell({
             title={!sidebarExpanded ? "InfraHireJobs — Career signal monitor" : undefined}
             className="flex items-center gap-2.5 group rounded-[var(--radius-md)] p-1 -m-1 min-w-0 transition-colors duration-150 hover:bg-[var(--surface-rail-hover)]"
           >
-            <span className="w-8 h-8 rounded-[var(--radius-md)] bg-[var(--signal)] text-white flex items-center justify-center shrink-0 shadow-[var(--shadow-xs)] transition-transform duration-150 group-hover:scale-105">
-              <Radio className="w-4 h-4" />
-            </span>
+            <Image
+              src="/logo.png"
+              alt="InfraHireJobs logo"
+              width={32}
+              height={32}
+              className="w-8 h-8 rounded-[var(--radius-md)] object-cover shrink-0 shadow-[var(--shadow-xs)] transition-transform duration-150 group-hover:scale-105"
+            />
             {sidebarExpanded && (
               <div className="min-w-0">
                 <div className="text-[14px] font-semibold tracking-tight text-[var(--ink)] leading-tight truncate">
@@ -315,9 +319,13 @@ export function AppShell({
             </div>
             <div className="px-4 py-2.5 border-b border-[var(--border)] flex items-center justify-between shrink-0">
               <div className="flex items-center gap-2.5">
-                <span className="w-7 h-7 rounded-[var(--radius-sm)] bg-[var(--signal)] text-white flex items-center justify-center shadow-[var(--shadow-xs)]">
-                  <Radio className="w-3.5 h-3.5" />
-                </span>
+                <Image
+                  src="/logo.png"
+                  alt="InfraHireJobs logo"
+                  width={28}
+                  height={28}
+                  className="w-7 h-7 rounded-[var(--radius-sm)] object-cover shadow-[var(--shadow-xs)]"
+                />
                 <div className="leading-tight">
                   <span className="font-semibold text-[var(--ink)] text-sm block">InfraHireJobs</span>
                   <span className="text-[11px] text-[var(--ink-muted)] block">

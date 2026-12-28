@@ -1,9 +1,10 @@
 "use client";
 
+import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { Eye, EyeOff, Radio, UserPlus } from "lucide-react";
+import { Eye, EyeOff, UserPlus } from "lucide-react";
 import { toast } from "sonner";
 import { Button, FieldLabel, Input, StatusBanner } from "@/components/ui/primitives";
 import { ApiError, apiFetch } from "@/lib/api";
@@ -56,9 +57,13 @@ export default function RegisterPage() {
     <div className="min-h-screen flex flex-col items-center justify-center bg-[var(--canvas)] px-4 py-12">
       <main className="w-full max-w-[430px]">
         <div className="flex items-center gap-3 mb-7">
-          <div className="w-10 h-10 rounded-[var(--radius-md)] bg-[var(--signal)] text-white flex items-center justify-center shadow-[var(--shadow-xs)] shrink-0">
-            <Radio className="w-5 h-5" />
-          </div>
+          <Image
+            src="/logo.png"
+            alt="InfraHireJobs logo"
+            width={40}
+            height={40}
+            className="w-10 h-10 rounded-[var(--radius-md)] object-cover shadow-[var(--shadow-xs)] shrink-0"
+          />
           <div className="min-w-0">
             <h1 className="text-xl font-semibold text-[var(--ink)] leading-tight">
               InfraHireJobs
