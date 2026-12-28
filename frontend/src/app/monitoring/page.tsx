@@ -365,7 +365,7 @@ export default function MonitoringPage() {
                       </td>
                       <td className="px-3 py-2.5">
                         {r.source_type ? (
-                          <span className="inline-flex items-center px-2 py-0.5 rounded-[var(--radius-sm)] bg-[var(--surface-subtle)] border border-[var(--border)] font-mono text-xs text-[var(--ink-secondary)]">
+                          <span className="inline-flex items-center px-2 py-0.5 rounded-[var(--radius-sm)] bg-[var(--surface-subtle)] border border-[var(--border)] font-mono text-xs capitalize text-[var(--ink-secondary)]">
                             {r.source_type}
                           </span>
                         ) : (
@@ -376,7 +376,7 @@ export default function MonitoringPage() {
                         {formatIST(r.started_at)}
                       </td>
                       <td className="px-3 py-2.5 font-mono text-xs text-[var(--ink-secondary)] tabular-nums whitespace-nowrap">
-                        {r.duration_ms != null ? `${r.duration_ms} ms` : "—"}
+                        {r.duration_ms != null ? `${(r.duration_ms / 1000).toFixed(1)}s` : "—"}
                       </td>
                       <td className="px-3 py-2.5 font-mono text-xs text-[var(--ink-secondary)] tabular-nums whitespace-nowrap">
                         {r.jobs_discovered} (+{r.jobs_inserted} / ~{r.jobs_updated} / -

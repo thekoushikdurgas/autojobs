@@ -22,6 +22,7 @@ import {
   StatusBanner,
   StatusPill,
   TableSkeleton,
+  Textarea,
   buttonClasses,
 } from "@/components/ui/primitives";
 import { ApiError, apiFetch } from "@/lib/api";
@@ -746,7 +747,7 @@ export default function CompaniesPage() {
                                 <span
                                   key={src.id}
                                   title={`${src.source_type} (${health.label}) · ${src.source_url} · Last success: ${formatIST(src.last_success_at)}${src.last_error ? ` · Error: ${src.last_error}` : ""}`}
-                                  className="inline-flex items-center gap-1 rounded border border-[var(--border)] bg-[var(--surface-subtle)] px-1.5 py-0.5 font-mono text-[11px] text-[var(--ink-secondary)]"
+                                  className="inline-flex items-center gap-1 rounded border border-[var(--border)] bg-[var(--surface-subtle)] px-1.5 py-0.5 font-mono text-[11px] capitalize text-[var(--ink-secondary)]"
                                 >
                                   <span className={`w-1.5 h-1.5 rounded-full ${dotCls}`} />
                                   {src.source_type}
@@ -915,8 +916,9 @@ export default function CompaniesPage() {
           </div>
           <div>
             <FieldLabel htmlFor="co-notes">Notes</FieldLabel>
-            <Input
+            <Textarea
               id="co-notes"
+              rows={2}
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
               placeholder="Optional notes"
@@ -927,8 +929,9 @@ export default function CompaniesPage() {
               <FieldLabel htmlFor="co-config">Adapter config JSON (optional)</FieldLabel>
               <span className="text-[11px] font-mono text-[var(--ink-muted)]">application/json</span>
             </div>
-            <Input
+            <Textarea
               id="co-config"
+              rows={2}
               value={configText}
               onChange={(e) => setConfigText(e.target.value)}
               placeholder='{"max_pages": 5}'

@@ -177,6 +177,11 @@ Prioritized from `@audit-public` (`#61`):
 
 ## 6. Playbook Changelog
 
+### `2026-12-29` — P2 Stitch Alignment Batch 4 (`/companies`, `/monitoring`, `/settings`)
+- **`/companies` (`frontend/src/app/companies/page.tsx`):** Capitalized adapter badges and converted `Notes` & `Adapter config JSON` in the Add Company drawer from `<Input>` to `<Textarea>`.
+- **`/monitoring` (`frontend/src/app/monitoring/page.tsx`):** Capitalized adapter badges and formatted run durations in seconds (`(r.duration_ms / 1000).toFixed(1)s`).
+- **`/settings` (`frontend/src/app/settings/page.tsx`):** Converted `Display timezone (IANA)` from free-text `<Input>` to a `<Select>` dropdown of common IANA timezones (preserving custom values).
+
 ### `2026-12-29` — P1 Stitch Alignment Batch 3 (`AppShell`, `/jobs`, `/browse/companies`, `/browse/titles`)
 - **`AppShell.tsx` (`frontend/src/components/shell/AppShell.tsx`):** Made the sidebar expand/collapse toggle accessible even when collapsed (`md:w-[68px]`).
 - **`/jobs` (`frontend/src/app/jobs/page.tsx`):** Added the `tailored` filter (`All tailoring`, `Tailored only`, `Untailored only`) synced to URL params and `GET /api/v1/jobs`, plus a responsive mobile card view (`md:hidden`) alongside the desktop table (`hidden md:block`).

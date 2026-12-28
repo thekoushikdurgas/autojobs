@@ -345,13 +345,24 @@ export default function SettingsPage() {
                             ) : (
                               <div>
                                 <FieldLabel htmlFor="set-tz">Display timezone (IANA)</FieldLabel>
-                                <Input
+                                <Select
                                   id="set-tz"
                                   value={cfg.display_timezone}
                                   onChange={(e) => setCfg({ ...cfg, display_timezone: e.target.value })}
-                                  placeholder="Asia/Kolkata"
                                   className="font-mono text-xs"
-                                />
+                                >
+                                  {!["Asia/Kolkata", "UTC", "America/New_York", "America/Chicago", "America/Los_Angeles", "Europe/London", "Europe/Berlin", "Asia/Singapore"].includes(cfg.display_timezone) && (
+                                    <option value={cfg.display_timezone}>{cfg.display_timezone}</option>
+                                  )}
+                                  <option value="Asia/Kolkata">Asia/Kolkata (IST)</option>
+                                  <option value="UTC">UTC</option>
+                                  <option value="America/New_York">America/New_York (ET)</option>
+                                  <option value="America/Chicago">America/Chicago (CT)</option>
+                                  <option value="America/Los_Angeles">America/Los_Angeles (PT)</option>
+                                  <option value="Europe/London">Europe/London (GMT/BST)</option>
+                                  <option value="Europe/Berlin">Europe/Berlin (CET)</option>
+                                  <option value="Asia/Singapore">Asia/Singapore (SGT)</option>
+                                </Select>
                               </div>
                             )}
                           </div>
@@ -635,13 +646,24 @@ export default function SettingsPage() {
 
                     <div>
                       <FieldLabel htmlFor="set-tz">Display timezone (IANA)</FieldLabel>
-                      <Input
+                      <Select
                         id="set-tz"
                         value={cfg.display_timezone}
                         onChange={(e) => setCfg({ ...cfg, display_timezone: e.target.value })}
-                        placeholder="Asia/Kolkata"
                         className="font-mono text-xs"
-                      />
+                      >
+                        {!["Asia/Kolkata", "UTC", "America/New_York", "America/Chicago", "America/Los_Angeles", "Europe/London", "Europe/Berlin", "Asia/Singapore"].includes(cfg.display_timezone) && (
+                          <option value={cfg.display_timezone}>{cfg.display_timezone}</option>
+                        )}
+                        <option value="Asia/Kolkata">Asia/Kolkata (IST)</option>
+                        <option value="UTC">UTC</option>
+                        <option value="America/New_York">America/New_York (ET)</option>
+                        <option value="America/Chicago">America/Chicago (CT)</option>
+                        <option value="America/Los_Angeles">America/Los_Angeles (PT)</option>
+                        <option value="Europe/London">Europe/London (GMT/BST)</option>
+                        <option value="Europe/Berlin">Europe/Berlin (CET)</option>
+                        <option value="Asia/Singapore">Asia/Singapore (SGT)</option>
+                      </Select>
                     </div>
                   </div>
 
