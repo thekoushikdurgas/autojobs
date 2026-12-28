@@ -95,10 +95,16 @@ async def test_public_search_jobs_companies_and_titles(
     assert co_detail.json()["company"]["name"] == "Acme Infra"
     assert len(co_detail.json()["jobs"]) == 1
 
-    # Individual job page (cleans HTML description)
+    # Individual job page (accessible by both slug and numeric ID, cleans HTML description)
+    expected_slug = f"staff-backend-engineer-at-acme-infra-{j1_id}"
+    assert body["jobs"]["items"][0]["slug"] == expected_slug
+    job_detail_slug = await api_client.get(f"/api/v1/public/jobs/{expected_slug}")
+    assert job_detail_slug.status_code == 200
+    assert "Build distributed Python and Kubernetes systems." in job_detail_slug.json()["description"]
+
     job_detail = await api_client.get(f"/api/v1/public/jobs/{j1_id}")
     assert job_detail.status_code == 200
-    assert "Build distributed Python and Kubernetes systems." in job_detail.json()["description"]
+    assert job_detail.json()["slug"] == expected_slug
 
     # Individual job title page
     title_detail = await api_client.get("/api/v1/public/titles/staff-backend-engineer")
@@ -116,5 +122,6 @@ async def test_public_search_jobs_companies_and_titles(
     sm = sm_res.json()
     assert len(sm["jobs"]) == 1
     assert sm["jobs"][0]["id"] == j1_id
+    assert sm["jobs"][0]["slug"] == expected_slug
     assert [c["slug"] for c in sm["companies"]] == ["acme-infra"]
     assert sm["titles"] == ["staff-backend-engineer"]

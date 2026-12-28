@@ -8,7 +8,7 @@ InfraHireJobs continuously monitors company career portals and ATS feeds (Greenh
 - Home: https://infrahirejobs.co/
 - Unified Search (jobs, companies, job titles): https://infrahirejobs.co/search
 - All Open Jobs: https://infrahirejobs.co/browse/jobs
-- Individual Job Page: https://infrahirejobs.co/browse/jobs/{id}
+- Individual Job Page: https://infrahirejobs.co/browse/jobs/{slug} (e.g. /browse/jobs/staff-backend-engineer-at-acme-infra-101)
 - Hiring Companies Directory: https://infrahirejobs.co/browse/companies
 - Individual Company Page: https://infrahirejobs.co/browse/companies/{slug}
 - Job Titles Directory: https://infrahirejobs.co/browse/titles

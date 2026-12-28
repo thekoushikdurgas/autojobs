@@ -2,6 +2,7 @@ import { apiFetch } from "@/lib/api";
 
 export interface PublicJobItem {
   id: number;
+  slug?: string;
   title: string;
   title_slug: string;
   company_id: number;
@@ -78,6 +79,10 @@ function buildQuery(params: Record<string, string | number | undefined | null>):
   }
   const qs = sp.toString();
   return qs ? `?${qs}` : "";
+}
+
+export function publicJobPath(job: Pick<PublicJobItem, "id" | "slug">): string {
+  return `/browse/jobs/${encodeURIComponent(job.slug || String(job.id))}`;
 }
 
 export const publicApi = {

@@ -2,9 +2,10 @@
 
 import Link from "next/link";
 import { ArrowUpRight, Briefcase, Building2, MapPin } from "lucide-react";
-import type { PublicJobItem } from "@/lib/public-api";
+import { publicJobPath, type PublicJobItem } from "@/lib/public-api";
 
 export function PublicJobCard({ job }: { job: PublicJobItem }) {
+  const jobHref = publicJobPath(job);
   const locationText =
     job.locations && job.locations.length > 0
       ? job.locations.slice(0, 2).join(" • ")
@@ -18,7 +19,7 @@ export function PublicJobCard({ job }: { job: PublicJobItem }) {
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
             <Link
-              href={`/browse/jobs/${job.id}`}
+              href={jobHref}
               className="text-base font-semibold text-[var(--ink)] hover:text-[var(--signal)] transition-colors line-clamp-2"
             >
               {job.title}
@@ -88,7 +89,7 @@ export function PublicJobCard({ job }: { job: PublicJobItem }) {
             </a>
           )}
           <Link
-            href={`/browse/jobs/${job.id}`}
+            href={jobHref}
             className="font-medium text-[var(--signal)] hover:underline"
           >
             View job →

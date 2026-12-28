@@ -4,7 +4,7 @@ import { SITE_URL, fetchPublicJson } from "@/lib/seo";
 export const dynamic = "force-dynamic";
 
 interface SitemapDataResponse {
-  jobs: Array<{ id: number; lastmod?: string | null }>;
+  jobs: Array<{ id: number; slug?: string; lastmod?: string | null }>;
   companies: Array<{ slug: string; lastmod?: string | null }>;
   titles: string[];
 }
@@ -77,7 +77,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   for (const job of data.jobs || []) {
     if (entries.length >= MAX_URLS) break;
     entries.push({
-      url: `${SITE_URL}/browse/jobs/${job.id}`,
+      url: `${SITE_URL}/browse/jobs/${encodeURIComponent(job.slug || String(job.id))}`,
       lastModified: job.lastmod ? new Date(job.lastmod) : now,
       changeFrequency: "daily",
       priority: 0.75,

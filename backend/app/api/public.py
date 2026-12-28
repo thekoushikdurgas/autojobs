@@ -27,9 +27,31 @@ def slugify_title(title: str) -> str:
     return slug or "untitled"
 
 
+def build_job_slug(title: str, company_slug: str, job_id: int) -> str:
+    """Build a descriptive, collision-free job URL slug ending in -{job_id}."""
+    t_slug = slugify_title(title)[:64].strip("-") or "role"
+    c_slug = slugify_title(company_slug)[:40].strip("-") or "company"
+    return f"{t_slug}-at-{c_slug}-{job_id}"
+
+
+_JOB_ID_SUFFIX_RE = re.compile(r"(?:^|-)(\d+)$")
+
+
+def parse_job_id_from_slug(job_ref: str) -> int | None:
+    """Extract numeric job ID from either '35744' or 'title-at-company-35744'."""
+    m = _JOB_ID_SUFFIX_RE.search((job_ref or "").strip())
+    if not m:
+        return None
+    try:
+        return int(m.group(1))
+    except ValueError:
+        return None
+
+
 def _serialize_public_job_item(job: JobPosting, company: Company) -> dict[str, Any]:
     return {
         "id": job.id,
+        "slug": build_job_slug(job.title, company.slug, job.id),
         "title": job.title,
         "title_slug": slugify_title(job.title),
         "company_id": company.id,
@@ -284,12 +306,18 @@ async def public_list_jobs(
     }
 
 
-@router.get("/jobs/{job_id}")
+@router.get("/jobs/{job_ref}")
 async def public_get_job(
-    job_id: int,
+    job_ref: str,
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
-    """Get a single public job posting with company info and related roles."""
+    """Get a single public job posting by ID or slug with company info and related roles."""
+    job_id = parse_job_id_from_slug(job_ref)
+    if job_id is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Job not found",
+        )
     row = (
         await db.execute(
             select(JobPosting, Company)
@@ -558,7 +586,13 @@ async def public_sitemap_data(
 
     job_rows = (
         await db.execute(
-            select(JobPosting.id, JobPosting.title, JobPosting.last_seen_at, JobPosting.first_seen_at)
+            select(
+                JobPosting.id,
+                JobPosting.title,
+                Company.slug,
+                JobPosting.last_seen_at,
+                JobPosting.first_seen_at,
+            )
             .join(Company, JobPosting.company_id == Company.id)
             .where(Company.is_enabled.is_(True), JobPosting.status == "open")
             .order_by(desc(JobPosting.id))
@@ -570,11 +604,12 @@ async def public_sitemap_data(
     title_slugs: list[str] = []
     jobs_out: list[dict[str, Any]] = []
 
-    for jid, title, last_seen, first_seen in job_rows:
+    for jid, title, company_slug, last_seen, first_seen in job_rows:
         mod = last_seen or first_seen
         jobs_out.append(
             {
                 "id": jid,
+                "slug": build_job_slug(title, company_slug, jid),
                 "lastmod": mod.isoformat() if mod else None,
             }
         )

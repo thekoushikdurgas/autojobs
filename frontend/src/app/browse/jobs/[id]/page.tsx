@@ -18,6 +18,7 @@ export async function generateMetadata({
       alternates: { canonical: `/browse/jobs/${id}` },
     };
   }
+  const canonicalSlug = job.slug || id;
   const location =
     job.locations && job.locations.length > 0 ? ` (${job.locations[0]})` : "";
   const title = `${job.title} at ${job.company_name}${location} | InfraHireJobs`;
@@ -27,11 +28,11 @@ export async function generateMetadata({
   return {
     title,
     description,
-    alternates: { canonical: `/browse/jobs/${id}` },
+    alternates: { canonical: `/browse/jobs/${canonicalSlug}` },
     openGraph: {
       title,
       description,
-      url: `${SITE_URL}/browse/jobs/${id}`,
+      url: `${SITE_URL}/browse/jobs/${canonicalSlug}`,
       type: "article",
     },
   };

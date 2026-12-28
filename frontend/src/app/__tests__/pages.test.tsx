@@ -354,6 +354,7 @@ describe("Core desk & Resume Forge page states", () => {
             items: [
               {
                 id: 101,
+                slug: "staff-backend-engineer-at-acme-infra-101",
                 title: "Staff Backend Engineer",
                 title_slug: "staff-backend-engineer",
                 company_id: 1,
@@ -409,6 +410,9 @@ describe("Core desk & Resume Forge page states", () => {
     expect(screen.getByRole("heading", { name: "Job Titles (1)" })).toBeInTheDocument();
     expect(screen.getAllByText("Staff Backend Engineer").length).toBeGreaterThan(0);
     expect(screen.getAllByText("Acme Infra").length).toBeGreaterThan(0);
+    expect(
+      screen.getByRole("link", { name: "Staff Backend Engineer" })
+    ).toHaveAttribute("href", "/browse/jobs/staff-backend-engineer-at-acme-infra-101");
   });
 
   it("PublicJobDetailPage, PublicCompanyDetailPage, and PublicTitleDetailPage render individual public views", async () => {
@@ -416,6 +420,7 @@ describe("Core desk & Resume Forge page states", () => {
       if (path.startsWith("/api/v1/public/jobs/")) {
         return {
           id: 101,
+          slug: "staff-backend-engineer-at-acme-infra-101",
           title: "Staff Backend Engineer",
           title_slug: "staff-backend-engineer",
           company_id: 1,

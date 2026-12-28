@@ -85,7 +85,7 @@ export default function PublicJobDetailPage() {
                     },
                     jobLocationType: job.work_mode === "remote" ? "TELECOMMUTE" : undefined,
                     directApply: Boolean(job.apply_url),
-                    url: `https://infrahirejobs.co/browse/jobs/${job.id}`,
+                    url: `https://infrahirejobs.co/browse/jobs/${encodeURIComponent(job.slug || String(job.id))}`,
                   },
                   {
                     "@context": "https://schema.org",
@@ -93,7 +93,7 @@ export default function PublicJobDetailPage() {
                     itemListElement: [
                       { "@type": "ListItem", position: 1, name: "Home", item: "https://infrahirejobs.co/" },
                       { "@type": "ListItem", position: 2, name: "Jobs", item: "https://infrahirejobs.co/browse/jobs" },
-                      { "@type": "ListItem", position: 3, name: job.title, item: `https://infrahirejobs.co/browse/jobs/${job.id}` },
+                      { "@type": "ListItem", position: 3, name: job.title, item: `https://infrahirejobs.co/browse/jobs/${encodeURIComponent(job.slug || String(job.id))}` },
                     ],
                   },
                 ]),
